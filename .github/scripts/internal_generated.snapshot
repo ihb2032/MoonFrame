@@ -14,6 +14,12 @@ internal/column/StorageKind::equal
 internal/column/StorageKind::not_equal
 internal/column/StorageKind::to_repr
 internal/column/pub impl Eq for ColumnStorage
+internal/iceberg/IcebergFileKind::equal
+internal/iceberg/IcebergFileKind::not_equal
+internal/iceberg/IcebergFileKind::to_repr
+internal/iceberg/IcebergTransform::equal
+internal/iceberg/IcebergTransform::not_equal
+internal/iceberg/IcebergTransform::to_repr
 internal/ir/BinOp::equal
 internal/ir/BinOp::not_equal
 internal/ir/BinOp::to_repr

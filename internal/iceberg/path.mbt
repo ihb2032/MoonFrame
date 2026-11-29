@@ -45,12 +45,54 @@ fn under_scheme(path : String) -> String {
 }
 
 ///|
+/// `true` when a `/`- or `\`-separated segment of `path` is `..`: the two
+/// separators are read alike, so a path mixing them is no way out.
+fn climbs_out(path : String) -> Bool {
+  for segment in path.replace_all(old="\\", new="/").split("/") {
+    if segment.equal_to_string("..") {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// `true` when `path` is absolute: a leading separator, or a drive letter
+/// and colon. The table location's prefix has been stripped, so either
+/// names a path outside the table directory.
+fn is_absolute(path : String) -> Bool {
+  let mut first = true
+  for c in path.iter() {
+    if first {
+      if c == '/' || c == '\\' {
+        return true
+      }
+      let letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+      if !letter {
+        return false
+      }
+      first = false
+    } else if c == ':' {
+      return true
+    } else {
+      let digit = c >= '0' && c <= '9'
+      let letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+      let sign = c == '+' || c == '-' || c == '.'
+      if !(letter || digit || sign) {
+        return false
+      }
+    }
+  }
+  false
+}
+
+///|
 /// `path` relative to the table's `location`: what follows the location
 /// and the separator after it. Raises `ParseError` for an empty path or an
 /// empty location, and `Unsupported` when the path does not lie under the
 /// location — naming the scheme it lies under when that differs from the
-/// location's own — since a file outside the table cannot be found from
-/// the table's directory.
+/// location's own — or when what follows the location is absolute or has
+/// a `..` segment that climbs out of the table's directory.
 fn relative_to(
   path : String,
   location : String,
@@ -68,7 +110,26 @@ fn relative_to(
   }
   let prefix = location[:end].to_owned() + "/"
   if path.has_prefix(prefix) {
-    return path[prefix.length():].to_owned()
+    let rest = path[prefix.length():].to_owned()
+    if rest.is_empty() {
+      raise malformed(
+        "\{what} \{path} names the table location itself, not a file under it",
+      )
+    }
+    if rest.contains_char('\u{0}') {
+      raise malformed("\{what} \{path} holds a NUL byte")
+    }
+    if is_absolute(rest) {
+      raise refuse(
+        "\{what} \{path} leaves the table location \{location}, naming the absolute path \{rest}",
+      )
+    }
+    if climbs_out(rest) {
+      raise refuse(
+        "\{what} \{path} has a .. segment and climbs out of the table location \{location}",
+      )
+    }
+    return rest
   }
   if scheme_of(path) != scheme_of(location) {
     raise refuse(

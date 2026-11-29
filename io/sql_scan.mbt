@@ -27,6 +27,7 @@ priv struct SqlStream {
   mut emitted : Bool
   mut first : @moondb.Row?
   mut pinned : Array[@types.DataType?]
+  mut closed : Bool
 }
 
 ///|
@@ -127,6 +128,17 @@ fn sql_open(
     emitted: false,
     first,
     pinned: [],
+    closed: false,
+  }
+}
+
+///|
+/// Close the cursor once: the read's own end and an error that abandons it
+/// both land here, and a second close is a no-op.
+fn SqlStream::close(self : SqlStream) -> Unit {
+  if !self.closed {
+    self.closed = true
+    self.cursor.close()
   }
 }
 
@@ -143,7 +155,7 @@ fn SqlStream::pull(
     match next {
       None => {
         self.ended = true
-        self.cursor.close()
+        self.close()
       }
       Some(row) => {
         match self.first {
@@ -166,7 +178,7 @@ fn SqlStream::pull(
         }
         if at + 1 >= self.limit {
           self.ended = true
-          self.cursor.close()
+          self.close()
         }
       }
     }
@@ -223,6 +235,31 @@ fn sql_pinned_column(
 /// columns typed by the answer's first row — the `0×N` shape an eager
 /// read-then-window yields.
 fn SqlStream::next(
+  self : SqlStream,
+  projection : Array[String]?,
+  keys : Array[String],
+  to_batch : (@frame.DataFrame) -> @scan.ScanBatch raise @types.DataError,
+) -> @scan.ScanBatch? raise @types.DataError {
+  let outcome : Result[@scan.ScanBatch?, @types.DataError] = Ok(
+    self.next_batch(projection, keys, to_batch),
+  ) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(batch) => batch
+    Err(e) => {
+      // A failure partway through the read abandons the cursor; close it
+      // before the error leaves, so the driver's statement is released.
+      self.close()
+      raise e
+    }
+  }
+}
+
+///|
+/// The batch itself, on a cursor the caller closes when it abandons the
+/// read.
+fn SqlStream::next_batch(
   self : SqlStream,
   projection : Array[String]?,
   keys : Array[String],

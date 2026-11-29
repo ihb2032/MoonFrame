@@ -748,3 +748,25 @@ test "read_html reads a file and a compressed one, and the entries raise the err
   }
   assert_eq(twice, Err(@types.DataError::DuplicateColumn("a")))
 }
+
+///|
+test "a table nested past the depth cap is refused" {
+  let text = StringBuilder()
+  for _ in 0..<65 {
+    text.write_string("<table><tr><td>")
+  }
+  text.write_string("x")
+  for _ in 0..<65 {
+    text.write_string("</td></tr></table>")
+  }
+  let outcome : Result[Array[@frame.DataFrame], @types.DataError] = Ok(
+    @io.parse_html(text.to_string()),
+  ) catch {
+    e => Err(e)
+  }
+  assert_true(
+    outcome
+    is Err(@types.DataError::ParseError(@types.ParseErrorDetail::Message(m))) &&
+    m.contains("nested more than"),
+  )
+}

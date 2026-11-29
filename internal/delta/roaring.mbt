@@ -226,6 +226,7 @@ fn read_runs(
   cursor : Cursor,
   origin : Int64,
   container : Int32,
+  card : Int32,
   rows : Array[Int32],
 ) -> Unit raise @types.DataError {
   let count_at = cursor.at
@@ -237,6 +238,8 @@ fn read_runs(
     )
   }
   cursor.need(4 * runs, "the runs of container \{container}")
+  let pairs : Array[(Int32, Int32)] = []
+  let mut total = 0L
   let mut previous_end = -1
   for run in 0..<runs {
     let run_at = cursor.at
@@ -255,7 +258,20 @@ fn read_runs(
       )
     }
     previous_end = end
-    for value in start..<=end {
+    total = total + (end - start).to_int64() + 1L
+    pairs.push((start, end))
+  }
+  // The declared cardinality is the ceiling the bitmap's claim was checked
+  // against; a run set that spells another count is not the container its
+  // description promises, and pushing it would escape that ceiling.
+  if total != card.to_int64() {
+    raise bad_byte(
+      count_at,
+      "container \{container} spans \{total} values where its description names \{card}",
+    )
+  }
+  for pair in pairs {
+    for value in pair.0..<=pair.1 {
       push(rows, origin, value)
     }
   }
@@ -335,7 +351,7 @@ fn read_bitmap(
     let base = origin + keys[i].to_int64() * CONTAINER_VALUES
     let marked_run = runs && ((run_marks[i / 8].to_int() >> (i % 8)) & 1) == 1
     if marked_run {
-      read_runs(cursor, base, i, rows)
+      read_runs(cursor, base, i, card, rows)
     } else if card <= ARRAY_LIMIT {
       read_array(cursor, base, i, card, rows)
     } else {

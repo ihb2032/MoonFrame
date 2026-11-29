@@ -295,6 +295,24 @@ test "a cursor refuses a read its bytes cannot answer, and says how many it need
 }
 
 ///|
+test "a run container's declared cardinality is checked before its rows are pushed" {
+  // Cookie 12347 (one container), its run mark, key 0 / cardinality 1, then
+  // one run covering the whole container. The description claims one value
+  // while the run spells 65,536; the rows must not be pushed.
+  let bytes : Bytes = b"\x3b\x30\x00\x00\x01\x00\x00\x00\x00\x01\x00\x00\x00\xff\xff"
+  let cursor = Cursor::{ bytes, at: 0, end: bytes.length(), }
+  let rows : Array[Int32] = []
+  let tally = Tally::{ marked: 0L, }
+  let text = refusal_text(
+    Ok(read_bitmap(cursor, 0L, rows, tally)) catch {
+      e => Err(e)
+    },
+  )
+  assert_true(text.contains("spans 65536 values where its description names 1"))
+  assert_eq(rows, [])
+}
+
+///|
 test "a commit's bytes are refused as text when they are not UTF-8, by byte and by line" {
   assert_eq(decode_commit(3L, b"{}"), "{}")
   assert_eq(decode_commit(3L, b""), "")

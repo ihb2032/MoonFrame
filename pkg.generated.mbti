@@ -73,6 +73,8 @@ pub fn read_avro(String, projection? : Array[String]) -> @frame.DataFrame raise 
 
 pub fn read_csv(String, options? : @io.CsvReadOptions) -> @frame.DataFrame raise @types.DataError
 
+pub fn read_delta(String, version? : Int64) -> @frame.DataFrame raise @types.DataError
+
 pub fn read_excel(String, options? : @io.ExcelReadOptions) -> @frame.DataFrame raise @types.DataError
 
 pub fn read_fwf(String, options? : @io.FwfReadOptions) -> @frame.DataFrame raise @types.DataError

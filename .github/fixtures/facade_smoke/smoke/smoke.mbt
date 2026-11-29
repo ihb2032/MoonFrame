@@ -449,3 +449,12 @@ test "iceberg read" {
   assert_eq(table.shape(), (3, 2))
   assert_eq(table.columns(), ["i", "s"])
 }
+
+///|
+/// The Delta Lake entry, named through the facade: a table of the
+/// reference corpus read from its directory, its latest snapshot's rows.
+test "delta read" {
+  let table = @moonframe.read_delta("../delta/reference/one_append")
+  assert_eq(table.shape(), (3, 2))
+  assert_eq(table.columns(), ["id", "name"])
+}

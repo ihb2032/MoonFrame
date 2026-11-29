@@ -1,0 +1,19 @@
+// The codec's dependencies: the value types the schema maps to, the JSON
+// parser the commit lines pass through, and the UTF-8 decoder the commit
+// bytes pass through before that.
+import {
+  "ihb2032/MoonFrame/types",
+  "moonbitlang/core/json",
+  "moonbitlang/core/encoding/utf8",
+}
+
+import {
+  "moonbitlang/x/fs",
+  "moonbitlang/core/json",
+  "moonbitlang/core/test",
+} for "test"
+
+import {
+  "moonbitlang/core/json",
+  "moonbitlang/core/test",
+} for "wbtest"

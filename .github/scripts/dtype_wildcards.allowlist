@@ -141,3 +141,7 @@ internal/iceberg/schema.mbt dtype_of the wildcard is the loud malformed raise �
 internal/iceberg/schema.mbt primitive_dtype the scrutinee is the type's spelling, a string; the wildcard takes the decimal spellings and raises Unsupported loudly for every other type
 io/iceberg.mbt iceberg_position_deletes the wildcard is the loud ParseError — a delete file's path cell that is not a string
 io/iceberg.mbt iceberg_position_deletes the wildcard is the loud ParseError — a delete file's position cell that is not a whole number
+internal/delta/schema.mbt read_type the wildcard is the loud malformed raise — a type that is neither a name nor a definition
+internal/delta/schema.mbt primitive_type the scrutinee is the type's spelling, a string; the wildcard takes the decimal spellings and raises Unsupported loudly for every other type
+io/delta.mbt delta_partition_value the scrutinee is the value's spelling, a string; the wildcard is the loud ParseError — a spelling the Bool dtype takes no reading of
+io/delta.mbt delta_partition_value the wildcard is the loud Unsupported raise — a dtype a partition value is not typed from

@@ -270,6 +270,17 @@ test "a decimal column reads back at its column's scale" {
 }
 
 ///|
+test "an all-zero decimal seed keeps a scale past the seed precision" {
+  let zero = ipc_decimal("0E-18")
+  let df = @frame.DataFrame::DataFrame([
+    @series.Series::from_scalars("d", [zero], dtype=@types.DataType::Decimal),
+  ])
+  let path = "_build/io_ipc_decimal_seed.arrow"
+  @io.write_ipc(df, path)
+  assert_eq(@io.read_ipc(path).get_column("d").to_scalars().copy(), [zero])
+}
+
+///|
 test "read_ipc's projection keeps the payload's column order and leaves the rest unread" {
   let df = ipc_frame()
   let path = "_build/io_ipc_projection.arrow"

@@ -28,7 +28,12 @@ test "a version 4 file places sector 0 after its 4096-byte header" {
   assert_eq(dword_at(bytes, 40), 0)
   assert_eq(dword_at(bytes, 48), 2)
   assert_eq(dword_at(bytes, 56), 4096)
-  assert_eq(word_at(bytes, 68), 0xFFFE)
+  // The little-endian byte order, no DIFAT sector chained after the
+  // header, and the file allocation table at sector 1 in the DIFAT's
+  // first entry.
+  assert_eq(word_at(bytes, 28), 0xFFFE)
+  assert_eq(dword_at(bytes, 68), 0xFFFFFFFE)
+  assert_eq(dword_at(bytes, 72), 0)
   assert_eq(dword_at(bytes, 76), 1)
   // What the header's fields do not fill is the header's, all zero.
   for i in 512..<4096 {

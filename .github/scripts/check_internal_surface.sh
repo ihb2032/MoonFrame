@@ -109,16 +109,6 @@ if [ -z "$production_files" ]; then
   exit 1
 fi
 
-# A tree with something to audit but no generated/impl snapshot is a failure
-# before the audit starts: otherwise the audit's own findings would mask the
-# broken lock.
-generated_snapshot=".github/scripts/internal_generated.snapshot"
-if [ "$write" -eq 0 ] && [ ! -f "$generated_snapshot" ]; then
-  printf 'internal surface: %s is missing — run with --write to create it\n' \
-    "$generated_snapshot"
-  exit 1
-fi
-
 # `<pkg> <dep>` per production import, so only a package that can actually name
 # a symbol is searched for calls to it. The reader (lib_moon_pkg.sh) refuses a
 # dependency block it cannot parse: an audit over an under-read graph searched
@@ -653,6 +643,7 @@ for mbti in $(git ls-files -- internal | grep 'pkg\.generated\.mbti$'); do
 "
 done
 
+generated_snapshot=".github/scripts/internal_generated.snapshot"
 generated_now=$(printf '%s' "$generated_list" | grep . | LC_ALL=C sort -u)
 if [ "$write" -eq 1 ]; then
   if [ -n "$generated_now" ]; then

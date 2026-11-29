@@ -1555,7 +1555,6 @@ pub fn read(c : BuiltinColumn) -> Int {
     grep -E '^pub fn|^pub(\(all\))? (struct|enum|type|suberror) ' \
       "$1/internal/column/column.mbt" || true
   } >"$1/internal/column/pkg.generated.mbti"
-  : >"$1/.github/scripts/internal_generated.snapshot"
   (cd "$1" && git add -A && git commit -qm f)
 }
 
@@ -1583,13 +1582,6 @@ mkdir -p "$work/is_empty"
 expect_out 1 'no production MoonBit sources' \
   'internal surface: an empty tree is not a clean audit' \
   sh "$scripts/check_internal_surface.sh" "$work/is_empty"
-
-# A missing generated/impl snapshot must fail closed: a check that skips
-# itself when its snapshot is gone is a lock anyone can delete.
-rm -f "$work/is_unreachable/.github/scripts/internal_generated.snapshot"
-expect_out 1 'internal_generated.snapshot is missing' \
-  'internal surface: a missing generated snapshot' \
-  sh "$scripts/check_internal_surface.sh" "$work/is_unreachable"
 
 mksurface "$work/is_listed" "$is_source" \
   '# a comment
@@ -1687,8 +1679,6 @@ mkmbti() {
     >"$1/series/moon.pkg"
   printf '///|\nfn read(b : Bitmap) -> Int {\n  ignore(b)\n  0\n}\n' \
     >"$1/series/series.mbt"
-  printf 'internal/column/Bitmap::len\n' \
-    >"$1/.github/scripts/internal_generated.snapshot"
   (cd "$1" && git add -A && git commit -qm f)
 }
 

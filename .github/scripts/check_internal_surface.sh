@@ -94,17 +94,27 @@ for arg in "$@"; do
 done
 cd "$root"
 
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf 'internal surface: not inside a git work tree\n'
+  exit 1
+fi
+
 allowlist=".github/scripts/internal_surface.allowlist"
 allowed=$([ -f "$allowlist" ] && grep -v '^[[:space:]]*#' "$allowlist" || true)
 
 production_files=$(git ls-files '*.mbt' | grep -vE '_(test|wbtest)\.mbt$' |
-  grep -v '^examples/' || true)
+  grep -v '^examples/' | grep -v '^\.github/' || true)
+if [ -z "$production_files" ]; then
+  printf 'internal surface: no production MoonBit sources to audit\n'
+  exit 1
+fi
 
 # `<pkg> <dep>` per production import, so only a package that can actually name
 # a symbol is searched for calls to it. The reader (lib_moon_pkg.sh) refuses a
 # dependency block it cannot parse: an audit over an under-read graph searched
 # no one and proved nothing, so a refusal fails the run before any verdict.
 edges=$(git ls-files '*moon.pkg' | grep -v '^examples/' |
+  grep -v '^\.github/' |
   while IFS= read -r manifest; do
     pkg=$(dirname "$manifest")
     [ "$pkg" != "." ] || pkg=root
@@ -639,6 +649,11 @@ if [ "$write" -eq 1 ]; then
   printf '%s\n' "$generated_now" >"$generated_snapshot"
   printf 'internal surface: wrote %s (%s entries)\n' "$generated_snapshot" \
     "$(printf '%s' "$generated_now" | grep -c . || true)"
+fi
+if [ "$write" -eq 0 ] && [ ! -f "$generated_snapshot" ]; then
+  printf 'internal surface: %s is missing — run with --write to create it\n' \
+    "$generated_snapshot"
+  exit 1
 fi
 if [ -f "$generated_snapshot" ] && [ "$write" -eq 0 ]; then
   if ! gen_diff=$(printf '%s\n' "$generated_now" |

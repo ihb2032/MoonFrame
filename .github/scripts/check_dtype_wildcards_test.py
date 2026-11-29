@@ -413,6 +413,20 @@ class DtypeWildcardScannerTests(unittest.TestCase):
         self.assertTrue(caught.exception.code != 0)
         self.assertIn('UNREGISTERED', out.getvalue())
 
+    def test_empty_tree_fails_closed(self) -> None:
+        # A guard that finds no files must not report a clean sweep.
+        root = self.repo({})
+        with self.assertRaises(SystemExit):
+            find_wildcards(str(root))
+
+    def test_missing_allowlist_fails_closed(self) -> None:
+        root = self.repo({
+            'a/moon.pkg': '{}',
+            'a/a.mbt': 'fn f() -> Int {\n  1\n}\n',
+        })
+        with self.assertRaises(SystemExit):
+            main(allowlist=str(root / 'missing.allowlist'), argv=[], root=str(root))
+
     def test_second_arm_of_a_registered_function_is_unknown(self) -> None:
         # The inventory counts arms, not functions: a second catch-all in
         # an already-registered function is the shape a one-line-per-key

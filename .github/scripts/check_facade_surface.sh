@@ -131,7 +131,8 @@ chart_main="chart/Chart chart/ChartSpec chart/ChartKind chart/VegaAggregate char
 # `internal/` (at any depth) carries no compatibility promise, and `examples/`
 # is programs rather than library surface.
 files=$(git ls-files '*pkg.generated.mbti' |
-  grep -v '^internal/' | grep -v '/internal/' | grep -v '^examples/' || true)
+  grep -v '^internal/' | grep -v '/internal/' | grep -v '^examples/' |
+  grep -v '^\.github/' || true)
 
 # "<Name> <pkg>" for every type the facade re-exports by name — what separates
 # a `type` from an `intermediate` below.

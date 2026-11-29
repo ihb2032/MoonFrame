@@ -177,7 +177,7 @@ the sweep to the push.
   container field `priv` behind an accessor that copies, as
   `CsvReadOptions::null_values` and `JoinOptions::on_keys` do. `moon info` and the downstream fixture catch
   under-exports and interface drift; this catches an *over-export* — a symbol
-  that reaches callers as `@moonframe.Type::method` without any facade change,
+  that reaches callers as `@moonframe.Type::method` without any facade change, <!-- doc-guard: unresolved -->
   and becomes a breaking change once published. Any add / remove /
   reclassification / source-package change fails until the snapshot is
   regenerated (`sh .github/scripts/check_facade_surface.sh --write`). The

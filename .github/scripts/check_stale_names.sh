@@ -42,6 +42,11 @@ set -eu
 root="${1:-.}"
 cd "$root"
 
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf 'stale names: not inside a git work tree\n'
+  exit 1
+fi
+
 # Removed in v0.6 unless noted. Keep one per line, most specific first.
 patterns='DataFrame::new
 Schema::new
@@ -162,8 +167,8 @@ files=$(git ls-files '*.md' '*.mbt' '*.yml' '*.yaml' 'moon.mod' '*moon.pkg' |
   grep -v '^\.github/scripts/' || true)
 
 if [ -z "$files" ]; then
-  printf 'stale names: no files to scan\n'
-  exit 0
+  printf 'stale names: no tracked prose or source files to scan\n'
+  exit 1
 fi
 
 fail=0

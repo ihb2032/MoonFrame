@@ -28,6 +28,11 @@ set -eu
 root="${1:-.}"
 cd "$root"
 
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf 'internal packages: not inside a git work tree\n'
+  exit 1
+fi
+
 # On disk: one package per build manifest, at any depth under `internal/` —
 # a nested home (`internal/column/vector/`) is the same architectural fact
 # the README owes a line, and a one-level glob used to see none of them.
@@ -50,6 +55,15 @@ if [ "$(cat README.md)" = "README.mbt.md" ]; then
 fi
 readme=$(sed -n 's#^\(internal/[a-z0-9_/]*\)/[ \t].*#\1#p' "$readme_file" |
   LC_ALL=C sort -u)
+
+if [ -z "$disk" ]; then
+  printf 'internal packages: no internal package manifests found\n'
+  exit 1
+fi
+if [ -z "$readme" ]; then
+  printf 'internal packages: the README structure block lists no internal package\n'
+  exit 1
+fi
 
 fail=0
 report() {

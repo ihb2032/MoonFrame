@@ -44,7 +44,7 @@ snapshot=".github/scripts/enum_surface.snapshot"
 # Tracked public interfaces only: `git ls-files` never lists a `_build` copy,
 # and `internal/` (at any depth) is dropped as non-public.
 files=$(git ls-files '*pkg.generated.mbti' |
-  grep -v '^internal/' | grep -v '/internal/' || true)
+  grep -v '^internal/' | grep -v '/internal/' | grep -v '^\.github/' || true)
 
 extract() {
   # "<Enum> | <kind> | <variant>" for every variant of every public pub(all)

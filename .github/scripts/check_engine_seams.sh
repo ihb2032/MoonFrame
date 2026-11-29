@@ -111,7 +111,7 @@ allowed_no_production_callers=$(
 files=$(git ls-files '*.mbt' |
   grep -vE '_(test|wbtest)\.mbt$' |
   grep -v '^internal/' | grep -v '/internal/' |
-  grep -v '^examples/' || true)
+  grep -v '^examples/' | grep -v '^\.github/' || true)
 
 extract() {
   printf '%s\n' "$files" | while IFS= read -r f; do
@@ -188,9 +188,11 @@ extract() {
 # keeps a same-named method elsewhere from being read as a call: `Series` and
 # `DataFrame` both have a `head`, and only `io` and `lazy` import `frame`, so
 # only they can be calling one of `frame`'s seams.
-production_files=$(git ls-files '*.mbt' | grep -vE '_(test|wbtest)\.mbt$' || true)
+production_files=$(git ls-files '*.mbt' | grep -vE '_(test|wbtest)\.mbt$' |
+  grep -v '^\.github/' || true)
 
 production_edges=$(git ls-files '*moon.pkg' | grep -v '^examples/' |
+  grep -v '^\.github/' |
   while IFS= read -r manifest; do
     pkg=$(dirname "$manifest")
     [ "$pkg" != "." ] || pkg=root

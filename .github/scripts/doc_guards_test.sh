@@ -272,6 +272,15 @@ mkstale() {
 mkstale "$work/s_clean" README.md 'Build with `DataFrame::DataFrame([])`.'
 expect 0 'stale: clean tree' sh "$scripts/check_stale_names.sh" "$work/s_clean"
 
+# An empty tree is not a clean tree: no tracked file means the scan could
+# not run, which must not read as "nothing is stale".
+mkdir -p "$work/s_empty"
+(cd "$work/s_empty" && git init -q . && git config user.email t@t &&
+  git config user.name t && git commit -qm empty --allow-empty)
+expect_out 1 'no tracked prose or source files' \
+  'stale names: an empty tree is not a clean tree' \
+  sh "$scripts/check_stale_names.sh" "$work/s_empty"
+
 mkstale "$work/s_dirty" README.md 'Build with `DataFrame::new([])`.'
 expect 1 'stale: removed name in prose' \
   sh "$scripts/check_stale_names.sh" "$work/s_dirty"
@@ -806,6 +815,15 @@ internal/kernel/   vectorized expression kernels'
 mkinternal "$work/ip_ok" "column kernel" "$ip_readme"
 expect 0 'internal packages: doc and tree agree' \
   sh "$scripts/check_internal_packages.sh" "$work/ip_ok"
+
+# An empty tree is not a clean tree: no manifest means the scan could not
+# run, not that the tree agrees with the README.
+mkdir -p "$work/ip_empty"
+(cd "$work/ip_empty" && git init -q . && git config user.email t@t &&
+  git config user.name t && git commit -qm empty --allow-empty)
+expect_out 1 'no internal package manifests' \
+  'internal packages: an empty tree is not a clean tree' \
+  sh "$scripts/check_internal_packages.sh" "$work/ip_empty"
 
 # The drift this exists for: a package extracted without saying what belongs
 # in it, so the doc still describes the architecture it replaced.
@@ -1537,6 +1555,7 @@ pub fn read(c : BuiltinColumn) -> Int {
     grep -E '^pub fn|^pub(\(all\))? (struct|enum|type|suberror) ' \
       "$1/internal/column/column.mbt" || true
   } >"$1/internal/column/pkg.generated.mbti"
+  : >"$1/.github/scripts/internal_generated.snapshot"
   (cd "$1" && git add -A && git commit -qm f)
 }
 
@@ -1555,6 +1574,21 @@ pub fn BuiltinColumn::placeholders_normalized(self : BuiltinColumn) -> Bool {
 mksurface "$work/is_unreachable" "$is_source"
 expect_out 1 'nothing outside its package calls' \
   'internal surface: a pub nothing outside the package calls' \
+  sh "$scripts/check_internal_surface.sh" "$work/is_unreachable"
+
+# An empty tree is not a clean audit.
+mkdir -p "$work/is_empty"
+(cd "$work/is_empty" && git init -q . && git config user.email t@t &&
+  git config user.name t && git commit -qm empty --allow-empty)
+expect_out 1 'no production MoonBit sources' \
+  'internal surface: an empty tree is not a clean audit' \
+  sh "$scripts/check_internal_surface.sh" "$work/is_empty"
+
+# A missing generated/impl snapshot must fail closed: a check that skips
+# itself when its snapshot is gone is a lock anyone can delete.
+rm -f "$work/is_unreachable/.github/scripts/internal_generated.snapshot"
+expect_out 1 'internal_generated.snapshot is missing' \
+  'internal surface: a missing generated snapshot' \
   sh "$scripts/check_internal_surface.sh" "$work/is_unreachable"
 
 mksurface "$work/is_listed" "$is_source" \
@@ -2012,6 +2046,17 @@ expect_out 1 'does not declare' \
   'comment references: a package that does not declare the name' \
   sh "$scripts/check_comment_references.sh" "$work/cr_pkg"
 
+# The qualified pair form names both halves: the type alone resolving is
+# not evidence for the method, so the method half must be checked too.
+mkrefs "$work/cr_pkg_method" '///|
+/// Reads `@series.Series::vanished`.
+pub fn use_it() -> Int {
+  0
+}'
+expect_out 1 'does not declare' \
+  'comment references: a package-qualified method the type does not have' \
+  sh "$scripts/check_comment_references.sh" "$work/cr_pkg_method"
+
 mkrefs "$work/cr_method" '///|
 /// Reads `Series::vanished`.
 pub fn use_it() -> Int {
@@ -2121,6 +2166,20 @@ printf '///|\npub fn blocky() -> String {\n  let s = #| Series::vanished\n  s\n}
 expect_out 1 'has no such method' \
   'comment references: prose inside a block string is not declaration evidence' \
   sh "$scripts/check_comment_references.sh" "$work/cr_block_evidence"
+
+# An ordinary string literal is no more a declaration than a block string:
+# the same `Type::method` spelled inside `"..."` must not vouch for a comment.
+mkrefs "$work/cr_string_evidence" '///|
+/// Reads `Series::vanished`.
+pub fn use_it() -> Int {
+  0
+}'
+printf '///|\npub fn stringy() -> String {\n  let s = "Series::vanished"\n  s\n}\n' \
+  >>"$work/cr_string_evidence/series/series.mbt"
+(cd "$work/cr_string_evidence" && git add -A && git commit -qm string)
+expect_out 1 'has no such method' \
+  'comment references: prose inside a string is not declaration evidence' \
+  sh "$scripts/check_comment_references.sh" "$work/cr_string_evidence"
 
 # ── the repository itself ─────────────────────────────────────────────────
 expect 0 'repo: version identity' sh "$scripts/check_version_identity.sh" "$root"

@@ -225,13 +225,15 @@ fn to_micros(
 
 ///|
 /// A count of units scaled to microseconds, refusing a product that would
-/// leave the `Int64` an instant is counted in.
+/// leave the `Int64` an instant is counted in: the greatest count to scale
+/// is the one its own factor still multiplies within that range.
 fn scaled(
   count : Int64,
   factor : Int64,
   column : String,
 ) -> Int64 raise @types.DataError {
-  if count > 9223372036854775L || count < -9223372036854775L {
+  let bound = 9223372036854775807L / factor
+  if count > bound || count < -bound {
     raise cannot_carry(
       "column \"\{column}\": a timestamp or a span past the range a microsecond count reaches",
     )

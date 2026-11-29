@@ -338,7 +338,7 @@ def sound_sidecar(name, data, origin, writer, note, plan=None, source="reference
     entry["reference_opens"] = book is not None
     if book is None:
         entry["reference_error"] = error
-    view = reference_view(book, stream) if book else None
+    view = reference_view(book, stream) if book and stream is not None else None
     if plan is not None:
         TALLY["plan_cells"] += sum(len(sheet["cells"]) for sheet in plan["sheets"])
         if view is not None:
@@ -766,7 +766,13 @@ def verify():
                 stats["codec_refuses_reader_opens"] += 1
             continue
         if book is not None:
-            view = reference_view(book, workbook_stream(path))
+            stream = workbook_stream(path)
+            if stream is None:
+                # The container opens but the stream its directory names
+                # does not read: a sidecar taken from the generator
+                # already says what the codec owes the file.
+                continue
+            view = reference_view(book, stream)
             if view["sheets"] != car["sheets"] or view["datemode"] != car["datemode"]:
                 problem("%s: the sheets or the date mode differ from the sidecar's" % name)
             if len(view["grids"]) == len(car["grids"]):

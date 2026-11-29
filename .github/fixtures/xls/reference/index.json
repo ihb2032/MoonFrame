@@ -234,10 +234,10 @@
  {
   "file": "syn_sector_4096.xls",
   "origin": "synthetic",
-  "bytes": 12800,
+  "bytes": 16384,
   "codec": "reads",
   "cells": 3,
-  "note": "hand-built: a version 4 compound file with 4096-byte sectors"
+  "note": "hand-built: a version 4 compound file with 4096-byte sectors, sector 0 placed one 4096-byte header past the start"
  },
  {
   "file": "syn_difat_chain.xls",
@@ -458,7 +458,7 @@
  {
   "file": "broken_stream_size_negative.xls",
   "origin": "synthetic",
-  "bytes": 12800,
+  "bytes": 16384,
   "codec": "refuses",
   "refusal": "ParseError",
   "note": "a version 4 compound file whose Workbook stream declares a size past 63 bits"

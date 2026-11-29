@@ -58,20 +58,25 @@ fn bits_at(bytes : Bytes, at : Int32) -> UInt64 {
 
 ///|
 /// The file's sectors under the reading point: its bytes, how wide a
-/// sector is, and how many whole ones lie past the 512-byte header — the
-/// bound every sector number is checked against.
+/// sector is, and how many whole ones lie past the header — the bound
+/// every sector number is checked against. The header is one sector wide:
+/// 512 bytes in a version 3 file, 4096 in a version 4 one, whose first
+/// 512 bytes the header's fields fill and whose rest is zero.
 priv struct Sectors {
   bytes : Bytes
   /// Bytes a sector holds: 512, or 4096 in a version 4 file.
   sector : Int32
-  /// The whole sectors past the header; a sector number must be under it.
+  /// The whole sectors past the sector-wide header; a sector number must
+  /// be under it.
   count : Int32
 }
 
 ///|
-/// Where sector `sid` of the file begins.
+/// Where sector `sid` of the file begins: sector 0 lies one sector past
+/// the file's start, the header's own sector, so a version 4 file's
+/// sectors begin at 4096.
 fn Sectors::start(self : Sectors, sid : Int32) -> Int32 {
-  512 + sid * self.sector
+  (sid + 1) * self.sector
 }
 
 ///|
@@ -339,7 +344,16 @@ fn open_compound(bytes : Bytes) -> Compound raise @types.DataError {
       "byte 32: the compound file declares 2^\{mini_shift}-byte mini sectors, and this reader reads 64-byte ones",
     )
   }
-  let file = Sectors::{ bytes, sector, count: (bytes.length() - 512) / sector, }
+  if bytes.length() < sector {
+    raise bad(
+      "byte \{bytes.length()}: the file ends inside the compound file's \{sector}-byte header",
+    )
+  }
+  let file = Sectors::{
+    bytes,
+    sector,
+    count: (bytes.length() - sector) / sector,
+  }
   let table = read_table(
     file,
     allocation_sectors(file),
@@ -356,7 +370,7 @@ fn open_compound(bytes : Bytes) -> Compound raise @types.DataError {
     )
   }
   let directory_at = chain(file, table, first, -1, "directory", 48)
-  let directory = gather(bytes, 512, directory_at, -1, sector)
+  let directory = gather(bytes, sector, directory_at, -1, sector)
   Compound::{
     file,
     table,
@@ -397,7 +411,7 @@ fn read_mini(compound : Compound) -> (Bytes, Table) raise @types.DataError {
     )
     // The root entry's size is the mini stream's; what the sector holding
     // its end leaves after it is not.
-    gather(file.bytes, 512, sectors, root_size.to_int(), file.sector)
+    gather(file.bytes, file.sector, sectors, root_size.to_int(), file.sector)
   }
   // The mini stream is addressed in whole 64-byte mini sectors: what its
   // size leaves short of the last one is nothing, and the table indexes
@@ -477,7 +491,7 @@ fn check_size(
   at : Int32,
   what : String,
 ) -> Unit raise @types.DataError {
-  let held = compound.file.bytes.length() - 512
+  let held = compound.file.bytes.length() - compound.file.sector
   if size < 0L || size > held.to_int64() {
     raise bad(
       "byte \{at}: \{what} declares \{size.reinterpret_as_uint64()} bytes, and the file holds \{held} past its header",
@@ -611,7 +625,7 @@ fn workbook_stream(bytes : Bytes) -> Bytes raise @types.DataError {
   let needed = sectors_needed(size, file.sector)
   if size >= compound.cutoff {
     let sectors = chain(file, compound.table, start, needed, what, origin)
-    return gather(bytes, 512, sectors, size.to_int(), file.sector)
+    return gather(bytes, file.sector, sectors, size.to_int(), file.sector)
   }
   // A short stream lives in the mini stream, in 64-byte mini sectors its
   // own table chains: a file with no mini stream holds none, and every

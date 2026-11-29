@@ -420,8 +420,10 @@ def sound():
     out.append({"name": "syn_mini_scattered.xls", "note": "hand-built: a workbook of 50 numbers in a mini stream that lies in two regular sectors apart from each other, its mini sectors out of order",
                 "data": scattered(stream).out(), "plan": plan, "stream": stream})
     stream, plan = tiny()
-    out.append({"name": "syn_sector_4096.xls", "note": "hand-built: a version 4 compound file with 4096-byte sectors",
-                "data": B.regular(stream, 4096).out(), "plan": plan, "stream": stream})
+    out.append({"name": "syn_sector_4096.xls", "note": "hand-built: a version 4 compound file with 4096-byte sectors, sector 0 placed one 4096-byte header past the start",
+                "data": B.regular(stream, 4096).out(), "plan": plan, "stream": stream,
+                "sidecar": "generator",
+                "deviations": "the reference reader places sector 0 at 512 + sector number * sector size in a version 4 file, as this corpus's first spelling of it did; the codec places it at (sector number + 1) * sector size, as MS-CFB does"})
     out.append({"name": "syn_difat_chain.xls", "note": "hand-built: a compound file with 110 file allocation table sectors, more than the header has entries for, so a DIFAT sector chains after them",
                 "data": B.difat_chain(stream).out(), "plan": plan, "stream": stream})
     out.append({"name": "syn_fragmented.xls", "note": "hand-built: a compound file whose stream's sectors are not next to each other in the file, a free sector among them, the FAT sector after the data",
@@ -604,7 +606,7 @@ def broken():
     c = B.regular(stream, 4096)
     c.entry_set(1, B.SIZE_AT, "<Q", 1 << 63)
     add("broken_stream_size_negative.xls", "a version 4 compound file whose Workbook stream declares a size past 63 bits", c.out(), P,
-        m_size(entry_at(c, 1, B.SIZE_AT), "the Workbook stream", 1 << 63, len(c.data) - 512))
+        m_size(entry_at(c, 1, B.SIZE_AT), "the Workbook stream", 1 << 63, len(c.data) - c.sector))
     c = B.regular(stream)
     c.entry_set(1, B.START_AT, "<I", 99)
     add("broken_stream_start_out.xls", "the Workbook stream starting at sector 99, in a file of 10 sectors", c.out(), P,

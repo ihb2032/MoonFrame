@@ -123,6 +123,91 @@ fn sql_column(
 }
 
 ///|
+/// The microsecond count a SQL `Time` text names: moondb's contract calls
+/// the value normalized ISO-8601 text, which covers a DATE, a TIME, a
+/// TIMESTAMP and a TIMESTAMPTZ. A full timestamp may separate date and
+/// clock with `T` or a space; a date alone is midnight on that day; a
+/// clock alone is its time of day on the epoch day (the library has no
+/// time-of-day type); a numeric zone offset is normalized to UTC.
+fn parse_sql_time_micros(text : String) -> Int64? {
+  let mut t = text.trim().to_owned()
+  if t.length() > 10 && t[10] == ' ' {
+    t = "\{t[0:10].to_owned()}T\{t[11:t.length()].to_owned()}"
+  }
+  // A clock alone starts at index 2 with ':'; its offset, if any, is then
+  // before the index a full date's clock begins at.
+  let from = if t.length() > 2 && t[2] == ':' { 0 } else { 11 }
+  let mut cut = -1
+  let mut i = from
+  while i < t.length() {
+    let c = t[i]
+    if c == '+' || c == '-' {
+      cut = i
+      break
+    }
+    i = i + 1
+  }
+  if cut >= 0 {
+    let base = t[0:cut].to_owned()
+    let zone = t[cut:t.length()].to_owned()
+    let wall = match sql_datetime_micros(base) {
+      Some(v) => v
+      None => return None
+    }
+    let offset = match sql_zone_micros(zone) {
+      Some(v) => v
+      None => return None
+    }
+    return Some(wall - offset)
+  }
+  sql_datetime_micros(t)
+}
+
+///|
+/// The microsecond count a zone-free SQL date-time text names: a full
+/// timestamp, a date at midnight, or a clock on the epoch day.
+fn sql_datetime_micros(t : String) -> Int64? {
+  match @types.parse_timestamp_micros_opt(t) {
+    Some(v) => return Some(v)
+    None => ()
+  }
+  match @types.parse_timestamp_micros_opt("\{t}T00:00:00") {
+    Some(v) => return Some(v)
+    None => ()
+  }
+  @types.parse_timestamp_micros_opt("1970-01-01T\{t}")
+}
+
+///|
+/// The microseconds a numeric zone offset names: `+HH`, `+HHMM` or
+/// `+HH:MM`, negated for `-`.
+fn sql_zone_micros(zone : String) -> Int64? {
+  if zone.length() < 2 {
+    return None
+  }
+  // The caller split the text at a sign, so the first byte is one.
+  let sign : Int64 = if zone[0] == '-' { -1L } else { 1L }
+  let body = zone[1:zone.length()].to_owned()
+  let flat = body.replace_all(old=":", new="")
+  let value = match @text.parse_decimal_int_opt(flat) {
+    Some(v) => v
+    None => return None
+  }
+  let digits = flat.length()
+  let (hours, minutes) = if digits <= 2 {
+    (value, 0L)
+  } else if digits == 4 {
+    (value / 100L, value % 100L)
+  } else {
+    return None
+  }
+  if hours > 23L || minutes > 59L {
+    return None
+  }
+  Some(sign * (hours * 3_600L + minutes * 60L) * 1_000_000L)
+}
+
+///|
 /// One cell as a scalar: the six shapes a frame column carries convert,
 /// the rider texts parse by the readers' own parsers, and the container
 /// shapes refuse naming the shape.
@@ -138,12 +223,12 @@ fn sql_cell(
     Double(d) => @types.Scalar::Float(d)
     Text(s) => @types.Scalar::String(s)
     Time(text) =>
-      match @types.parse_timestamp_micros_opt(text) {
+      match parse_sql_time_micros(text) {
         Some(micros) => @types.Scalar::Timestamp(micros)
         None =>
           raise @types.DataError::ParseError(
             @types.ParseErrorDetail::Message(
-              "sql: column \"\{name}\" carries a Time cell whose text does not parse as a timestamp: \"\{text}\"",
+              "sql: column \"\{name}\" carries a Time cell whose text does not parse as a date, time or timestamp: \"\{text}\"",
             ),
           )
       }

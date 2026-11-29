@@ -464,6 +464,8 @@ test "the builder is total, and the query's failure surfaces at collect" {
     scan_refusal(@io.scan_sql(mid, "select")) is @types.DataError::IoError(m) &&
     m.contains("the cursor fails at its row"),
   )
+  // The failure abandons the cursor; it is closed before the error leaves.
+  assert_eq(mid.closed, [true])
   let counted = tally_ten()
   counted.fail_at = 4
   assert_true(
@@ -488,6 +490,8 @@ test "a row narrower than the first refuses" {
     is @types.DataError::ParseError(@types.ParseErrorDetail::Message(m)) &&
     m.contains("a row carries 1 columns but the first carried 2"),
   )
+  // The width refusal also abandons the read, so the cursor is closed.
+  assert_eq(db.closed, [true])
 }
 
 ///|

@@ -99,7 +99,7 @@ test "read_sql refuses what a frame column cannot carry" {
   assert_true(
     bad_time
     is Err(@types.DataError::ParseError(@types.ParseErrorDetail::Message(t))) &&
-    t.contains("does not parse as a timestamp"),
+    t.contains("does not parse as a date, time or timestamp"),
   )
   // A Numeric text that does not parse.
   let db4 = @moondb.MockDriver::new()
@@ -249,6 +249,50 @@ test "read_sql names every container shape in its refusal" {
     assert_true(
       refused is Err(@types.DataError::Unsupported(m)) &&
       m.contains("\{names[i]} cell MoonFrame does not read"),
+    )
+  }
+}
+
+///|
+test "read_sql reads the DATE, TIME and zoned TIMESTAMP forms of Time" {
+  let db = @moondb.MockDriver::new()
+  for
+    value in [
+      @moondb.Value::Time("1970-01-01"),
+      @moondb.Value::Time("12:34:56"),
+      @moondb.Value::Time("2024-01-01 00:00:00"),
+      @moondb.Value::Time("1970-01-01T00:00:00+01:00"),
+      @moondb.Value::Time("1970-01-01T00:00:00-00:30"),
+      @moondb.Value::Time("1970-01-01T00:00:00+05"),
+    ] {
+    db.execute("insert", [value]) |> ignore
+  }
+  let df = @io.read_sql(db, "select")
+  assert_eq(df.get_column("c0").dtype(), @types.DataType::Timestamp)
+  assert_eq(df.get_column("c0").to_scalars(), [
+    @types.Scalar::Timestamp(0),
+    @types.Scalar::Timestamp(45_296_000_000),
+    @types.Scalar::Timestamp(1_704_067_200_000_000),
+    @types.Scalar::Timestamp(-3_600_000_000),
+    @types.Scalar::Timestamp(1_800_000_000),
+    @types.Scalar::Timestamp(-18_000_000_000),
+  ])
+}
+
+///|
+test "a Time text outside the DATE, TIME and TIMESTAMP forms refuses" {
+  for
+    text in [
+      "not-a-time", "1970-01-01T00:00:00+", "1970-01-01T00:00:00+12345", "1970-01-01T00:00:00+25:00",
+      "1970-01-01T00:00:00+00:60", "1970-01-01T00:00:00+xx", "not-a-timexx+01:00",
+    ] {
+    let db = @moondb.MockDriver::new()
+    db.execute("insert", [@moondb.Value::Time(text)]) |> ignore
+    let refused = Ok(ignore(@io.read_sql(db, "select"))) catch { e => Err(e) }
+    assert_true(
+      refused
+      is Err(@types.DataError::ParseError(@types.ParseErrorDetail::Message(m))) &&
+      m.contains("does not parse as a date, time or timestamp"),
     )
   }
 }

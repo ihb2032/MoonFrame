@@ -28,9 +28,10 @@ fn Node::path(self : Node, outer : String) -> String {
 ///|
 /// The tree of the manifest's fields: children under the field whose id
 /// is their parent, top-level fields in the manifest's order. A field
-/// whose parent names no field and an id that repeats do not hold
-/// together; a name that repeats among a struct's fields, or among the
-/// top-level fields, is a shape no frame holds.
+/// whose parent names no field, an id that repeats, and a parent chain
+/// that never reaches a top-level field do not hold together; a name that
+/// repeats among a struct's fields, or among the top-level fields, is a
+/// shape no frame holds.
 fn field_tree(fields : Array[FieldDef]) -> Array[Node] raise @types.DataError {
   let ids : Map[Int32, Unit] = Map([])
   for field in fields {
@@ -64,7 +65,29 @@ fn field_tree(fields : Array[FieldDef]) -> Array[Node] raise @types.DataError {
     None => ()
   }
   check_names(roots)
+  // Every field hangs under a top-level one exactly once. A field left
+  // over has a parent chain that loops back on itself and no root to
+  // stop at, so it would be dropped from the tree silently.
+  let mut reached = 0
+  for root in roots {
+    reached = reached + field_count(root)
+  }
+  if reached != fields.length() {
+    raise malformed(
+      "a schema of \{fields.length()} fields whose parent links reach \{reached} under a top-level field",
+    )
+  }
   roots
+}
+
+///|
+/// How many fields a node holds, itself included.
+fn field_count(node : Node) -> Int32 {
+  let mut count = 1
+  for child in node.children {
+    count = count + field_count(child)
+  }
+  count
 }
 
 ///|

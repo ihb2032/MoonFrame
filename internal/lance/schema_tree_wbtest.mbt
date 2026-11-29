@@ -46,6 +46,43 @@ test "a field whose parent names no field is refused" {
 }
 
 ///|
+test "a schema whose parent links form a cycle is refused" {
+  let looped : Array[FieldDef] = [
+    { id: 1, parent: 2, name: "a", logical: "int32", },
+    { id: 2, parent: 1, name: "b", logical: "int32", },
+  ]
+  let outcome : Result[Array[Node], @types.DataError] = Ok(field_tree(looped)) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(_) => fail("a schema of two fields under each other built a tree")
+    Err(error) =>
+      @test.assert_eq(
+        error.message(),
+        "Parse error: lance: a schema of 2 fields whose parent links reach 0 under a top-level field",
+      )
+  }
+  // One field under a top-level field, two more under each other.
+  let partial : Array[FieldDef] = [
+    { id: 1, parent: -1, name: "a", logical: "int32", },
+    { id: 2, parent: -1, name: "b", logical: "struct", },
+    { id: 3, parent: 4, name: "c", logical: "int32", },
+    { id: 4, parent: 3, name: "d", logical: "int32", },
+  ]
+  let outcome : Result[Array[Node], @types.DataError] = Ok(field_tree(partial)) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(_) => fail("a schema with a cycle beside a root built a tree")
+    Err(error) =>
+      @test.assert_eq(
+        error.message(),
+        "Parse error: lance: a schema of 4 fields whose parent links reach 2 under a top-level field",
+      )
+  }
+}
+
+///|
 test "a schema nested past the depth budget is refused" {
   // MAX_PB_DEPTH is 48; the fiftieth level is past it.
   let fields : Array[FieldDef] = []

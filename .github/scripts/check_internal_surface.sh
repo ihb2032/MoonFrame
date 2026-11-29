@@ -99,6 +99,15 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   exit 1
 fi
 
+# A missing generated/impl snapshot is a failure before the audit starts:
+# otherwise the audit's own findings would mask the broken lock.
+generated_snapshot=".github/scripts/internal_generated.snapshot"
+if [ "$write" -eq 0 ] && [ ! -f "$generated_snapshot" ]; then
+  printf 'internal surface: %s is missing — run with --write to create it\n' \
+    "$generated_snapshot"
+  exit 1
+fi
+
 allowlist=".github/scripts/internal_surface.allowlist"
 allowed=$([ -f "$allowlist" ] && grep -v '^[[:space:]]*#' "$allowlist" || true)
 
@@ -643,17 +652,11 @@ for mbti in $(git ls-files -- internal | grep 'pkg\.generated\.mbti$'); do
 "
 done
 
-generated_snapshot=".github/scripts/internal_generated.snapshot"
 generated_now=$(printf '%s' "$generated_list" | grep . | LC_ALL=C sort -u)
 if [ "$write" -eq 1 ]; then
   printf '%s\n' "$generated_now" >"$generated_snapshot"
   printf 'internal surface: wrote %s (%s entries)\n' "$generated_snapshot" \
     "$(printf '%s' "$generated_now" | grep -c . || true)"
-fi
-if [ "$write" -eq 0 ] && [ ! -f "$generated_snapshot" ]; then
-  printf 'internal surface: %s is missing — run with --write to create it\n' \
-    "$generated_snapshot"
-  exit 1
 fi
 if [ -f "$generated_snapshot" ] && [ "$write" -eq 0 ]; then
   if ! gen_diff=$(printf '%s\n' "$generated_now" |

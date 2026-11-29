@@ -15,8 +15,8 @@
 /// sum leaves `Int32`); the predicate pass then sinks `Filter` nodes so
 /// rows drop as early as possible; the projection pass last runs a
 /// required-columns analysis and narrows
-/// each scan — the in-memory `Scan` and the `Csv` / `Ndjson` file sources
-/// alike — to the columns its consumers provably read, so dead columns never
+/// each scan — the in-memory `Scan` and every file source alike — to the
+/// columns its consumers provably read, so dead columns never
 /// ride through row-level work (and, for a file source, are never even
 /// parsed). The rules then run in one sweep, in table order — clustering
 /// first, merging adjacent `with_columns` stages that commute, then
@@ -70,9 +70,10 @@
 /// at the scan, and the narrowing `Select` lands *under* the sunk filter.
 ///
 /// Each pass is idempotent on its own, and `optimize` as a whole is
-/// idempotent too except on one shape: a filter that can sink *past* a
-/// `Select` the projection pass inserts. Each pass runs exactly once per
-/// `optimize`, so a re-optimize sinks that filter below the inserted select
+/// idempotent too except on the shapes where one pass gives another pass's
+/// node a new place to sink: a filter or a row window that can move *past*
+/// a `Select` the projection pass inserts. Each pass runs exactly once per
+/// `optimize`, so a re-optimize sinks that node below the inserted select
 /// and the projection pass rebuilds around the new position — a
 /// fixed-point-across-passes concern, deliberately left alone: plans are
 /// immutable, and each `collect` or `explain(optimized=true)` rewrites the

@@ -10,11 +10,11 @@
 /// inputs stacked left-then-right at the same depth. Expressions render
 /// through `@expr.Expr`'s `Show` (the documented operator form), and
 /// `Scan` prints only the captured frame's shape — `SCAN [rows×cols]` —
-/// never its data. A file source (a `Csv` / `Ndjson` scan) prints its label
-/// and path (quoted and escaped like a string literal) and, once the
-/// optimizer has filled them, the projected column list and any absorbed
-/// predicate — `SCAN_CSV "sales.csv" ["region", "revenue"] WHERE
-/// (col(qty) > 50)` — but never reads the file. Total:
+/// never its data. A file source prints its driver's label and path (the
+/// label quoted and escaped like a string literal) and, once the optimizer
+/// has filled them, the projected column list and any absorbed predicate —
+/// `SCAN_CSV "sales.csv" ["region", "revenue"] WHERE (col(qty) > 50)` is a
+/// CSV label's spelling — but never reads the file. Total:
 /// rendering walks plain data, including plans that would fail to `collect`.
 fn LogicalPlan::render(
   self : LogicalPlan,

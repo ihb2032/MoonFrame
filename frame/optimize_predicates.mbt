@@ -48,7 +48,7 @@
 ///   filtering their rows before it drop exactly the same groups, in the
 ///   same first-appearance order — and a bare key's output column holds its
 ///   input column verbatim, so the predicate reads identical values below).
-///   The predicate must also be `signed_zero_safe` — the signed-zero rule
+///   The predicate must also be `zero_sign_safe` — the signed-zero rule
 ///   stated in full on that analysis; its
 ///   `Aggregate` hook is the `Float` key fold, so an unsafe predicate could
 ///   drop only part of a folded group below the aggregate and change its
@@ -244,7 +244,7 @@ fn LogicalPlan::place_filter(
         // key is its canonical value spelling with both zero signs folded,
         // so value-equal decimals share one group. An operator that could
         // surface a NaN payload must fence this crossing the way division
-        // does — add it to `signed_zero_safe`'s precedent, not silently to
+        // does — add it to `zero_sign_safe`'s precedent, not silently to
         // the descend set.
         let props = expr_props(predicate.node())
         if props.row_local &&

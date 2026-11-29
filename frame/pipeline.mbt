@@ -400,22 +400,25 @@ fn LogicalPlan::build_pipeline(
     }
     memo.push((node, built))
   }
-  // Every pipeline's batches pass one row cap on their way out of the
-  // source — a source whose own batches run coarser (a textual source's
-  // whole-read batch, a wide row group) answers in morsels of the cap
-  // instead, so the spans above see batches of a knowable size whatever
-  // the source's own granularity. The cap is an internal shape, not a
-  // promise: batch boundaries carry no size contract.
+  // Every pipeline's source batches pass one row cap on their way out of
+  // the source — a source whose own batches run coarser (a textual source's
+  // whole-read batch, a wide row group, a join's materialised answer)
+  // answers in morsels of the cap instead, so the spans above the source
+  // see morsels of a knowable size whatever the source's own granularity.
+  // A span that must see the whole frame re-emits its materialised result
+  // as one batch, which the cap does not split. The cap is an internal
+  // shape, not a promise: batch boundaries carry no size contract.
   let built = memo_result(memo, self)
   let raw = built.source
   { ..built, source: () => raw().capped(MORSEL_ROWS), }
 }
 
 ///|
-/// The row cap every pipeline's batches stay within — an upper bound on
-/// a morsel's height, sized so a batch frame stays a small structure
-/// next to the data it carries. Sources already inside the cap pass
-/// their batches through untouched.
+/// The cap a pipeline's source batches stay within — an upper bound on a
+/// source morsel's height, sized so a batch frame stays a small structure
+/// next to the data it carries. Sources already inside the cap pass their
+/// batches through untouched; the materialised result a frame-global span
+/// re-emits is one batch and may be wider.
 const MORSEL_ROWS : Int32 = 65_536
 
 ///|
@@ -511,11 +514,12 @@ fn run_stateful(
 /// `next` hands back each batch of the collected result in order, then
 /// `None` forever, so a consumer that reads what it needs and stops
 /// simply stops asking: the source's remaining batches are never read.
-/// The batch boundaries are the pipeline's own (a parquet file's row
-/// groups, one batch per textual source) and carry no size promise;
-/// what the streaming *does* promise is that a pipeline whose verbs all
-/// ride the flow answers batch by batch without ever holding the whole
-/// result, the way `collect` never does.
+/// The batch boundaries are the pipeline's own and carry no size promise:
+/// a source is read in morsels of at most 65,536 rows, and a span that must
+/// see the whole frame re-emits its materialised result as one batch, which
+/// can be wider. What the streaming *does* promise is that a pipeline whose
+/// verbs all ride the flow answers batch by batch without ever holding the
+/// whole result — which `collect` does hold.
 pub struct BatchStream {
   priv step : () -> DataFrame? raise @types.DataError
 }

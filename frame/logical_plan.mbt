@@ -47,9 +47,9 @@
 /// alone (streaming the file itself is still future work). Unlike the
 /// in-memory `Scan`, whose narrowing *inserts* a `Select`, a file source
 /// narrows in place by carrying its own projection. The single-array JSON
-/// shape `[{...}]` has its own file source beside this one (`io`'s
+/// shape `[{...}]` is another driver on the same file source (`io`'s
 /// `scan_json`): a JSON array must be parsed whole to find its records,
-/// so that source has no row window of its own to push down — its pruning
+/// so its driver has no row window of its own to push down — its pruning
 /// happens at the assembly level (a pushed projection leaves dropped
 /// columns uninferred and unbuilt; an absorbed predicate leaves the
 /// dropped rows' remaining cells unparsed), never at the read.
@@ -67,9 +67,9 @@ priv enum LogicalPlan {
 /// replaced behind one `Scan(ScanSource)` leaf keeps each per-source concern in
 /// one ScanSource-keyed place — execution (`execute_scan`), rendering
 /// (`write_scan_label`), and the projection / predicate push-down
-/// (`narrow_scan_source` and `place_filter`'s floor) — so a new scannable format
-/// adds a `ScanSource` variant to those few functions rather than a
-/// `LogicalPlan` variant to every plan walk. A file source carries the pushed
+/// (`narrow_scan_source` and `place_filter`'s floor) — so a new scannable
+/// format is one driver plus its `scan_*` builder (`internal/scan`), not a
+/// `ScanSource` or `LogicalPlan` variant in every plan walk. A file source carries the pushed
 /// projection (the column list) and the absorbed predicate the optimizer fills
 /// in; the in-memory source carries neither (its narrowing inserts a `Select`).
 /// The per-format read state of a file-backed leaf: the driver that knows the
@@ -141,6 +141,17 @@ priv enum FrameOp {
   Unpivot(Array[@expr.Expr]?, Array[@expr.Expr]?, String, String)
   FillNan(Double)
   Reduce(FrameReduceOp)
+}
+
+///|
+/// The plan spelling of a scan window, for composing a newly sunk window
+/// with one the leaf already absorbed.
+fn window_as_frame_op(window : @scan.ScanWindow) -> FrameOp {
+  match window {
+    @scan.ScanWindow::Head(n) => Head(n)
+    @scan.ScanWindow::Tail(n) => Tail(n)
+    @scan.ScanWindow::Slice(offset, length) => Slice(offset, length)
+  }
 }
 
 ///|

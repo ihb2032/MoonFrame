@@ -156,17 +156,6 @@ fn frame_op_as_window(op : FrameOp) -> @scan.ScanWindow? {
 }
 
 ///|
-/// The reverse spelling, for composing a newly sunk window with one the
-/// leaf already absorbed.
-fn window_as_frame_op(window : @scan.ScanWindow) -> FrameOp {
-  match window {
-    @scan.ScanWindow::Head(n) => Head(n)
-    @scan.ScanWindow::Tail(n) => Tail(n)
-    @scan.ScanWindow::Slice(offset, length) => Slice(offset, length)
-  }
-}
-
-///|
 /// Compose an outer window over an inner one, when the composite is itself
 /// a window of the same vocabulary: `head` over `head` (and `tail` over
 /// `tail`) with non-negative bounds keeps the smaller bound either way —

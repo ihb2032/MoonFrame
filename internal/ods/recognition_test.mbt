@@ -57,13 +57,14 @@ test "a package is a spreadsheet by its mimetype, or by its root when it names n
     false,
   )
   // A well-formed content.xml with no start tag ends at EOF before any
-  // root can judge it.
+  // root can judge it; an empty one is the same.
   assert_eq(
     recognized(
       unmimetyped([("content.xml", @utf8.encode("<?xml version=\"1.0\"?>"))]),
     ),
     false,
   )
+  assert_eq(recognized(unmimetyped([("content.xml", b"")])), false)
   // Another document type, named by the mimetype or by the root.
   assert_eq(
     recognized(

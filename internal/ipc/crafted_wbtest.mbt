@@ -1086,6 +1086,24 @@ test "a whole-microsecond nanosecond payload reads its microseconds" {
 }
 
 ///|
+test "a payload whose batches add past the Int32 a frame holds refuses" {
+  // Two batches of Int32.max rows each, of a null column the projection
+  // leaves out: nothing is decoded, but the row count both sum and the
+  // io layer's frame height would truncate.
+  let blocked = crafted_stream([
+    crafted_schema([typed("n", TYPE_NULL)]),
+    crafted_batch([(2147483647L, 0L)], [], zeros(0)),
+    crafted_batch([(2147483647L, 0L)], [], zeros(0)),
+  ])
+  assert_eq(
+    refusal_text(fn() -> Unit raise @types.DataError {
+      ignore(read_ipc_frame(blocked, Some(["absent"])))
+    }),
+    "Arrow IPC: the payload's record batches carry 4294967294 rows, past the Int32 a frame's height holds",
+  )
+}
+
+///|
 test "a reader skips past its last batch without complaint" {
   // A skip past the last batch reads nothing; the next take still refuses.
   let payload = crafted_payload(typed("i", TYPE_NULL), [(0L, 0L)], [], zeros(0))

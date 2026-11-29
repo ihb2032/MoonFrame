@@ -158,10 +158,10 @@ pub fn excel_sheets(path : String) -> Array[String] raise @types.DataError {
 ///
 /// Raises `IoError` for the file read, `ParseError` for a file that is
 /// not a spreadsheet the reader can open and for a sheet whose range its
-/// file cannot account for, `Unsupported` for an encrypted one,
-/// `InvalidOperation` for a sheet the workbook does not carry and for the
-/// mixed column, and `DuplicateColumn(name)` for two header cells of one
-/// name.
+/// file cannot account for, `Unsupported` for an encrypted one and for a
+/// compound file that is no Excel 97–2003 workbook, `InvalidOperation` for
+/// a sheet the workbook does not carry and for the mixed column, and
+/// `DuplicateColumn(name)` for two header cells of one name.
 pub fn read_excel(
   path : String,
   options? : ExcelReadOptions,

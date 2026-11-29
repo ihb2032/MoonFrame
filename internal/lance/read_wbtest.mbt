@@ -177,6 +177,128 @@ test "a page that holds no requested row is refused" {
 }
 
 ///|
+/// A constant page of `rows` rows starting at `first_row`, its values the
+/// four zero bytes of an int32 under `layers` all-valid layers.
+fn constant_page(
+  first_row : Int64,
+  rows : Int64,
+  layers : Int32,
+) -> PageDef raise @types.DataError {
+  let layout : Array[Int32] = []
+  for _ in 0..<layers {
+    layout.push(0x28) // field 5, a layer
+    layout.push(1)
+  }
+  layout.push(0x32) // field 6, its inline value
+  layout.push(4)
+  for _ in 0..<4 {
+    layout.push(0)
+  }
+  let encoding : Array[Int32] = [0x12, layout.length()]
+  for unit in layout {
+    encoding.push(unit)
+  }
+  PageDef::{
+    rows,
+    first_row,
+    buffers: [],
+    encoding: PbMsg::parse(bytes_of(encoding), 0),
+    url: "/lance.encodings21.PageLayout",
+  }
+}
+
+///|
+test "a page that starts after the range, or before it, is refused" {
+  let late = constant_page(2L, 2L, 1)
+  let outcome : Result[PageDef, @types.DataError] = Ok(
+    page_covering([late], 0L, 1L, "d", 1L),
+  ) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(_) => fail("a page starting past the range answered")
+    Err(error) =>
+      @test.assert_eq(
+        error.message(),
+        "Parse error: lance: the data file \"d\": no page holds rows 0 to 1",
+      )
+  }
+  let early = constant_page(0L, 8L, 1)
+  let outcome : Result[PageDef, @types.DataError] = Ok(
+    page_covering([early], 4L, 8L, "d", 1L),
+  ) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(_) => fail("a page starting before the range answered")
+    Err(error) =>
+      @test.assert_eq(
+        error.message(),
+        "Unsupported: lance: the data file \"d\": a page starting at row 0 where row 4 is due, with page boundaries that do not line up between columns",
+      )
+  }
+}
+
+///|
+test "a column of two pages that starts where the other does not is refused" {
+  let fields : Array[FieldDef] = [
+    { id: 1, parent: -1, name: "s", logical: "struct", },
+    { id: 2, parent: 1, name: "a", logical: "int32", },
+    { id: 3, parent: 1, name: "b", logical: "int32", },
+  ]
+  let roots = field_tree(fields)
+  let leaves : Array[LeafChain] = []
+  leaf_chains(roots[0], [], "", leaves)
+  let plan = ColumnPlan::{
+    node: roots[0],
+    dtype: roots[0].dtype(""),
+    leaves,
+    cells: [],
+  }
+  // The first field's one page covers all eight rows; the second's two
+  // pages meet at row four, cutting a range the first cannot answer.
+  let file = DataFile::{
+    rows: 8L,
+    columns: [
+      ColumnDef::{ pages: [constant_page(0L, 8L, 2)], },
+      ColumnDef::{
+        pages: [constant_page(0L, 4L, 2), constant_page(4L, 4L, 2)],
+      },
+    ],
+  }
+  let fragment = FragmentDef::{
+    id: 1,
+    rows: 8L,
+    files: [
+      {
+        path: "x",
+        field_ids: [2, 3],
+        columns: [0, 1],
+        major: 2,
+        minor: 2,
+        base_id: None,
+      },
+    ],
+    deletion: None,
+  }
+  let files : Array[DataFile?] = [Some(file)]
+  let budget = Budget::{ left: MAX_CELLS, }
+  let outcome : Result[Unit, @types.DataError] = Ok(
+    append_fragment(plan, fragment, files, empty_dir(), [], budget, fields),
+  ) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(_) => fail("a column with pages cut at another column's rows answered")
+    Err(error) =>
+      @test.assert_eq(
+        error.message(),
+        "Unsupported: lance: the data file \"data/x\": a page starting at row 0 where row 4 is due, with page boundaries that do not line up between columns",
+      )
+  }
+}
+
+///|
 test "a deletion file under another base path is refused" {
   let fragment = FragmentDef::{
     id: 1,

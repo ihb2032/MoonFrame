@@ -655,13 +655,22 @@ done
 
 generated_now=$(printf '%s' "$generated_list" | grep . | LC_ALL=C sort -u)
 if [ "$write" -eq 1 ]; then
-  printf '%s\n' "$generated_now" >"$generated_snapshot"
+  if [ -n "$generated_now" ]; then
+    printf '%s\n' "$generated_now" >"$generated_snapshot"
+  else
+    : >"$generated_snapshot"
+  fi
   printf 'internal surface: wrote %s (%s entries)\n' "$generated_snapshot" \
     "$(printf '%s' "$generated_now" | grep -c . || true)"
 fi
 if [ -f "$generated_snapshot" ] && [ "$write" -eq 0 ]; then
-  if ! gen_diff=$(printf '%s\n' "$generated_now" |
-    diff -u "$generated_snapshot" - 2>&1); then
+  if ! gen_diff=$(
+    if [ -n "$generated_now" ]; then
+      printf '%s\n' "$generated_now" | diff -u "$generated_snapshot" -
+    else
+      diff -u "$generated_snapshot" /dev/null
+    fi 2>&1
+  ); then
     printf 'internal surface: the derived / impl surface changed:\n'
     printf '%s\n' "$gen_diff" | sed 's/^/  /'
     printf '  These are outside the name-based audit — nothing can prove who\n'

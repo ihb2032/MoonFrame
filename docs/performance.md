@@ -338,6 +338,16 @@ read for a few rows still reads every file. A position-delete file is
 read when it is met, and the positions it strikes cost one more pass
 over its data files' rows.
 
+## Delta Lake tables
+
+`read_delta` reads the commit files whole — a table's own text, kilobytes
+each — and replays them once; then every live data file, a Parquet file
+read as `read_parquet` reads one, with the same cost per file as the
+Iceberg reading above and `O(r)` to join the files' rows, `r` the
+snapshot's rows. No file is skipped: the statistics an `add` action
+carries are not consulted. A deletion vector is decoded when its file is
+read, and the rows it marks cost one more pass over that file's rows.
+
 ## Database writes
 
 `write_sql` sends a frame in `INSERT` statements of at most 999 bound

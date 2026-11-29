@@ -472,6 +472,19 @@ here today:
   format version past 3 refuse by name, where the reference carries the
   first four. No file is skipped by its statistics, and there is no lazy
   source and no time travel.
+- **Delta Lake** — `read_delta` reads a table directory's latest snapshot
+  into a frame, or the one a `version` names, as Polars' `scan_delta` does
+  over deltalake (pandas' I/O reference carries no Delta entry); nothing
+  is written and there is no catalog. The JSON commit files are replayed
+  once into the plan; every live data file reads, in the order the log
+  added them, a column by the field id the name mapping gives it where
+  the file names one and else by its name, a partition column from the
+  file's path record, and a deletion vector's rows dropped. A reader
+  feature not implemented, a column type not carried and an `addFiles`
+  action refuse by name, where the reference reads the first two of
+  those; a log that starts after version 0 — behind a checkpoint, which is
+  not read — both refuse. As with Iceberg, what the Parquet reader
+  refuses refuses here, and no file is skipped by its statistics.
 - **Optimizer** — the passes are slice, predicate, and projection pushdown
   (the predicate pass also splits a filter into the sides of a join) plus
   the folding / clustering rules, each gated by a flag on
@@ -496,11 +509,11 @@ here today:
   pickle stream, which a reader outside Python takes up only by
   unpickling; pickle and the clipboard, a Python object serialisation and
   an operating-system service; a text file read as lines (Polars' `Lines`);
-  the catalog-based table formats Delta Lake and Lance; a cloud database
-  (pandas' `read_gbq`) or a remote file source (a path names a file on a
-  local filesystem here); and an encrypted Parquet file. A reader takes a
-  file whole: there is no chunked or iterated read, as pandas' `chunksize`
-  and its statistics formats' readers offer.
+  the catalog-based table format Lance; a cloud database (pandas'
+  `read_gbq`) or a remote file source (a path names a file on a local
+  filesystem here); and an encrypted Parquet file. A reader takes a file
+  whole: there is no chunked or iterated read, as pandas' `chunksize` and
+  its statistics formats' readers offer.
 
 See [`migration.md`](migration.md) for the upgrade history, the per-symbol
 reference — generated from the docstrings — on

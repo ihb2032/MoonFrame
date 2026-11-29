@@ -364,6 +364,27 @@ outside what the reader carries is refused by name before a cell is
 built, and there is no chunked or iterated read: a file reads whole, as
 the format's own readers open one. Nothing is written.
 
+## Lance datasets
+
+`read_lance` takes the whole dataset directory into memory — every file
+under it, `_versions/`, `data/`, `_deletions/` and the rest, the bytes the
+manifest and the data files are found in — so a directory of `f` bytes
+costs `O(f)` to take in before a cell is built. The manifests are read
+once; then every live data file the snapshot names is decoded page by
+page, each page's buffers inflated (FSST expanded, run lengths un-packed,
+a general LZ4 or zstandard block decompressed) and its cells assembled,
+`O(r × c)` for `r` rows and `c` columns, with the directory's bytes, the
+inflated buffers and the frame all in memory. A deletion file is decoded
+when its fragment is read, and the rows it marks cost one more pass over
+that fragment. A projection keeps only the top-level fields it names and
+a field it leaves out is never decoded, but every data file is still
+opened — which columns it holds is in its footer — and no file is skipped
+by statistics. A format
+2.0 or 2.3 file, an encoding or a deletion-file kind outside what the
+reader carries, and a feature flag that changes what the manifest means
+refuse by name before a cell is built. There is no chunked or iterated
+read; a dataset reads whole. Nothing is written.
+
 ## Database writes
 
 `write_sql` sends a frame in `INSERT` statements of at most 999 bound

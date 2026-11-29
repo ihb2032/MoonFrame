@@ -501,6 +501,28 @@ here today:
   group or object storing its links or attributes densely, and an external
   link, where PyTables carries them all. There is no chunked or iterated
   read: the file reads whole.
+- **Lance** — `read_lance` reads a dataset directory's current snapshot
+  into a frame, as Polars' `read_lance` / `scan_lance` do over the Lance
+  Rust crate (pandas' I/O reference carries no Lance entry). The format is
+  read only here — nothing is written, and there is no lazy source or
+  sink, where Polars carries all four. There is no catalog: the path names
+  the dataset's directory, and the current version is the greatest
+  manifest under `_versions/`; time travel is not carried. Every live data
+  file of the manifest's fragments reads, a deletion file's marked rows
+  among them; a field an older file still carries but the manifest
+  dropped is read past. A column reads as the manifest's logical type —
+  integers as `Int` (a `UInt64` past `Int64` refusing), floats as `Float`,
+  text and binary as `String` when UTF-8, dates as `Date`, timestamps and
+  durations as `Timestamp` / `Duration` in microseconds, decimals as
+  `Decimal`, and lists, fixed-size lists, structs and maps as the
+  `List` / `Struct` dtypes — where Polars answers the Arrow type itself.
+  A `projection` keeps the fields it names in the manifest's order. Data
+  file formats 2.1 and 2.2 read; 2.0 and 2.3, a time of day, intervals,
+  unions, a packed struct, a blob, an encoding the reader does not carry,
+  and a dataset feature flag that changes what the manifest means refuse
+  by name. An encrypted dataset and a partitioned / v2-layout dataset are
+  not verified; remote stores, multiple base paths, fragment trees,
+  overlays and managed blobs are refused rather than read.
 - **Optimizer** — the passes are slice, predicate, and projection pushdown
   (the predicate pass also splits a filter into the sides of a join) plus
   the folding / clustering rules, each gated by a flag on
@@ -522,9 +544,9 @@ here today:
 - **Formats not carried** — of the formats pandas' I/O reference and
   Polars' carry beyond the entries above: pickle and the clipboard, a
   Python object serialisation and an operating-system service; a text file
-  read as lines (Polars' `Lines`); the catalog-based table format Lance; a
-  cloud database (pandas' `read_gbq`) or a remote file source (a path names
-  a file on a local filesystem here); and an encrypted Parquet file. A
+  read as lines (Polars' `Lines`); a cloud database (pandas' `read_gbq`)
+  or a remote file source (a path names a file on a local filesystem
+  here); and an encrypted Parquet file. A
   reader takes a file whole: there is no chunked or iterated read, as
   pandas' `chunksize` and its statistics formats' readers offer.
 

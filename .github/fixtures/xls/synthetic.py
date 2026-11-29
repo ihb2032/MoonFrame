@@ -344,6 +344,19 @@ def sound():
     add("syn_switch.xls", "hand-built: shared strings whose characters CONTINUE records cut every few bytes, each piece after a cut spelled as the flags byte at its head says — compressed turning UTF-16 and back — with rich-text runs and phonetic data cut too, and a string beginning inside a CONTINUE record",
         *build([s], sst_items=items, sst_limit=13))
 
+    # a rich-text run cut by a CONTINUE boundary
+    s = Sheet("split")
+    s.raw(B.labelsst(0, 0, 0, 0))
+    s.cells[(0, 0)] = ["T", 0, 0, "abc"]
+    pieces = [
+        struct.pack("<ii", 1, 1) + struct.pack("<HBH", 3, 0x08, 2) + b"abc" +
+        struct.pack("<HHHH", 0, 1, 6, 2)[:6],
+        struct.pack("<HHHH", 0, 1, 6, 2)[6:],
+    ]
+    add("syn_runs_split.xls", "hand-built: a rich-text run of four bytes cut by a CONTINUE record boundary, two bytes in each record, with no flags byte after the cut; the reference reader reads a run from its record alone and refuses the file",
+        *build([s], no_sst=True, after=[B.sst_raw(pieces)]), sidecar="generator",
+        deviations="the reference reader reads rich-text runs from the record that holds their first byte, so it refuses a run a CONTINUE record cuts; the codec reads the run across the cut as POI does")
+
     # records the cells do not depend on, blanks, disorder, a cell written twice
     s = Sheet("records")
     s.raw(B.index_record(), B.dbcell_record(), B.dimensions(20, 10), B.row_record(0, 3))

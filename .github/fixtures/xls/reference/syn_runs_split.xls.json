@@ -1,0 +1,22 @@
+{
+ "file": "syn_runs_split.xls",
+ "origin": "synthetic",
+ "writer": "tools/xlsbuild.py",
+ "note": "hand-built: a rich-text run of four bytes cut by a CONTINUE record boundary, two bytes in each record, with no flags byte after the cut; the reference reader reads a run from its record alone and refuses the file",
+ "bytes": 2560,
+ "codec": "reads",
+ "reference_opens": false,
+ "reference_error": "error: unpack requires a buffer of 4 bytes",
+ "sidecar_source": "generator",
+ "deviations": "the reference reader reads rich-text runs from the record that holds their first byte, so it refuses a run a CONTINUE record cuts; the codec reads the run across the cut as POI does",
+ "sheets": ["split"],
+ "datemode": 0,
+ "out_of_range": [1, 2, -1],
+ "grids": [
+  {"sheet": "split", "cells": [["T", 0, 0, "abc"]]}
+ ],
+ "cells": 1,
+ "second_reader_opens": false,
+ "second_reader_error": "error: unpack requires a buffer of 4 bytes",
+ "compound_reader": "opens"
+}

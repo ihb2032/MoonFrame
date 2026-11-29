@@ -160,6 +160,14 @@
   "note": "hand-built: shared strings whose characters CONTINUE records cut every few bytes, each piece after a cut spelled as the flags byte at its head says — compressed turning UTF-16 and back — with rich-text runs and phonetic data cut too, and a string beginning inside a CONTINUE record"
  },
  {
+  "file": "syn_runs_split.xls",
+  "origin": "synthetic",
+  "bytes": 2560,
+  "codec": "reads",
+  "cells": 1,
+  "note": "hand-built: a rich-text run of four bytes cut by a CONTINUE record boundary, two bytes in each record, with no flags byte after the cut; the reference reader reads a run from its record alone and refuses the file"
+ },
+ {
   "file": "syn_records.xls",
   "origin": "synthetic",
   "bytes": 2560,

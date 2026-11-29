@@ -769,8 +769,11 @@ def verify():
             stream = workbook_stream(path)
             if stream is None:
                 # The container opens but the stream its directory names
-                # does not read: a sidecar taken from the generator
-                # already says what the codec owes the file.
+                # does not read: a sidecar taken from the generator already
+                # says what the codec owes the file, and one taken from the
+                # reference reader cannot have come from such a file.
+                if car["sidecar_source"] == "reference":
+                    problem("%s: the reference reader locates no workbook stream" % name)
                 continue
             view = reference_view(book, stream)
             if view["sheets"] != car["sheets"] or view["datemode"] != car["datemode"]:

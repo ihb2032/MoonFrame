@@ -307,3 +307,31 @@ test "FwfReadOptions answers its arrays as copies" {
   assert_eq(defaults.colspecs(), [])
   assert_eq(defaults.names(), [])
 }
+
+///|
+test "a lone carriage return ends a line, and a file of them reads whole" {
+  // Inline: the classic table with CR-only terminators.
+  let df = @io.parse_fwf(
+    "A        B        C\r1        2        3\r4        5        6\r",
+  )
+  assert_eq(df.shape(), (2, 3))
+  assert_eq(df.columns(), ["A", "B", "C"])
+  // The reference corpus's CR-only file, through the public reader.
+  let fixture = @io.read_fwf(
+    ".github/fixtures/fwf/reference/cr_line_endings.txt",
+  )
+  assert_eq(fixture.shape(), (6, 4))
+  assert_eq(fixture.columns(), ["id", "name", "amount", "flag"])
+  assert_eq(fixture.get_column("id").to_scalars(), [
+    @types.Scalar::Int(100),
+    @types.Scalar::Int(101),
+    @types.Scalar::Int(102),
+    @types.Scalar::Int(103),
+    @types.Scalar::Int(104),
+    @types.Scalar::Int(105),
+  ])
+  assert_eq(
+    fixture.get_column("flag").to_scalars()[5],
+    @types.Scalar::String("N"),
+  )
+}

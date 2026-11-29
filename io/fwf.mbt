@@ -179,39 +179,41 @@ pub fn parse_fwf(
 }
 
 ///|
-/// The file's lines: a line ends at a line feed, and the carriage return
-/// before one is not part of it; a byte-order mark at the head of the text
-/// is not part of the first; a final line without a line feed is a line.
+/// The file's lines: a line ends at a line feed, at a carriage return and
+/// line feed together, or at a carriage return alone; the terminator is
+/// not part of the line; a byte-order mark at the head of the text is not
+/// part of the first; a final line without a terminator is a line.
 fn fwf_lines(text : String) -> Array[String] {
   let body = if text.has_prefix("\u{FEFF}") {
     text[1:].to_owned()
   } else {
     text
   }
+  let units = body.code_units()
   let lines : Array[String] = []
-  let mut current = StringBuilder()
-  for ch in body.iter() {
-    if ch == '\n' {
-      lines.push(fwf_unwrap_cr(current.to_string()))
-      current = StringBuilder()
+  let mut from = 0
+  let mut at = 0
+  while at < units.length() {
+    let unit = units[at].to_int()
+    if unit == 0x0A {
+      lines.push(body[from:at].to_owned())
+      at = at + 1
+      from = at
+    } else if unit == 0x0D {
+      lines.push(body[from:at].to_owned())
+      at = at + 1
+      if at < units.length() && units[at].to_int() == 0x0A {
+        at = at + 1
+      }
+      from = at
     } else {
-      current.write_char(ch)
+      at = at + 1
     }
   }
-  if current.to_string() != "" {
-    lines.push(fwf_unwrap_cr(current.to_string()))
+  if from < units.length() {
+    lines.push(body[from:units.length()].to_owned())
   }
   lines
-}
-
-///|
-/// The line without the carriage return a Windows terminator left on it.
-fn fwf_unwrap_cr(line : String) -> String {
-  if line.has_suffix("\r") {
-    line[0:line.length() - 1].to_owned()
-  } else {
-    line
-  }
 }
 
 ///|

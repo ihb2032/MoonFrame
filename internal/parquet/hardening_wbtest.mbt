@@ -321,7 +321,7 @@ test "a foreign V2 SNAPPY page reads its raw levels and compressed values" {
   push_le_i64(values, 8L)
   push_le_i64(values, 9L)
   let body : Array[Byte] = [(0x06).to_byte(), (0x01).to_byte()]
-  for b in snappy_compress_literal(Bytes::from_array(values)) {
+  for b in @snappy.compress_raw(Bytes::from_array(values)) {
     body.push(b)
   }
   let file = foreign_file({

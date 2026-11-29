@@ -8,6 +8,7 @@ import {
   "ihb2032/MoonFrame/internal/text",
   "moonbitlang/core/compress/gzip",
   "moonbitlang/core/encoding/utf8",
+  "gaato/snappy",
   "gaato/zstd",
 }
 

@@ -275,8 +275,9 @@ test "the footer's size fields name the uncompressed truth" {
   // uncompressed page total and field 7 (total_compressed_size) the
   // bytes the file carries; the row group's field 2 (total_byte_size)
   // is the uncompressed sum. Under UNCOMPRESSED the three agree; under
-  // SNAPPY the literal-only stream inflates its body, so 7 > 6 while
-  // the row group's total stays the uncompressed one.
+  // SNAPPY field 7 names the compressed body, whose size the shared
+  // compressor does not promise to inflate, while the row group's total
+  // stays the uncompressed one.
   let values : Array[Int64?] = []
   for i = 0; i < 40; i = i + 1 {
     values.push(Some(i.to_int64()))
@@ -349,12 +350,10 @@ test "the footer's size fields name the uncompressed truth" {
       }
     }
     assert_true(chunk6 > 0L)
+    assert_true(chunk7 > 0L)
+    assert_eq(group2, chunk6)
     if codec is Uncompressed {
       assert_eq(chunk6, chunk7)
-      assert_eq(group2, chunk6)
-    } else {
-      assert_true(chunk7 > chunk6)
-      assert_eq(group2, chunk6)
     }
   }
 }

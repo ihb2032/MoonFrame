@@ -696,6 +696,20 @@ fn gzip_page_body_capped(
 }
 
 ///|
+/// Decode a SNAPPY raw page through the shared snappy codec; a malformed
+/// stream answers `None`, the caller's page decoder naming the column. The
+/// 1 GiB output cap is the same density bound the page budget uses.
+fn snappy_decompress(input : Bytes) -> Bytes? {
+  let decoded = Ok(@snappy.decompress_raw(input, max_output=0x4000_0000)) catch {
+    e => Err(e)
+  }
+  match decoded {
+    Ok(bytes) => Some(bytes)
+    Err(_) => None
+  }
+}
+
+///|
 /// One column chunk decoded into its cells: the page loop from the
 /// chunk's first offset, each page's thrift header, its compressed
 /// body, the definition levels, and the values. Every page shape

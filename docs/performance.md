@@ -348,6 +348,22 @@ snapshot's rows. No file is skipped: the statistics an `add` action
 carries are not consulted. A deletion vector is decoded when its file is
 read, and the rows it marks cost one more pass over that file's rows.
 
+## HDF5 files
+
+`read_hdf` takes the whole file into memory — the superblock, the object
+headers and the group B-trees are read in place — then opens the table
+dataset it was asked for: every chunk of that dataset is inflated (deflate
+undone, the shuffle unshuffled, the checksum verified where present) and
+each block's cells are decoded from it in one pass. A file of `f` bytes
+holding a table of `r` rows and `c` columns costs `O(f)` to take in and
+`O(r × c)` cell decodings, with the file, the inflated chunks and the
+frame all in memory. `hdf_keys` reads the headers of every object a walk
+meets and no dataset's data, so it costs `O(f)` over the file's metadata
+alone. A chunk index, a filter pipeline or a link and attribute storage
+outside what the reader carries is refused by name before a cell is
+built, and there is no chunked or iterated read: a file reads whole, as
+the format's own readers open one. Nothing is written.
+
 ## Database writes
 
 `write_sql` sends a frame in `INSERT` statements of at most 999 bound

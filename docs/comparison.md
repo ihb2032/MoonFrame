@@ -485,6 +485,22 @@ here today:
   those; a log that starts after version 0 — behind a checkpoint, which is
   not read — both refuse. As with Iceberg, what the Parquet reader
   refuses refuses here, and no file is skipped by its statistics.
+- **HDF5** — `read_hdf` reads a table a pandas `HDFStore` file holds under
+  the appendable table layout, as pandas' `read_hdf` does over PyTables;
+  Polars' I/O reference carries no HDF5 entry. The format is read only
+  here, as in both — pandas' `to_hdf` is not wrapped. A table's columns
+  read in the frame's own order and its rows positionally: the index
+  columns the file stores beside them are not read, where pandas answers
+  them as an index. An integer reads as `Int`, a float as `Float` — a NaN
+  reading as null, where pandas keeps it — a boolean as `Bool`, text as
+  `String`, a datetime as `Timestamp` and a timedelta as `Duration`. The
+  fixed layout, a categorical, a multi-level index, a column with a time
+  zone and an encoding other than UTF-8 refuse by name, where pandas
+  carries the first four; so do the container's structures this reader
+  does not carry, a filter other than deflate, shuffle and fletcher32, a
+  group or object storing its links or attributes densely, and an external
+  link, where PyTables carries them all. There is no chunked or iterated
+  read: the file reads whole.
 - **Optimizer** — the passes are slice, predicate, and projection pushdown
   (the predicate pass also splits a filter into the sides of a join) plus
   the folding / clustering rules, each gated by a flag on
@@ -504,16 +520,13 @@ here today:
   refused. See
   [`type-inference.md`](type-inference.md).
 - **Formats not carried** — of the formats pandas' I/O reference and
-  Polars' carry beyond the entries above: HDF5 (pandas' `HDFStore`), whose
-  `fixed` layout spells a frame as Python objects, a string column as a
-  pickle stream, which a reader outside Python takes up only by
-  unpickling; pickle and the clipboard, a Python object serialisation and
-  an operating-system service; a text file read as lines (Polars' `Lines`);
-  the catalog-based table format Lance; a cloud database (pandas'
-  `read_gbq`) or a remote file source (a path names a file on a local
-  filesystem here); and an encrypted Parquet file. A reader takes a file
-  whole: there is no chunked or iterated read, as pandas' `chunksize` and
-  its statistics formats' readers offer.
+  Polars' carry beyond the entries above: pickle and the clipboard, a
+  Python object serialisation and an operating-system service; a text file
+  read as lines (Polars' `Lines`); the catalog-based table format Lance; a
+  cloud database (pandas' `read_gbq`) or a remote file source (a path names
+  a file on a local filesystem here); and an encrypted Parquet file. A
+  reader takes a file whole: there is no chunked or iterated read, as
+  pandas' `chunksize` and its statistics formats' readers offer.
 
 See [`migration.md`](migration.md) for the upgrade history, the per-symbol
 reference — generated from the docstrings — on

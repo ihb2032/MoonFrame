@@ -15,8 +15,8 @@ read_csv("sales.csv")
 ```
 
 It covers CSV / JSON / NDJSON / Parquet / Arrow IPC / Avro / Excel / Stata /
-XML / HTML / SAS / SPSS / ORC / Iceberg / Delta Lake I/O and SQL through
-the moondb contract, filtering, sorting, null handling, group-by, joins,
+XML / HTML / SAS / SPSS / ORC / Iceberg / Delta Lake / HDF5 I/O and SQL
+through the moondb contract, filtering, sorting, null handling, group-by, joins,
 summary statistics, a composable expression engine, and a lazy query
 layer, and exports to Markdown, HTML, LaTeX, JSON, NDJSON, and Vega-Lite
 charts — a focused foundation for everyday tabular work, not a full
@@ -224,6 +224,16 @@ same way.
   name mapping gives it, a partition column filled from the file's path
   record, a deletion vector's rows dropped; nothing written. `read_delta`'s
   docstring states the rules and the refusals.
+- **Read HDF5 files** — `read_hdf` reads a table a pandas `HDFStore` file
+  holds under its appendable table layout as a frame — `hdf_keys` lists the
+  keys — over a container reader inside the module: superblock, object
+  headers, groups, datasets, attributes and the deflate / shuffle /
+  fletcher32 filter pipelines. An integer reads as `Int`, a float as
+  `Float` with a NaN read null, a boolean as `Bool`, text as `String`, a
+  datetime as `Timestamp` and a timedelta as `Duration`; the fixed layout,
+  a categorical, a multi-level index, a time zone and the container
+  structures the reader does not carry refuse by name. Nothing is
+  written. `read_hdf`'s docstring states the rules and the refusals.
 - **Read and write a database** — `read_sql(driver, sql, params~)` runs a
   query through any moondb driver and answers a frame, `read_sql_table`
   reads one table whole, `write_sql(df, driver, table, if_exists~)`
@@ -454,10 +464,11 @@ internal/ods/      the native OpenDocument spreadsheet codec — the ZIP package
 internal/xls/      the native Excel 97–2003 codec — the compound file's sectors, FAT and mini stream, the BIFF8 records from the workbook globals to each sheet's cells, the shared string table across its continuations, and the number format a date is read by; read by io's read_excel
 internal/iceberg/ the native Iceberg metadata reader — the table's metadata JSON, the snapshot's manifest list and its manifests as Avro containers resolved by field id, answering the snapshot's data and delete files; the data files are Parquet, read by io's read_iceberg
 internal/delta/    the native Delta Lake log reader — the JSON commit files replayed once into a snapshot's plan: the schema with its name mapping and field ids, the partition columns, the live files with their deletion-vector descriptors, and the vectors' bitmaps; the data files are Parquet, read by io's read_delta
+internal/hdf5/     the native HDF5 container reader — the superblock, object headers, groups, datasets, attributes and filter pipelines, and on top of them the appendable table layout pandas' HDFStore writes; read by io's read_hdf / hdf_keys
 series/     Series + column-level stats + the shared reduction / rebuild / key-cell kernels
 expr/       opaque Expr handle — constructors, operators, when/then/otherwise builders, to_string rendering
 frame/      DataFrame + the operators (usually one per file) + group_by + join + the expression evaluator (with_columns / select / filter / agg) + to_markdown / to_html + the deferred query plan (LazyFrame builders, collect / explain, predicate + projection pushdown)
-io/         CSV (NyaCSV-backed), fixed-width, JSON, NDJSON, Parquet, Arrow IPC, Avro, Excel (.xlsx read / write, .xlsm / .ods / .xls read), Stata read / write, XML read / write, HTML read, SAS transport read / write, SAS data-set read, SPSS read, ORC read / scan, Iceberg read, Delta Lake read + SQL over the moondb contract (read, write, scan) + their options types + the lazy scan sources (scan_csv / scan_ndjson / scan_json / scan_parquet / scan_ipc / scan_sql)
+io/         CSV (NyaCSV-backed), fixed-width, JSON, NDJSON, Parquet, Arrow IPC, Avro, Excel (.xlsx read / write, .xlsm / .ods / .xls read), Stata read / write, XML read / write, HTML read, SAS transport read / write, SAS data-set read, SPSS read, ORC read / scan, Iceberg read, Delta Lake read, HDF5 read + SQL over the moondb contract (read, write, scan) + their options types + the lazy scan sources (scan_csv / scan_ndjson / scan_json / scan_parquet / scan_ipc / scan_sql)
 chart/      Vega-Lite v6 typed mirror — the plot(df) fluent chain over plain column names, ChartSpec mark-named builders over VegaChannel (field / constant / datum), the Chart composition layer, the guide trees (scale / axis / legend / header / projection / title), transforms, parameters, and the VegaConfig theme, format_vega_lite / write_vega_lite, a golden corpus schema-walked in CI (shares io's JSON cell conventions)
 moonframe.mbt   the root package — facade over the public API (fluent-chain intermediates stay in their sub-packages)
 ```

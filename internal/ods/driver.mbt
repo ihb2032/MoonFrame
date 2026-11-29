@@ -91,18 +91,18 @@ priv struct Sheet {
   mut cause : Attr?
   // One past the last column holding a value.
   mut width : Int64
-  // The cells the sheet holds, repeats counted.
-  mut held : Int64
 }
 
 ///|
 /// The workbook while content.xml is read.
 priv struct Book {
   document : Document
-  // The most cells a sheet may hold, and the most spaces the document may
-  // spell.
+  // The most cells the workbook's sheets together may hold, and the most
+  // spaces the document may spell.
   budget : Int64
   size : Int32
+  // The cells the sheets have held so far, repeats counted.
+  mut held : Int64
   // Whether the package had no mimetype entry, so its content.xml's root
   // judges it.
   judged_by_root : Bool
@@ -121,10 +121,10 @@ priv struct Book {
 }
 
 ///|
-/// The most cells a sheet may hold — and the most spaces the document may
-/// spell — for a package of `size` bytes: 65 536 and eight to a byte, and
-/// never more than 2^25.
-fn cell_budget(size : Int32) -> Int64 {
+/// The most cells a spreadsheet package of `size` bytes may ask a reader
+/// to hold — and the most spaces its content may spell: 65 536 and eight
+/// to a byte, and never more than 2^25.
+pub fn cell_budget(size : Int32) -> Int64 {
   let linear = 65536L + size.to_int64() * 8L
   if linear < 33554432L {
     linear
@@ -144,6 +144,7 @@ fn read_document(
     document,
     budget: cell_budget(size),
     size,
+    held: 0L,
     judged_by_root,
     rooted: false,
     body: -1,
@@ -416,7 +417,6 @@ fn Book::open_table(
     empty_rows: 0L,
     cause: None,
     width: 0L,
-    held: 0L,
   }
   self.sheets.push(sheet)
   self.tables.push(sheet)
@@ -512,7 +512,9 @@ fn Book::close_cell(
 /// A row closes. One with no value waits with the rows before it that had
 /// none. One with a value takes its rows after theirs — and its cells
 /// their columns — once the sheet it makes has been measured against the
-/// budget: each count on its own before any two are multiplied.
+/// budget, and the cells it stores are charged to the workbook's whole
+/// budget, so one sheet's repeats cannot spend what another sheet is
+/// granted: each count on its own before any two are multiplied.
 fn Book::close_row(self : Book, row : OpenRow) -> Unit raise @types.DataError {
   let sheet = self.tables[self.tables.length() - 1]
   if row.last < 0L {
@@ -522,7 +524,7 @@ fn Book::close_row(self : Book, row : OpenRow) -> Unit raise @types.DataError {
   let first = sheet.next_row + sheet.empty_rows
   let rows = first + row.repeat
   let width = if sheet.width > row.last { sheet.width } else { row.last }
-  let held = sheet.held + row.placed.length().to_int64() * row.repeat
+  let held = self.held + row.placed.length().to_int64() * row.repeat
   if rows > self.budget ||
     width > self.budget ||
     rows * width > self.budget ||
@@ -547,7 +549,7 @@ fn Book::close_row(self : Book, row : OpenRow) -> Unit raise @types.DataError {
     }
     k += 1L
   }
-  sheet.held = held
+  self.held = held
   sheet.width = width
   sheet.next_row = rows
   sheet.empty_rows = 0L

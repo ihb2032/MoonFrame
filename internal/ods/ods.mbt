@@ -129,9 +129,9 @@ pub fn OdsBook::grid(
 /// carry. Raises `ParseError` for a broken archive (naming the entry at
 /// fault), for a content.xml that is not well-formed or is cut short, for
 /// an attribute that does not spell the number, count, date or time it
-/// should, and for a repeat count that would make a sheet hold more cells
-/// than a budget tied to the package's size; where a byte is to blame, the
-/// message names it.
+/// should, and for a repeat count that would make the workbook's sheets
+/// together hold more cells than a budget tied to the package's size;
+/// where a byte is to blame, the message names it.
 pub fn ods_open(bytes : Bytes) -> OdsBook raise @types.DataError {
   { sheets: read_book(bytes), }
 }

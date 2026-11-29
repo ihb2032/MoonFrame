@@ -385,6 +385,7 @@ test "the refusal for a sheet past its budget names the attribute where there is
     document: Document::{ text: "", wide: false, origin: 0, },
     budget: cell_budget(10),
     size: 10,
+    held: 0L,
     judged_by_root: false,
     rooted: true,
     body: -1,
@@ -402,7 +403,6 @@ test "the refusal for a sheet past its budget names the attribute where there is
     empty_rows: 0L,
     cause: None,
     width: 0L,
-    held: 0L,
   }
   let grant = "than this reader grants a package of 10 bytes (65616)"
   assert_eq(

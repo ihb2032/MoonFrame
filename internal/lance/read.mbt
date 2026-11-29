@@ -334,7 +334,7 @@ fn deleted_rows(
   let rows = if deletion.bitmap {
     roaring_members(bytes, path)
   } else {
-    arrow_deletion_rows(bytes, path)
+    arrow_deletion_rows(bytes, path, fragment.rows)
   }
   let deleted : Array[Bool] = []
   for _ in 0..<fragment.rows.to_int() {

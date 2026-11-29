@@ -96,7 +96,7 @@ fn footer_start(bytes : Bytes) -> Int32 raise @types.DataError {
 /// The text a patched deletion file is refused with.
 fn arrow_text(bytes : Bytes) -> String {
   let outcome : Result[Array[Int64], @types.DataError] = Ok(
-    arrow_deletion_rows(bytes, "d"),
+    arrow_deletion_rows(bytes, "d", MAX_ROWS),
   ) catch {
     e => Err(e)
   }
@@ -500,7 +500,12 @@ test "a deletion batch of fewer value bytes than its rows is refused" {
   let header = PbMsg::parse(Bytes::make(0, b'\x00'), 0)
   ignore(header)
   let outcome : Result[Array[Int64], @types.DataError] = Ok(
-    deletion_batch(fb_table_header(bytes, pos), Bytes::make(0, b'\x00'), "d"),
+    deletion_batch(
+      fb_table_header(bytes, pos),
+      Bytes::make(0, b'\x00'),
+      "d",
+      MAX_ROWS,
+    ),
   ) catch {
     e => Err(e)
   }
@@ -547,7 +552,12 @@ test "a deletion batch whose second buffer lies outside its message is refused" 
     (buffers_at - buffer_field).to_int64(),
   )
   let outcome : Result[Array[Int64], @types.DataError] = Ok(
-    deletion_batch(fb_table_header(bytes, pos), Bytes::make(0, b'\x00'), "d"),
+    deletion_batch(
+      fb_table_header(bytes, pos),
+      Bytes::make(0, b'\x00'),
+      "d",
+      MAX_ROWS,
+    ),
   ) catch {
     e => Err(e)
   }
@@ -557,6 +567,29 @@ test "a deletion batch whose second buffer lies outside its message is refused" 
       @test.assert_eq(
         error.message(),
         "Parse error: lance: a flatbuffer vector that lies outside its message",
+      )
+  }
+}
+
+///|
+test "a deletion batch of more rows than its fragment holds is refused" {
+  let (bytes, pos) = fb_table([(0, fb_u64(2L))])
+  let outcome : Result[Array[Int64], @types.DataError] = Ok(
+    deletion_batch(
+      fb_table_header(bytes, pos),
+      Bytes::make(0, b'\x00'),
+      "d",
+      1L,
+    ),
+  ) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(_) => fail("a batch of two rows in a fragment of one answered")
+    Err(error) =>
+      @test.assert_eq(
+        error.message(),
+        "Parse error: lance: the deletion file \"d\": a batch of 2 rows where its fragment holds 1",
       )
   }
 }
@@ -671,7 +704,12 @@ test "a deletion batch's compression table names its codec" {
     (compression_at + compression_pos - compression_field).to_int64(),
   )
   let outcome : Result[Array[Int64], @types.DataError] = Ok(
-    deletion_batch(fb_table_header(bytes, pos), Bytes::make(0, b'\x00'), "d"),
+    deletion_batch(
+      fb_table_header(bytes, pos),
+      Bytes::make(0, b'\x00'),
+      "d",
+      MAX_ROWS,
+    ),
   ) catch {
     e => Err(e)
   }
@@ -736,7 +774,12 @@ test "a deletion batch's compression table naming no codec is no compression" {
     (compression_at + compression_pos - compression_field).to_int64(),
   )
   let outcome : Result[Array[Int64], @types.DataError] = Ok(
-    deletion_batch(fb_table_header(bytes, pos), Bytes::make(0, b'\x00'), "d"),
+    deletion_batch(
+      fb_table_header(bytes, pos),
+      Bytes::make(0, b'\x00'),
+      "d",
+      MAX_ROWS,
+    ),
   ) catch {
     e => Err(e)
   }

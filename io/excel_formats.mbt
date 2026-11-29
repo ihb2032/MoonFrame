@@ -111,7 +111,10 @@ fn excel_workbook_frame(
   let workbook = excel_workbook(bytes)
   let names = workbook.sheets().map(sheet => sheet.name)
   let position = excel_sheet_position(names, options.sheet)
-  excel_grid_frame(excel_grid(workbook, position, options.dates), options)
+  excel_grid_frame(
+    excel_grid(workbook, position, options.dates, bytes.length()),
+    options,
+  )
 }
 
 ///|

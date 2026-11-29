@@ -37,47 +37,30 @@ fn excel_format(format : @xlsx.NumberFormat?) -> ExcelFormat {
 /// The cells of a workbook's sheet — the one at `position` — by row and by
 /// column, over the rows and the columns that carry a value; a sheet with
 /// none answering no row. Under `dates` a number is read by its format;
-/// without it, as the number it is stored as.
+/// without it, as the number it is stored as. An error cell carries no
+/// value, so it neither places a row or a column nor names the header.
+/// A range whose empty cells are more than a workbook of `size` bytes can
+/// account for refuses before anything is allocated for it.
 fn excel_grid(
   workbook : @xlsx.Workbook,
   position : Int32,
   dates : Bool,
+  size : Int32,
 ) -> Array[Array[ExcelCell]] raise @types.DataError {
   let sheet = workbook.sheets()[position]
-  // The first and the last row carrying a value, and the last column.
-  let mut top = -1
-  let mut bottom = 0
-  let mut width = 0
-  for cell in sheet.cells {
-    if cell.value != "" {
-      if top < 0 || cell.row < top {
-        top = cell.row
-      }
-      if cell.row > bottom {
-        bottom = cell.row
-      }
-      if cell.col > width {
-        width = cell.col
-      }
-    }
-  }
-  if top < 0 {
-    return []
-  }
-  let grid : Array[Array[ExcelCell]] = Array::makei(bottom - top + 1, _ => {
-    Array::make(width, Missing)
-  })
   // What each style's number format makes of a number, read once.
   let formats = workbook.styles.map(style => excel_format(style.number_format))
   let date1904 = workbook.workbook_props.date_1904 is Some(true)
   let name = sheet.name
+  // Every cell that carries a value, and where it lies.
+  let placed : Array[(Int32, Int32, ExcelCell)] = []
   for cell in sheet.cells {
     if cell.value == "" {
       continue
     }
     let place = excel_place(cell.row, cell.col)
     let value = excel_cell_value(workbook, name, cell.row, cell.col)
-    grid[cell.row - top][cell.col - 1] = excel_read(
+    let read = excel_read(
       value,
       sheet,
       cell.row,
@@ -87,6 +70,48 @@ fn excel_grid(
       date1904,
       place,
     )
+    if read is Missing {
+      continue
+    }
+    placed.push((cell.row, cell.col, read))
+  }
+  if placed.is_empty() {
+    return []
+  }
+  // The rectangle the placed cells span: the first and the last row, and
+  // the last column, each a coordinate of a cell that carries a value.
+  let (first_row, _, _) = placed[0]
+  let mut top = first_row
+  let mut bottom = first_row
+  let mut width = 0
+  for cell in placed {
+    let (row, col, _) = cell
+    if row < top {
+      top = row
+    }
+    if row > bottom {
+      bottom = row
+    }
+    if col > width {
+      width = col
+    }
+  }
+  let rows = bottom - top + 1
+  let cells = rows.to_int64() * width.to_int64()
+  let budget = @ods.cell_budget(size)
+  if cells > budget {
+    raise @types.DataError::ParseError(
+      @types.ParseErrorDetail::Message(
+        "excel: sheet \"\{name}\" asks for \{cells} cells over \{rows} rows and \{width} columns, past the \{budget} this reader grants a workbook of \{size} bytes; its \{placed.length()} placed cells do not account for that range",
+      ),
+    )
+  }
+  let grid : Array[Array[ExcelCell]] = Array::makei(rows, _ => {
+    Array::make(width, Missing)
+  })
+  for cell in placed {
+    let (row, col, value) = cell
+    grid[row - top][col - 1] = value
   }
   grid
 }
@@ -312,31 +337,43 @@ fn excel_grid_frame(
 
 ///|
 /// The grid of a sheet's placed cells: `cells` names each by its row and
-/// its column, zero-based, in row-then-column order — so the first names
-/// the first row and the last the last — and the grid runs from that row
-/// to that, as wide as the last column carrying a cell; every cell inside
-/// and absent is `Missing`, as a blank cell reads. A sheet with no cell is
-/// the empty grid.
+/// its column, zero-based, in row-then-column order, and the grid runs
+/// over the rows and the columns that carry a value — a `Missing` cell
+/// neither places a row or a column nor names the header; every cell
+/// inside and absent is `Missing`, as a blank cell reads. A sheet with no
+/// cell carrying a value is the empty grid.
 fn excel_placed_grid(
   cells : Array[(Int32, Int32, ExcelCell)],
 ) -> Array[Array[ExcelCell]] {
-  if cells.is_empty() {
-    return []
-  }
-  let (top, _, _) = cells[0]
-  let (bottom, _, _) = cells[cells.length() - 1]
+  let mut top = -1
+  let mut bottom = 0
   let mut width = 0
   for cell in cells {
-    let (_, col, _) = cell
+    let (row, col, value) = cell
+    if value is Missing {
+      continue
+    }
+    if top < 0 || row < top {
+      top = row
+    }
+    if row > bottom {
+      bottom = row
+    }
     if col + 1 > width {
       width = col + 1
     }
+  }
+  if top < 0 {
+    return []
   }
   let grid : Array[Array[ExcelCell]] = Array::makei(bottom - top + 1, _ => {
     Array::make(width, Missing)
   })
   for cell in cells {
     let (row, col, value) = cell
+    if value is Missing {
+      continue
+    }
     grid[row - top][col] = value
   }
   grid

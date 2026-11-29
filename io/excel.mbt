@@ -137,17 +137,31 @@ pub fn excel_sheets(path : String) -> Array[String] raise @types.DataError {
 /// What a frame column cannot hold is null: an empty cell, a cell
 /// carrying an error (`#DIV/0!`, `#N/A`, …), and a formula whose cached
 /// value is missing; a formula's cached value is what reads, never the
-/// formula. A number that is not finite — an infinity or a NaN an Excel
-/// 97–2003 sheet stores — reads as the `Float` it is. A merged cell's
-/// value sits in its top-left cell alone, and the others read null. A
-/// column holding date-formatted numbers beside plain ones refuses,
-/// naming the column.
+/// formula. An error cell is no value for the sheet's shape either: it
+/// does not place a row or a column, and it does not name the header. A
+/// number that is not finite — an infinity or a NaN an Excel 97–2003
+/// sheet stores — reads as the `Float` it is. A merged cell's value sits
+/// in its top-left cell alone, and the others read null. A column holding
+/// date-formatted numbers beside plain ones refuses, naming the column. A
+/// sheet whose cells span a range more empty cells than a file of its
+/// size can account for refuses rather than allocating that range.
+///
+/// An OpenDocument spreadsheet carries its cells' types itself, and its
+/// file says some things the other layouts do not; there the promises
+/// above hold with these exceptions: a cell is an error only when its
+/// whole text is `#N/A`, so another error spelling reads as its text; a
+/// covered cell keeps the value the file gives it, so a merged cell's
+/// other cells read null only where the file leaves them empty; and a
+/// boolean is read from its cell text (`TRUE` exactly) rather than its
+/// `office:boolean-value` attribute, a string from its composed
+/// paragraphs rather than `office:string-value`.
 ///
 /// Raises `IoError` for the file read, `ParseError` for a file that is
-/// not a spreadsheet the reader can open, `Unsupported` for an encrypted
-/// one, `InvalidOperation` for a sheet the workbook does not carry and
-/// for the mixed column, and `DuplicateColumn(name)` for two header
-/// cells of one name.
+/// not a spreadsheet the reader can open and for a sheet whose range its
+/// file cannot account for, `Unsupported` for an encrypted one,
+/// `InvalidOperation` for a sheet the workbook does not carry and for the
+/// mixed column, and `DuplicateColumn(name)` for two header cells of one
+/// name.
 pub fn read_excel(
   path : String,
   options? : ExcelReadOptions,

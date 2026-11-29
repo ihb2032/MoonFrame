@@ -15,10 +15,13 @@
 /// microseconds on 1970-01-01 under a time format (`TIME`, `HHMM`,
 /// `TOD`, …), and seconds since the Unix epoch as microseconds under a
 /// datetime format (`DATETIME`, `DATEAMPM`, …). One cell that is not
-/// leaves the whole column `Float`, the raw numbers. A numeric cell's
-/// IBM floating-point value converts exactly whenever a double holds it
-/// exactly, and to the nearest double otherwise. The 28 missing values
-/// (`.`, `._`, `.A` to `.Z`) read as null.
+/// leaves the whole column `Float`, the raw numbers. Days count from
+/// 1960-01-01 in the format's calendar, which leaves 29 February out of
+/// the years divisible by 4000: a count at or past 1 March 4000 reads one
+/// Gregorian day later, and one at or past 1 March 8000 two. A numeric
+/// cell's IBM floating-point value converts exactly whenever a double
+/// holds it exactly, and to the nearest double otherwise. The 28 missing
+/// values (`.`, `._`, `.A` to `.Z`) read as null.
 ///
 /// A character variable reads as `String`: its bytes are read as UTF-8,
 /// the blanks that pad the cell are cut, and a cell of nothing but
@@ -353,7 +356,7 @@ fn read_numbers(
           days.push(None)
         } else {
           match bits.to_days() {
-            Ok(value) => days.push(Some(value - SAS_EPOCH_DAYS))
+            Ok(value) => days.push(Some(calendar_day(value)))
             Err(_) =>
               return @series.Series::from_float_options(variable.name, numbers)
           }
@@ -373,7 +376,7 @@ fn read_numbers(
               micros.push(
                 Some(
                   if variable.family is Instant {
-                    value - SAS_EPOCH_MICROS
+                    calendar_instant(value)
                   } else {
                     value
                   },

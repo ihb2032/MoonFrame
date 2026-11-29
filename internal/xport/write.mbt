@@ -94,11 +94,13 @@ priv struct Plan {
 /// lies outside `16^-65` to `16^63` in magnitude, a `String` cell longer
 /// than 200 bytes in UTF-8 or holding an unpaired surrogate, a `Date` or
 /// `Timestamp` too far from the epoch for a 64-bit count or for a double
-/// to hold exactly, and a `Timestamp` whose microseconds are not a
-/// multiple of 15625 — the file holds seconds as a double, and only a
-/// multiple of 1/64 second is one exactly. `InvalidOperation` also
-/// answers a negative `height`, and a positive `height` for a table with
-/// no column: the format has no place to record it.
+/// to hold exactly, a `Timestamp` whose microseconds are not a multiple
+/// of 15625 — the file holds seconds as a double, and only a multiple of
+/// 1/64 second is one exactly — and a `Date` or `Timestamp` on 29 February
+/// of a year divisible by 4000, which the format's calendar leaves out.
+/// `InvalidOperation` also answers a negative `height`, and a positive
+/// `height` for a table with no column: the format has no place to record
+/// it.
 pub fn write_xport_bytes(
   columns : Array[@series.Series],
   height? : Int32,
@@ -203,7 +205,8 @@ fn int_bits(
 
 ///|
 /// The bits of the numeric cell holding the `Date` cell `days`, days
-/// since the Unix epoch: the file counts its days since 1960-01-01.
+/// since the Unix epoch: the file counts its days since 1960-01-01 in a
+/// calendar that leaves 29 February of the years 4000 and 8000 out.
 fn date_bits(
   name : String,
   row : Int32,
@@ -214,7 +217,13 @@ fn date_bits(
       "xport: cannot write column \"\{name}\": the cell at row \{row + 1} holds \{days} days, too far from the epoch for a file to count",
     )
   }
-  let since_sas = days + SAS_EPOCH_DAYS
+  let since_sas = match sas_day(days) {
+    Some(found) => found
+    None =>
+      raise @types.DataError::InvalidOperation(
+        "xport: cannot write column \"\{name}\": the cell at row \{row + 1} holds \{days} days since 1970-01-01, and the format's calendar leaves that day out — 29 February of a year divisible by 4000 has no count",
+      )
+  }
   if since_sas > EXACT_INT || since_sas < -EXACT_INT {
     raise @types.DataError::InvalidOperation(
       "xport: cannot write column \"\{name}\": the cell at row \{row + 1} holds \{days} days, which is past the 2^53 a numeric cell holds exactly",
@@ -227,7 +236,8 @@ fn date_bits(
 /// The bits of the numeric cell holding the `Timestamp` cell `micros`,
 /// microseconds since the Unix epoch: the file counts seconds since
 /// 1960-01-01 as a double, so the count must be a number of microseconds
-/// that a double spells exactly.
+/// that a double spells exactly, in the calendar that leaves 29 February
+/// of the years 4000 and 8000 out.
 fn timestamp_bits(
   name : String,
   row : Int32,
@@ -238,10 +248,31 @@ fn timestamp_bits(
       "xport: cannot write column \"\{name}\": the cell at row \{row + 1} holds \{micros} microseconds, too far from the epoch for a file to count",
     )
   }
-  let since_sas = micros + SAS_EPOCH_MICROS
+  let since_sas = match sas_instant(micros) {
+    Some(found) => found
+    None =>
+      raise @types.DataError::InvalidOperation(
+        "xport: cannot write column \"\{name}\": the cell at row \{row + 1} holds \{micros} microseconds since 1970-01-01, an instant the format's calendar leaves out — 29 February of a year divisible by 4000 has no count",
+      )
+  }
+  // The reader answers a count past 9 x 10^18 microseconds as a number,
+  // not a timestamp, so the shifted count is bounded the same way.
+  if since_sas > NEAR_LIMIT || since_sas < -NEAR_LIMIT {
+    raise @types.DataError::InvalidOperation(
+      "xport: cannot write column \"\{name}\": the cell at row \{row + 1} holds \{micros} microseconds, too far from the epoch for a file to count",
+    )
+  }
   if since_sas % MICRO_STEP != 0L {
     raise @types.DataError::InvalidOperation(
       "xport: cannot write column \"\{name}\": the cell at row \{row + 1} holds \{micros} microseconds, and only a multiple of 15625 is a number of seconds a double spells exactly",
+    )
+  }
+  // The reader multiplies the double's seconds by 10^6 and keeps the
+  // count only while the bits spell it exactly; the count must be one a
+  // double holds, so the two conversions are inverses.
+  if since_sas.to_double().to_int64() != since_sas {
+    raise @types.DataError::InvalidOperation(
+      "xport: cannot write column \"\{name}\": the cell at row \{row + 1} holds \{micros} microseconds, too far from the epoch for the file's double seconds to spell every microsecond",
     )
   }
   // The quotient is below 2^53, so both divisions are exact.

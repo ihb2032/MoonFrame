@@ -288,3 +288,39 @@ test "the SAS entries raise the errors a caller meets" {
     ),
   )
 }
+
+///|
+test "the calendar's skipped leap days read the same through both codecs" {
+  let bytes = @fs.read_file_to_bytes(
+    ".github/fixtures/sas7bdat/reference/formats_syn.sas7bdat",
+  ) catch {
+    _ => fail("the formats fixture is missing")
+  }
+  let set = @io.parse_sas(bytes)
+  let days = set.get_column("cal_date").to_scalars()
+  let stamps = set.get_column("cal_dt").to_scalars()
+  // The data set's two boundary columns: raw day counts 745153 and 745154
+  // — the days either side of the 29 February the calendar leaves out of
+  // 4000 — and raw second counts across the same days.
+  assert_eq(days, [
+    @types.Scalar::Date(741500L),
+    @types.Scalar::Date(741502L),
+    @types.Scalar::Date(2202470L),
+    @types.Scalar::Date(2202472L),
+  ])
+  // The transport writer puts the same raw counts in its file, and the
+  // transport reader answers the same Gregorian counts the data set did.
+  let frame = @frame.DataFrame::DataFrame([
+    @series.Series::from_scalars("cal_date", days, dtype=@types.DataType::Date),
+    @series.Series::from_scalars(
+      "cal_dt",
+      stamps,
+      dtype=@types.DataType::Timestamp,
+    ),
+  ])
+  let path = "_build/io_sas_calendar.xpt"
+  @io.write_sas(frame, path)
+  let transport = @io.read_sas(path)
+  assert_eq(transport.get_column("cal_date").to_scalars(), days)
+  assert_eq(transport.get_column("cal_dt").to_scalars(), stamps)
+}

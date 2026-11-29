@@ -33,10 +33,13 @@ fn sas_frame(
 /// digits and `_`, opening on a letter or `_`; two that differ only in case
 /// are one variable), and for a cell the format cannot carry — an integer
 /// past what a double holds exactly, an infinite float, a timestamp whose
-/// microseconds are not a multiple of 15625, a string cell past 200 bytes
-/// in UTF-8; `Unsupported` for a `Duration`, `Decimal`, `List` or `Struct`
-/// column; `IoError` for a path that cannot be written. A name is written
-/// as spelled and never changed.
+/// microseconds are not a multiple of 15625 or are too far from the epoch
+/// for the file's double seconds to spell every microsecond, a string
+/// cell past 200 bytes in UTF-8, and a date or a timestamp on 29 February
+/// of a year divisible by 4000, which the format's calendar leaves out;
+/// `Unsupported` for a `Duration`, `Decimal`, `List` or `Struct` column;
+/// `IoError` for a path that cannot be written. A name is written as
+/// spelled and never changed.
 ///
 /// A round trip is not the identity: a `Bool` column reads back as
 /// `Float` 1.0 / 0.0, an `Int` column as `Float`, a NaN as missing, a
@@ -83,7 +86,9 @@ pub fn read_sas(path : String) -> @frame.DataFrame raise @types.DataError {
 ///   time or a datetime format as `Timestamp` (a time of day as the
 ///   instant on the epoch day) — only while every present cell is a whole
 ///   number of the unit; one cell that is not leaves the whole column
-///   `Float`, the raw numbers.
+///   `Float`, the raw numbers. Days count from 1960-01-01 in a calendar
+///   that leaves 29 February out of the years divisible by 4000, so a day
+///   count at or past 1 March 4000 reads one Gregorian day later.
 /// - Text is UTF-8; bytes that are not well-formed UTF-8 refuse.
 ///
 /// A transport file holds one data set here: what follows its observations —
@@ -102,7 +107,9 @@ pub fn read_sas(path : String) -> @frame.DataFrame raise @types.DataError {
 ///   time or a datetime format as `Timestamp` (a time of day as the
 ///   instant on the epoch day) — only while every present cell is a whole
 ///   number of the unit; one cell that is not leaves the whole column
-///   `Float`, the raw numbers. Days count from 1960-01-01.
+///   `Float`, the raw numbers. Days count from 1960-01-01 in the same
+///   calendar, the one that leaves 29 February out of the years divisible
+///   by 4000.
 /// - Text follows the header's character set: UTF-8, or one of the 49
 ///   single-byte code pages the format's table of character-set codes
 ///   names — windows-1252, which SAS writes on Windows, among them.

@@ -143,6 +143,89 @@ fn IbmBits::to_micros(self : IbmBits) -> Result[Int64, Unit] {
 }
 
 ///|
+/// The day count of 1 March in the year 4000 and in the year 8000, as the
+/// format's calendar counts them: it leaves 29 February out of every year
+/// divisible by 4000, so a count at or past either day is one day short of
+/// the proleptic Gregorian calendar's for each.
+const SAS_MARCH_4000 : Int64 = 745154L
+
+///|
+const SAS_MARCH_8000 : Int64 = 2206123L
+
+///|
+/// The microseconds of one day.
+const DAY_MICROS : Int64 = 86400000000L
+
+///|
+/// A day count since 1960-01-01 as the format's calendar spells it, as a
+/// day count since 1970-01-01 in the proleptic Gregorian calendar.
+fn calendar_day(day : Int64) -> Int64 {
+  let mut days = day
+  if day >= SAS_MARCH_4000 {
+    days += 1L
+  }
+  if day >= SAS_MARCH_8000 {
+    days += 1L
+  }
+  days - SAS_EPOCH_DAYS
+}
+
+///|
+/// A microsecond count since 1960-01-01 as the format's calendar spells
+/// it, as a microsecond count since 1970-01-01 in the proleptic Gregorian
+/// calendar: the two days the calendar leaves out are put back.
+fn calendar_instant(micros : Int64) -> Int64 {
+  let mut total = micros
+  if micros >= SAS_MARCH_4000 * DAY_MICROS {
+    total += DAY_MICROS
+  }
+  if micros >= SAS_MARCH_8000 * DAY_MICROS {
+    total += DAY_MICROS
+  }
+  total - SAS_EPOCH_MICROS
+}
+
+///|
+/// The format's day count for a day count since 1970-01-01, or `None` for
+/// the two days the calendar leaves out — 29 February of the years 4000
+/// and 8000 — which it has no count for.
+fn sas_day(days : Int64) -> Int64? {
+  let elapsed = days + SAS_EPOCH_DAYS
+  if elapsed < SAS_MARCH_4000 {
+    Some(elapsed)
+  } else if elapsed == SAS_MARCH_4000 {
+    None
+  } else if elapsed < SAS_MARCH_8000 + 1L {
+    Some(elapsed - 1L)
+  } else if elapsed == SAS_MARCH_8000 + 1L {
+    None
+  } else {
+    Some(elapsed - 2L)
+  }
+}
+
+///|
+/// The format's microsecond count for a microsecond count since
+/// 1970-01-01, or `None` for an instant in the two days the calendar
+/// leaves out — 29 February of the years 4000 and 8000.
+fn sas_instant(micros : Int64) -> Int64? {
+  let elapsed = micros + SAS_EPOCH_MICROS
+  let first = SAS_MARCH_4000 * DAY_MICROS
+  let second = SAS_MARCH_8000 * DAY_MICROS
+  if elapsed < first {
+    Some(elapsed)
+  } else if elapsed < first + DAY_MICROS {
+    None
+  } else if elapsed < second + DAY_MICROS {
+    Some(elapsed - DAY_MICROS)
+  } else if elapsed < second + 2L * DAY_MICROS {
+    None
+  } else {
+    Some(elapsed - 2L * DAY_MICROS)
+  }
+}
+
+///|
 /// The IBM spelling of a finite double as the 64 bits of a cell. Every
 /// finite double whose magnitude lies in `[16^-65, 16^63)` is an IBM
 /// float exactly: the double's 53 significant bits move left by 0 to 3

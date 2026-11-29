@@ -19,7 +19,7 @@
     "Date 19782",
     "Date -3654",
     "Date -719162",
-    "Date 2932896",
+    "Date 2932898",
     "Null",
     "Date 10957"
    ],
@@ -41,7 +41,7 @@
     "extra_rows": 0
    },
    "pyreadstat": {
-    "agrees": true,
+    "agrees": false,
     "dtype": "Date",
     "rows": 8
    }
@@ -58,7 +58,7 @@
   "pyreadstat_error": null,
   "pandas_zero_cells": 1,
   "pandas_dropped_rows": 0,
-  "pyreadstat_disagreements": [],
+  "pyreadstat_disagreements": ["d"],
   "pandas_disagreements": []
  }
 }

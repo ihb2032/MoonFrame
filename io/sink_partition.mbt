@@ -17,7 +17,9 @@
 ///     spelled as its cell renders, with the characters a path component
 ///     cannot hold written `%XX` — a space, the hive separator `=`, the
 ///     escape `%`, a separator, a control character, and every byte outside
-///     ASCII — and a null as `__HIVE_DEFAULT_PARTITION__`. `None` (the
+///     ASCII — and a null as `__HIVE_DEFAULT_PARTITION__`. A present value
+///     that spells the null sentinel itself has its first `_` written
+///     `%5F`, so its directory differs from the null's. `None` (the
 ///     default) makes one directory of `path` itself.
 ///   * `include_key` — when `true` (the default) the key columns stay in
 ///     the files; when `false` a file holds the other columns alone.
@@ -80,7 +82,9 @@ pub fn PartitionBy::PartitionBy(
 
 ///|
 /// A null's directory: the spelling hive partitioning gives a missing
-/// value, so a null is told from the string naming it.
+/// value. A present value that spells the same text is written with its
+/// first `_` as `%5F` (see `path_component`), so the two directories
+/// differ.
 const HIVE_DEFAULT_PARTITION : String = "__HIVE_DEFAULT_PARTITION__"
 
 ///|
@@ -187,8 +191,10 @@ fn PartFile::push(
 ///|
 /// The files under way and where each goes: the directories in the order
 /// the rows first reached them, how many files each has had, and the one
-/// file each still holds open. The key columns are read at the first
-/// batch, where the plan's columns are first known.
+/// file each still holds open. The key columns are read from every batch,
+/// so each row is matched against its own batch's cells; the output-column
+/// layout is settled at the first batch, where the plan's columns are
+/// first known.
 priv struct PartRouter {
   base : String
   parts : PartitionBy
@@ -240,28 +246,36 @@ fn sink_partitioned(
 }
 
 ///|
-/// The plan's key columns and the columns its files hold, resolved the
-/// first time a batch arrives — the first place the plan's columns are
-/// known. Without a key every column is written and no row's directory is
-/// read.
-fn PartRouter::resolve(
+/// The columns the files hold, resolved the first time a batch arrives —
+/// the first place the plan's columns are known. Without a key every
+/// column is written and no row's directory is read.
+fn PartRouter::resolve(self : PartRouter, frame : @frame.DataFrame) -> Unit {
+  match self.parts.key {
+    Some(names) =>
+      if !self.parts.include_key {
+        let out : Array[Int32] = []
+        for i, name in frame.columns() {
+          if !names.contains(name) {
+            out.push(i)
+          }
+        }
+        self.out = Some(out)
+      }
+    None => ()
+  }
+}
+
+///|
+/// The key columns of one batch: read afresh from every batch, so a later
+/// batch's rows are matched against their own cells rather than the first
+/// batch's. A name the plan does not carry is the frame's own refusal.
+fn PartRouter::read_keys(
   self : PartRouter,
   frame : @frame.DataFrame,
 ) -> Unit raise @types.DataError {
-  let names = match self.parts.key {
-    Some(names) => names
-    None => return
-  }
-  // A name the plan does not carry is the frame's own refusal.
-  self.key = names.map(name => frame.get_column(name))
-  if !self.parts.include_key {
-    let out : Array[Int32] = []
-    for i, name in frame.columns() {
-      if !names.contains(name) {
-        out.push(i)
-      }
-    }
-    self.out = Some(out)
+  match self.parts.key {
+    Some(names) => self.key = names.map(name => frame.get_column(name))
+    None => ()
   }
 }
 
@@ -314,6 +328,7 @@ fn PartRouter::feed(
     self.resolve(frame)
     self.resolved = true
   }
+  self.read_keys(frame)
   let content = self.content(frame)
   match self.parts.key {
     None => self.send(content, 0, content.nrows(), "")
@@ -506,7 +521,21 @@ fn joined(at : String, component : StringView) -> String {
 /// the hive separator `=`, the escape `%`, the characters Windows forbids
 /// (`: * ? " < > |`), a control character — and every byte of the value's
 /// UTF-8 encoding that is not ASCII, each spelled the same way.
-fn path_component(text : String) -> String {
+fn path_component(text : String) -> String raise @types.DataError {
+  match @text.find_unpaired_surrogate(text) {
+    Some(i) =>
+      raise @types.DataError::InvalidOperation(
+        "sink: a partition key value holds an unpaired UTF-16 surrogate " +
+        "(0x\{text.code_units()[i].to_int().to_string(radix=16)} at code unit \{i}); " +
+        "it cannot be written as a directory name",
+      )
+    None => ()
+  }
+  // A present value that spells the null sentinel: escape the first `_`
+  // so its directory differs from the null's. `%5F` decodes back to `_`.
+  if text == HIVE_DEFAULT_PARTITION {
+    return "%5F" + text[1:].to_owned()
+  }
   let bytes = @utf8.encode(text)
   let buf = StringBuilder()
   for byte in bytes {

@@ -468,8 +468,9 @@ test "a key the plan does not carry is the frame's own refusal; so are a limit t
 
 ///|
 test "a key's rows across batches land in one directory, in order" {
-  // A scanned file's rows arrive in several batches; a key cycling through
-  // three values meets each batch.
+  // A parquet source answers a batch a row group, so the key cycling
+  // through three values meets a dozen batches here; every batch must be
+  // routed by its own cells, not the first batch's.
   let rows : Array[Int64] = []
   let keys : Array[String] = []
   for i in 0..<12000 {
@@ -480,11 +481,11 @@ test "a key's rows across batches land in one directory, in order" {
     @series.Series::from_ints("i", rows),
     @series.Series::from_strings("k", keys),
   ])
-  let path = "_build/partsink_many.csv"
-  @io.write_csv(path, source)
+  let path = "_build/partsink_many.parquet"
+  @io.write_parquet(source, path, row_group_rows=1000)
   let root = part_root("many")
   @io.sink_parquet(
-    @io.scan_csv(path),
+    @io.scan_parquet(path),
     root,
     partition=@io.PartitionBy::PartitionBy(key=["k"]),
   )
@@ -495,6 +496,65 @@ test "a key's rows across batches land in one directory, in order" {
   assert_eq(a.shape(), (4000, 2))
   assert_eq(a.get_column("i").to_scalars()[0], @types.Scalar::Int(0))
   assert_eq(a.get_column("i").to_scalars()[3999], @types.Scalar::Int(11997))
+  let b = @io.read_parquet("\{root}/k=b/00000000.parquet")
+  assert_eq(b.shape(), (4000, 2))
+  assert_eq(b.get_column("k").to_scalars()[0], @types.Scalar::String("b"))
+  assert_eq(b.get_column("i").to_scalars()[0], @types.Scalar::Int(1))
+}
+
+///|
+test "a partition key holding an unpaired surrogate is refused" {
+  let root = part_root("surrogate")
+  let df = @frame.DataFrame::DataFrame([
+    @series.Series::from_strings("k", [lone_surrogate_str(0xD800)]),
+    @series.Series::from_ints("v", [1]),
+  ])
+  let err = part_error(() => {
+    @io.sink_parquet(
+      df.to_lazy(),
+      root,
+      partition=@io.PartitionBy::PartitionBy(key=["k"]),
+    )
+  })
+  match err {
+    @types.DataError::InvalidOperation(msg) =>
+      assert_true(msg.contains("unpaired UTF-16 surrogate"))
+    _ => fail("expected InvalidOperation for an unpaired surrogate")
+  }
+  assert_eq(part_files(root), [])
+}
+
+///|
+test "a present value spelling the hive null sentinel gets its own directory" {
+  let root = part_root("hive_sentinel")
+  let df = @frame.DataFrame::DataFrame([
+    @series.Series::from_string_options("k", [
+      None,
+      Some("__HIVE_DEFAULT_PARTITION__"),
+      Some("x"),
+    ]),
+    @series.Series::from_ints("v", [1, 2, 3]),
+  ])
+  @io.sink_parquet(
+    df.to_lazy(),
+    root,
+    partition=@io.PartitionBy::PartitionBy(key=["k"]),
+  )
+  assert_eq(part_files(root), [
+    "k=%5F_HIVE_DEFAULT_PARTITION__/00000000.parquet", "k=__HIVE_DEFAULT_PARTITION__/00000000.parquet",
+    "k=x/00000000.parquet",
+  ])
+  let absent = @io.read_parquet(
+    "\{root}/k=__HIVE_DEFAULT_PARTITION__/00000000.parquet",
+  )
+  assert_eq(absent.get_column("v").to_scalars(), [@types.Scalar::Int(1)])
+  let present = @io.read_parquet(
+    "\{root}/k=%5F_HIVE_DEFAULT_PARTITION__/00000000.parquet",
+  )
+  assert_eq(present.get_column("k").to_scalars(), [
+    @types.Scalar::String("__HIVE_DEFAULT_PARTITION__"),
+  ])
+  assert_eq(present.get_column("v").to_scalars(), [@types.Scalar::Int(2)])
 }
 
 ///|

@@ -485,6 +485,13 @@ fn encode_column(
       let out : Array[Byte] = []
       for cell in cells {
         if cell is Date(v) {
+          // The interchange's date32 is a 32-bit day count; a wider day
+          // would silently wrap through the truncating conversion.
+          if v < -2147483648L || v > 2147483647L {
+            raise cannot_write(
+              "column \"\{column}\" holds a day count \{v}, outside the int a date32 rides",
+            )
+          }
           push_i32(out, v.to_int())
         } else {
           push_i32(out, 0)

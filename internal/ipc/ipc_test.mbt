@@ -251,6 +251,34 @@ test "an all-null first decimal batch seeds a window a later batch fits" {
 }
 
 ///|
+test "a date past the int32 a date32 rides refuses the write" {
+  let far = @series.Series::from_date_options("d", [Some(2_147_483_648L)])
+  assert_refusal(
+    "cannot write Arrow IPC: column \"d\" holds a day count 2147483648, outside the int a date32 rides",
+    fn() -> Unit raise @types.DataError {
+      ignore(@ipc.write_ipc_bytes([far], None, file=false))
+    },
+  )
+  // The same day beyond the window's other end refuses too, and the
+  // boundary itself writes.
+  let low = @series.Series::from_date_options("d", [Some(-2_147_483_649L)])
+  assert_refusal(
+    "cannot write Arrow IPC: column \"d\" holds a day count -2147483649, outside the int a date32 rides",
+    fn() -> Unit raise @types.DataError {
+      ignore(@ipc.write_ipc_bytes([low], None, file=false))
+    },
+  )
+  let edge = @series.Series::from_date_options("d", [Some(2_147_483_647L)])
+  let (columns, _) = @ipc.read_ipc_frame(
+    @ipc.write_ipc_bytes([edge], None, file=false),
+    None,
+  )
+  assert_eq(columns[0].1.to_scalars().copy(), [
+    @types.Scalar::Date(2_147_483_647L),
+  ])
+}
+
+///|
 test "a decimal cell with no fixed-point spelling refuses the write" {
   let nan = @series.Series::from_scalars(
     "d",

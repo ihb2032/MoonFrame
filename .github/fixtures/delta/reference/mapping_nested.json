@@ -1,0 +1,87 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "column mapping by name over a struct whose own fields carry physical names",
+ "origin": "deltalake 1.7.0",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 1,
+    "path": "c8/part-00000-c804af51-acd7-5c90-ade7-4ca6b026ae71-c000.snappy.parquet",
+    "size_bytes": 1953
+   }
+  ],
+  "configuration": {
+   "delta.columnMapping.maxColumnId": "4",
+   "delta.columnMapping.mode": "name"
+  },
+  "error": null,
+  "min_reader_version": 2,
+  "min_writer_version": 5,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"a\": 1, \"s\": {\"x\": 1, \"y\": \"a\"}}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {
+      "delta.columnMapping.id": 1,
+      "delta.columnMapping.physicalName": "col-7e5175df-6bee-58a7-8e9d-40db790e4e01"
+     },
+     "name": "a",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {
+      "delta.columnMapping.id": 2,
+      "delta.columnMapping.physicalName": "col-578c99d5-5332-5884-9768-d6b87968e053"
+     },
+     "name": "s",
+     "nullable": true,
+     "type": {
+      "fields": [
+       {
+        "metadata": {
+         "delta.columnMapping.id": 3,
+         "delta.columnMapping.physicalName": "col-623dfe12-60a3-5a30-acd1-187afac5a77d"
+        },
+        "name": "x",
+        "nullable": true,
+        "type": "long"
+       },
+       {
+        "metadata": {
+         "delta.columnMapping.id": 4,
+         "delta.columnMapping.physicalName": "col-e184a803-437f-54a8-8863-6c2e8f9db70c"
+        },
+        "name": "y",
+        "nullable": true,
+        "type": "string"
+       }
+      ],
+      "type": "struct"
+     }
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "refusal": {
+  "message": "delta: commit 0, line 3: the column \"s.x\" has the physical name \"col-623dfe12-60a3-5a30-acd1-187afac5a77d\", and the plan carries the physical names of top-level columns only",
+  "variant": "Unsupported"
+ },
+ "table": "mapping_nested"
+}

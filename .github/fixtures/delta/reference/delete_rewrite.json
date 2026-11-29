@@ -1,0 +1,109 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "id",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "g",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000011000,
+   "partition_values": [],
+   "path": "part-00000-580a11df-a5d3-5d75-affe-306b69efbc17-c000.snappy.parquet",
+   "size": 797
+  }
+ ],
+ "note": "a delete that rewrote the file instead of marking rows: no deletion vector, which is how this reference writes a delete",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000011000,
+    "num_records": 14,
+    "path": "part-00000-580a11df-a5d3-5d75-affe-306b69efbc17-c000.snappy.parquet",
+    "size_bytes": 797
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"g\": \"a\", \"id\": 10}",
+   "{\"g\": \"a\", \"id\": 12}",
+   "{\"g\": \"a\", \"id\": 13}",
+   "{\"g\": \"a\", \"id\": 14}",
+   "{\"g\": \"a\", \"id\": 15}",
+   "{\"g\": \"a\", \"id\": 16}",
+   "{\"g\": \"a\", \"id\": 17}",
+   "{\"g\": \"a\", \"id\": 19}",
+   "{\"g\": \"a\", \"id\": 3}",
+   "{\"g\": \"a\", \"id\": 4}",
+   "{\"g\": \"a\", \"id\": 5}",
+   "{\"g\": \"a\", \"id\": 6}",
+   "{\"g\": \"a\", \"id\": 8}",
+   "{\"g\": \"a\", \"id\": 9}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "g",
+     "nullable": true,
+     "type": "string"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 1,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"g\": \"a\", \"id\": 10}",
+  "{\"g\": \"a\", \"id\": 12}",
+  "{\"g\": \"a\", \"id\": 13}",
+  "{\"g\": \"a\", \"id\": 14}",
+  "{\"g\": \"a\", \"id\": 15}",
+  "{\"g\": \"a\", \"id\": 16}",
+  "{\"g\": \"a\", \"id\": 17}",
+  "{\"g\": \"a\", \"id\": 19}",
+  "{\"g\": \"a\", \"id\": 3}",
+  "{\"g\": \"a\", \"id\": 4}",
+  "{\"g\": \"a\", \"id\": 5}",
+  "{\"g\": \"a\", \"id\": 6}",
+  "{\"g\": \"a\", \"id\": 8}",
+  "{\"g\": \"a\", \"id\": 9}"
+ ],
+ "table": "delete_rewrite"
+}

@@ -1,0 +1,183 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "id",
+   "nullable": true
+  },
+  {
+   "dtype": "Date",
+   "name": "day",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [
+    [
+     "day",
+     "0001-01-01"
+    ]
+   ],
+   "path": "day=0001-01-01/part-00000-870f727f-6b40-5fd3-a016-aeadb96dfdd3-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000002000,
+   "partition_values": [
+    [
+     "day",
+     "1999-12-31"
+    ]
+   ],
+   "path": "day=1999-12-31/part-00000-1132e0ea-8ba2-5be4-9a3f-e6ad23d66eb8-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000003000,
+   "partition_values": [
+    [
+     "day",
+     "2024-01-02"
+    ]
+   ],
+   "path": "day=2024-01-02/part-00000-3576755e-b1cc-5fe5-bd04-1da522446f39-c000.snappy.parquet",
+   "size": 496
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000004000,
+   "partition_values": [
+    [
+     "day",
+     "9999-12-31"
+    ]
+   ],
+   "path": "day=9999-12-31/part-00000-97b687da-06a9-5013-a288-d9a70d707507-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000005000,
+   "partition_values": [
+    [
+     "day",
+     "__HIVE_DEFAULT_PARTITION__"
+    ]
+   ],
+   "path": "day=__HIVE_DEFAULT_PARTITION__/part-00000-a3ace773-e39e-5f7d-af59-cf84f5e3bcf4-c000.snappy.parquet",
+   "size": 486
+  }
+ ],
+ "note": "partitioned by a date column: a null, the first and the last dates the format writes",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [
+  "day"
+ ],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 1,
+    "partition.day": {
+     "$date": "0001-01-01"
+    },
+    "path": "day=0001-01-01/part-00000-870f727f-6b40-5fd3-a016-aeadb96dfdd3-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000002000,
+    "num_records": 1,
+    "partition.day": {
+     "$date": "1999-12-31"
+    },
+    "path": "day=1999-12-31/part-00000-1132e0ea-8ba2-5be4-9a3f-e6ad23d66eb8-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000003000,
+    "num_records": 2,
+    "partition.day": {
+     "$date": "2024-01-02"
+    },
+    "path": "day=2024-01-02/part-00000-3576755e-b1cc-5fe5-bd04-1da522446f39-c000.snappy.parquet",
+    "size_bytes": 496
+   },
+   {
+    "modification_time": 1700000004000,
+    "num_records": 1,
+    "partition.day": {
+     "$date": "9999-12-31"
+    },
+    "path": "day=9999-12-31/part-00000-97b687da-06a9-5013-a288-d9a70d707507-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000005000,
+    "num_records": 1,
+    "partition.day": null,
+    "path": "day=__HIVE_DEFAULT_PARTITION__/part-00000-a3ace773-e39e-5f7d-af59-cf84f5e3bcf4-c000.snappy.parquet",
+    "size_bytes": 486
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [
+   "day"
+  ],
+  "reader_features": null,
+  "rows": [
+   "{\"day\": null, \"id\": 1}",
+   "{\"day\": {\"$date\": \"0001-01-01\"}, \"id\": 4}",
+   "{\"day\": {\"$date\": \"1999-12-31\"}, \"id\": 2}",
+   "{\"day\": {\"$date\": \"2024-01-02\"}, \"id\": 0}",
+   "{\"day\": {\"$date\": \"2024-01-02\"}, \"id\": 3}",
+   "{\"day\": {\"$date\": \"9999-12-31\"}, \"id\": 5}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "day",
+     "nullable": true,
+     "type": "date"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"day\": null, \"id\": 1}",
+  "{\"day\": {\"$date\": \"0001-01-01\"}, \"id\": 4}",
+  "{\"day\": {\"$date\": \"1999-12-31\"}, \"id\": 2}",
+  "{\"day\": {\"$date\": \"2024-01-02\"}, \"id\": 0}",
+  "{\"day\": {\"$date\": \"2024-01-02\"}, \"id\": 3}",
+  "{\"day\": {\"$date\": \"9999-12-31\"}, \"id\": 5}"
+ ],
+ "table": "partitioned_date"
+}

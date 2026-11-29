@@ -1,0 +1,59 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  }
+ ],
+ "note": "timestampNtz listed as a reader feature, with no such column",
+ "origin": "deltalake 1.7.0",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 2,
+    "path": "part-00000-59c9fb1a-b9f1-5043-84df-209d4debd1f5-c000.snappy.parquet",
+    "size_bytes": 496
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 3,
+  "min_writer_version": 7,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": [
+   "timestampNtz"
+  ],
+  "rows": [
+   "{\"id\": 1}",
+   "{\"id\": 2}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 1,
+  "writer_features": [
+   "timestampNtz"
+  ]
+ },
+ "refusal": {
+  "message": "delta: the table needs the reader feature \"timestampNtz\", which this reader does not implement",
+  "variant": "Unsupported"
+ },
+ "table": "feature_timestamp_ntz"
+}

@@ -1,0 +1,2 @@
+{"commitInfo":{"clientVersion":"delta-rs.py-1.7.0","engineInfo":"delta-rs:py-1.7.0","operation":"ADD FEATURE","operationParameters":{"name":"[\"appendOnly\"]"},"timestamp":1700000010000,"txnId":"cc41dabd-a227-537a-9114-c3487ba399de"}}
+{"protocol":{"minReaderVersion":1,"minWriterVersion":7,"writerFeatures":["appendOnly"]}}

@@ -1,0 +1,62 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  }
+ ],
+ "note": "an addFiles action: unbackfilled file-system additions",
+ "origin": "derived from a table deltalake 1.7.0 wrote",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-176f1a0c-b9bd-5237-9abd-b4bd546e6f31-c000.snappy.parquet",
+    "size_bytes": 758
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"id\": 1, \"name\": \"a\"}",
+   "{\"id\": 2, \"name\": \"b\"}",
+   "{\"id\": 3, \"name\": null}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "name",
+     "nullable": true,
+     "type": "string"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 1,
+  "writer_features": null
+ },
+ "refusal": {
+  "message": "delta: commit 1, line 1: the addFiles action stands for files no commit added, and this reader does not replay it",
+  "variant": "Unsupported"
+ },
+ "table": "add_files"
+}

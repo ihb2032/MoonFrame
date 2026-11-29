@@ -1,0 +1,95 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "String",
+   "name": "s",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "k",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-43eecb25-3544-5290-9aa2-de79b2efae4a-c000.snappy.parquet",
+   "size": 901
+  }
+ ],
+ "note": "strings at the limits: empty, a blank, a thousand characters, non-ASCII, an emoji, a control character, a newline, quotes and a backslash",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 9,
+    "path": "part-00000-43eecb25-3544-5290-9aa2-de79b2efae4a-c000.snappy.parquet",
+    "size_bytes": 901
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"k\": 0, \"s\": \"\"}",
+   "{\"k\": 1, \"s\": \" \"}",
+   "{\"k\": 2, \"s\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+   "{\"k\": 3, \"s\": \"é\"}",
+   "{\"k\": 4, \"s\": \"🎵\"}",
+   "{\"k\": 5, \"s\": \"\\u0001\"}",
+   "{\"k\": 6, \"s\": \"line\\nbreak\"}",
+   "{\"k\": 7, \"s\": \"quote\\\"and\\\\backslash\"}",
+   "{\"k\": 8, \"s\": null}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "s",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "k",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"k\": 0, \"s\": \"\"}",
+  "{\"k\": 1, \"s\": \" \"}",
+  "{\"k\": 2, \"s\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+  "{\"k\": 3, \"s\": \"é\"}",
+  "{\"k\": 4, \"s\": \"🎵\"}",
+  "{\"k\": 5, \"s\": \"\\u0001\"}",
+  "{\"k\": 6, \"s\": \"line\\nbreak\"}",
+  "{\"k\": 7, \"s\": \"quote\\\"and\\\\backslash\"}",
+  "{\"k\": 8, \"s\": null}"
+ ],
+ "table": "strings"
+}

@@ -1,0 +1,270 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Bool",
+   "name": "b",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "i8",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "i16",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "i32",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "i64",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "i8max",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "i32max",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "i64max",
+   "nullable": true
+  },
+  {
+   "dtype": "Float",
+   "name": "f32",
+   "nullable": true
+  },
+  {
+   "dtype": "Float",
+   "name": "f64",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "s",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "ls",
+   "nullable": true
+  },
+  {
+   "dtype": "Decimal",
+   "name": "d10",
+   "nullable": true
+  },
+  {
+   "dtype": "Decimal",
+   "name": "d34",
+   "nullable": true
+  },
+  {
+   "dtype": "Decimal",
+   "name": "d0",
+   "nullable": true
+  },
+  {
+   "dtype": "Date",
+   "name": "date",
+   "nullable": true
+  },
+  {
+   "dtype": "Timestamp",
+   "name": "ts",
+   "nullable": true
+  },
+  {
+   "dtype": "Timestamp",
+   "name": "ts_ms",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "k",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-77be7945-f5da-581a-80ba-ed211a0226cb-c000.snappy.parquet",
+   "size": 5572
+  }
+ ],
+ "note": "every type the reader carries: each integer width at its extremes, floats, strings, decimals of 10 and 34 digits, dates, timestamps with a zone",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-77be7945-f5da-581a-80ba-ed211a0226cb-c000.snappy.parquet",
+    "size_bytes": 5572
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"b\": false, \"d0\": null, \"d10\": {\"$decimal\": \"-3.50\"}, \"d34\": {\"$decimal\": \"-3.5000\"}, \"date\": {\"$date\": \"0001-01-01\"}, \"f32\": -3.25, \"f64\": -3.25, \"i16\": -32768, \"i32\": -2147483648, \"i32max\": 0, \"i64\": -9223372036854775808, \"i64max\": 0, \"i8\": -128, \"i8max\": 0, \"k\": 3, \"ls\": \"b\", \"s\": \"éü日本\", \"ts\": {\"$timestamp\": \"1969-12-31T23:59:59.999999+00:00\"}, \"ts_ms\": null}",
+   "{\"b\": null, \"d0\": null, \"d10\": null, \"d34\": null, \"date\": null, \"f32\": null, \"f64\": null, \"i16\": null, \"i32\": null, \"i32max\": null, \"i64\": null, \"i64max\": null, \"i8\": null, \"i8max\": null, \"k\": 2, \"ls\": null, \"s\": null, \"ts\": null, \"ts_ms\": null}",
+   "{\"b\": true, \"d0\": {\"$decimal\": \"12\"}, \"d10\": {\"$decimal\": \"1.25\"}, \"d34\": {\"$decimal\": \"1.2500\"}, \"date\": {\"$date\": \"2024-01-02\"}, \"f32\": 1.5, \"f64\": 1.5, \"i16\": 1, \"i32\": 1, \"i32max\": 2147483647, \"i64\": 1, \"i64max\": 9223372036854775807, \"i8\": 1, \"i8max\": 127, \"k\": 1, \"ls\": \"a\", \"s\": \"a\", \"ts\": {\"$timestamp\": \"2024-01-02T03:04:05.000006+00:00\"}, \"ts_ms\": {\"$timestamp\": \"2024-01-02T03:04:05+00:00\"}}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "b",
+     "nullable": true,
+     "type": "boolean"
+    },
+    {
+     "metadata": {},
+     "name": "i8",
+     "nullable": true,
+     "type": "byte"
+    },
+    {
+     "metadata": {},
+     "name": "i16",
+     "nullable": true,
+     "type": "short"
+    },
+    {
+     "metadata": {},
+     "name": "i32",
+     "nullable": true,
+     "type": "integer"
+    },
+    {
+     "metadata": {},
+     "name": "i64",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "i8max",
+     "nullable": true,
+     "type": "byte"
+    },
+    {
+     "metadata": {},
+     "name": "i32max",
+     "nullable": true,
+     "type": "integer"
+    },
+    {
+     "metadata": {},
+     "name": "i64max",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "f32",
+     "nullable": true,
+     "type": "float"
+    },
+    {
+     "metadata": {},
+     "name": "f64",
+     "nullable": true,
+     "type": "double"
+    },
+    {
+     "metadata": {},
+     "name": "s",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "ls",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "d10",
+     "nullable": true,
+     "type": "decimal(10,2)"
+    },
+    {
+     "metadata": {},
+     "name": "d34",
+     "nullable": true,
+     "type": "decimal(34,4)"
+    },
+    {
+     "metadata": {},
+     "name": "d0",
+     "nullable": true,
+     "type": "decimal(10,0)"
+    },
+    {
+     "metadata": {},
+     "name": "date",
+     "nullable": true,
+     "type": "date"
+    },
+    {
+     "metadata": {},
+     "name": "ts",
+     "nullable": true,
+     "type": "timestamp"
+    },
+    {
+     "metadata": {},
+     "name": "ts_ms",
+     "nullable": true,
+     "type": "timestamp"
+    },
+    {
+     "metadata": {},
+     "name": "k",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"b\": false, \"d0\": null, \"d10\": {\"$decimal\": \"-3.50\"}, \"d34\": {\"$decimal\": \"-3.5000\"}, \"date\": {\"$date\": \"0001-01-01\"}, \"f32\": -3.25, \"f64\": -3.25, \"i16\": -32768, \"i32\": -2147483648, \"i32max\": 0, \"i64\": -9223372036854775808, \"i64max\": 0, \"i8\": -128, \"i8max\": 0, \"k\": 3, \"ls\": \"b\", \"s\": \"éü日本\", \"ts\": {\"$timestamp\": \"1969-12-31T23:59:59.999999+00:00\"}, \"ts_ms\": null}",
+  "{\"b\": null, \"d0\": null, \"d10\": null, \"d34\": null, \"date\": null, \"f32\": null, \"f64\": null, \"i16\": null, \"i32\": null, \"i32max\": null, \"i64\": null, \"i64max\": null, \"i8\": null, \"i8max\": null, \"k\": 2, \"ls\": null, \"s\": null, \"ts\": null, \"ts_ms\": null}",
+  "{\"b\": true, \"d0\": {\"$decimal\": \"12\"}, \"d10\": {\"$decimal\": \"1.25\"}, \"d34\": {\"$decimal\": \"1.2500\"}, \"date\": {\"$date\": \"2024-01-02\"}, \"f32\": 1.5, \"f64\": 1.5, \"i16\": 1, \"i32\": 1, \"i32max\": 2147483647, \"i64\": 1, \"i64max\": 9223372036854775807, \"i8\": 1, \"i8max\": 127, \"k\": 1, \"ls\": \"a\", \"s\": \"a\", \"ts\": {\"$timestamp\": \"2024-01-02T03:04:05.000006+00:00\"}, \"ts_ms\": {\"$timestamp\": \"2024-01-02T03:04:05+00:00\"}}"
+ ],
+ "table": "types"
+}

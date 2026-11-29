@@ -1,0 +1,58 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "a table whose data files are csv",
+ "origin": "derived from a table deltalake 1.7.0 wrote",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-6fc15b87-400e-5d15-943e-60cb01732d5d-c000.snappy.parquet",
+    "size_bytes": 758
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"id\": 1, \"name\": \"a\"}",
+   "{\"id\": 2, \"name\": \"b\"}",
+   "{\"id\": 3, \"name\": null}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "name",
+     "nullable": true,
+     "type": "string"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "refusal": {
+  "message": "delta: commit 0, line 3: the table's data files are csv, and this reader reads parquet tables only",
+  "variant": "Unsupported"
+ },
+ "table": "csv_provider"
+}

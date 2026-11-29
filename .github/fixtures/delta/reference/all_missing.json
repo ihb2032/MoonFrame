@@ -1,0 +1,105 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "m",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "s",
+   "nullable": true
+  },
+  {
+   "dtype": "Float",
+   "name": "f",
+   "nullable": true
+  },
+  {
+   "dtype": "Timestamp",
+   "name": "ts",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-caa67a69-a5fd-5a1f-842c-6ec211cadfef-c000.snappy.parquet",
+   "size": 1128
+  }
+ ],
+ "note": "columns of nothing but missing values: an integer, a string, a float, a timestamp",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-caa67a69-a5fd-5a1f-842c-6ec211cadfef-c000.snappy.parquet",
+    "size_bytes": 1128
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"f\": null, \"m\": null, \"s\": null, \"ts\": null}",
+   "{\"f\": null, \"m\": null, \"s\": null, \"ts\": null}",
+   "{\"f\": null, \"m\": null, \"s\": null, \"ts\": null}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "m",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "s",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "f",
+     "nullable": true,
+     "type": "double"
+    },
+    {
+     "metadata": {},
+     "name": "ts",
+     "nullable": true,
+     "type": "timestamp"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"f\": null, \"m\": null, \"s\": null, \"ts\": null}",
+  "{\"f\": null, \"m\": null, \"s\": null, \"ts\": null}",
+  "{\"f\": null, \"m\": null, \"s\": null, \"ts\": null}"
+ ],
+ "table": "all_missing"
+}

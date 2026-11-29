@@ -1,0 +1,220 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "List(Int)",
+   "name": "arr",
+   "nullable": true
+  },
+  {
+   "dtype": "List(String)",
+   "name": "arr_s",
+   "nullable": true
+  },
+  {
+   "dtype": "List(List(Int))",
+   "name": "arr_arr",
+   "nullable": true
+  },
+  {
+   "dtype": "Struct(x: Int, y: String)",
+   "name": "st",
+   "nullable": true
+  },
+  {
+   "dtype": "Struct(a: Struct(b: Int), c: List(Int))",
+   "name": "st_nested",
+   "nullable": true
+  },
+  {
+   "dtype": "List(Struct(x: Int, y: String))",
+   "name": "arr_st",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "k",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-73b050af-1aeb-5d87-ad1b-9c1333ff6984-c000.snappy.parquet",
+   "size": 3919
+  }
+ ],
+ "note": "a list, a list of strings, a list of lists, a struct, a struct nesting a struct and a list, a list of structs",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-73b050af-1aeb-5d87-ad1b-9c1333ff6984-c000.snappy.parquet",
+    "size_bytes": 3919
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"arr\": [1, 2], \"arr_arr\": [[1], [2, 3]], \"arr_s\": [\"a\"], \"arr_st\": [{\"x\": 1, \"y\": \"q\"}], \"k\": 1, \"st\": {\"x\": 1, \"y\": \"a\"}, \"st_nested\": {\"a\": {\"b\": 1}, \"c\": [1, 2]}}",
+   "{\"arr\": [3], \"arr_arr\": [], \"arr_s\": [], \"arr_st\": [], \"k\": 3, \"st\": {\"x\": null, \"y\": null}, \"st_nested\": null}",
+   "{\"arr\": null, \"arr_arr\": null, \"arr_s\": null, \"arr_st\": null, \"k\": 2, \"st\": null, \"st_nested\": null}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "arr",
+     "nullable": true,
+     "type": {
+      "containsNull": true,
+      "elementType": "long",
+      "type": "array"
+     }
+    },
+    {
+     "metadata": {},
+     "name": "arr_s",
+     "nullable": true,
+     "type": {
+      "containsNull": true,
+      "elementType": "string",
+      "type": "array"
+     }
+    },
+    {
+     "metadata": {},
+     "name": "arr_arr",
+     "nullable": true,
+     "type": {
+      "containsNull": true,
+      "elementType": {
+       "containsNull": true,
+       "elementType": "integer",
+       "type": "array"
+      },
+      "type": "array"
+     }
+    },
+    {
+     "metadata": {},
+     "name": "st",
+     "nullable": true,
+     "type": {
+      "fields": [
+       {
+        "metadata": {},
+        "name": "x",
+        "nullable": true,
+        "type": "long"
+       },
+       {
+        "metadata": {},
+        "name": "y",
+        "nullable": true,
+        "type": "string"
+       }
+      ],
+      "type": "struct"
+     }
+    },
+    {
+     "metadata": {},
+     "name": "st_nested",
+     "nullable": true,
+     "type": {
+      "fields": [
+       {
+        "metadata": {},
+        "name": "a",
+        "nullable": true,
+        "type": {
+         "fields": [
+          {
+           "metadata": {},
+           "name": "b",
+           "nullable": true,
+           "type": "integer"
+          }
+         ],
+         "type": "struct"
+        }
+       },
+       {
+        "metadata": {},
+        "name": "c",
+        "nullable": true,
+        "type": {
+         "containsNull": true,
+         "elementType": "short",
+         "type": "array"
+        }
+       }
+      ],
+      "type": "struct"
+     }
+    },
+    {
+     "metadata": {},
+     "name": "arr_st",
+     "nullable": true,
+     "type": {
+      "containsNull": true,
+      "elementType": {
+       "fields": [
+        {
+         "metadata": {},
+         "name": "x",
+         "nullable": true,
+         "type": "long"
+        },
+        {
+         "metadata": {},
+         "name": "y",
+         "nullable": true,
+         "type": "string"
+        }
+       ],
+       "type": "struct"
+      },
+      "type": "array"
+     }
+    },
+    {
+     "metadata": {},
+     "name": "k",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"arr\": [1, 2], \"arr_arr\": [[1], [2, 3]], \"arr_s\": [\"a\"], \"arr_st\": [{\"x\": 1, \"y\": \"q\"}], \"k\": 1, \"st\": {\"x\": 1, \"y\": \"a\"}, \"st_nested\": {\"a\": {\"b\": 1}, \"c\": [1, 2]}}",
+  "{\"arr\": [3], \"arr_arr\": [], \"arr_s\": [], \"arr_st\": [], \"k\": 3, \"st\": {\"x\": null, \"y\": null}, \"st_nested\": null}",
+  "{\"arr\": null, \"arr_arr\": null, \"arr_s\": null, \"arr_st\": null, \"k\": 2, \"st\": null, \"st_nested\": null}"
+ ],
+ "table": "nested"
+}

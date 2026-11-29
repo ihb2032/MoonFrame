@@ -1,0 +1,59 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  }
+ ],
+ "note": "v2Checkpoint listed as a reader feature",
+ "origin": "deltalake 1.7.0",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 2,
+    "path": "part-00000-3d8e1840-ac66-5af1-9b52-1d96b890fdfd-c000.snappy.parquet",
+    "size_bytes": 496
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 3,
+  "min_writer_version": 7,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": [
+   "v2Checkpoint"
+  ],
+  "rows": [
+   "{\"id\": 1}",
+   "{\"id\": 2}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 1,
+  "writer_features": [
+   "v2Checkpoint"
+  ]
+ },
+ "refusal": {
+  "message": "delta: the table needs the reader feature \"v2Checkpoint\", which this reader does not implement",
+  "variant": "Unsupported"
+ },
+ "table": "feature_v2checkpoint"
+}

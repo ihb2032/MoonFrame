@@ -1,0 +1,76 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "id",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-ce167992-c75b-5145-a08a-9a79638ff587-c000.snappy.parquet",
+   "size": 496
+  }
+ ],
+ "note": "a check constraint, a writer's concern",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 2,
+    "path": "part-00000-ce167992-c75b-5145-a08a-9a79638ff587-c000.snappy.parquet",
+    "size_bytes": 496
+   }
+  ],
+  "configuration": {
+   "delta.constraints.id_check": "id > 0"
+  },
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 3,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"id\": 1}",
+   "{\"id\": 2}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 1,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"id\": 1}",
+  "{\"id\": 2}"
+ ],
+ "table": "constraint"
+}

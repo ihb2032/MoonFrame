@@ -1,0 +1,290 @@
+[
+ {
+  "codec": "reads",
+  "note": "one append: two columns, three rows, a missing string",
+  "origin": "deltalake 1.7.0",
+  "table": "one_append"
+ },
+ {
+  "codec": "reads",
+  "note": "three appends: three files, in the order the log added them",
+  "origin": "deltalake 1.7.0",
+  "table": "several_appends"
+ },
+ {
+  "codec": "reads",
+  "note": "an overwrite between appends: the three files it removed are gone, two joined",
+  "origin": "deltalake 1.7.0",
+  "table": "overwrite"
+ },
+ {
+  "codec": "reads",
+  "note": "a delete that rewrote the file instead of marking rows: no deletion vector, which is how this reference writes a delete",
+  "origin": "deltalake 1.7.0",
+  "table": "delete_rewrite"
+ },
+ {
+  "codec": "reads",
+  "note": "partitioned by a string column: a null, a blank, a slash, a percent sign, a non-ASCII value, an equals sign",
+  "origin": "deltalake 1.7.0",
+  "table": "partitioned_string"
+ },
+ {
+  "codec": "reads",
+  "note": "partitioned by a date column: a null, the first and the last dates the format writes",
+  "origin": "deltalake 1.7.0",
+  "table": "partitioned_date"
+ },
+ {
+  "codec": "reads",
+  "note": "partitioned by a string and a date column, nulls among them",
+  "origin": "deltalake 1.7.0",
+  "table": "partitioned_mixed"
+ },
+ {
+  "codec": "reads",
+  "note": "a column gained between commits: the later metaData replaces the earlier one",
+  "origin": "deltalake 1.7.0",
+  "table": "schema_evolution"
+ },
+ {
+  "codec": "reads",
+  "note": "a list, a list of strings, a list of lists, a struct, a struct nesting a struct and a list, a list of structs",
+  "origin": "deltalake 1.7.0",
+  "table": "nested"
+ },
+ {
+  "codec": "reads",
+  "note": "every type the reader carries: each integer width at its extremes, floats, strings, decimals of 10 and 34 digits, dates, timestamps with a zone",
+  "origin": "deltalake 1.7.0",
+  "table": "types"
+ },
+ {
+  "codec": "reads",
+  "note": "columns and no row: no data file",
+  "origin": "deltalake 1.7.0",
+  "table": "no_rows"
+ },
+ {
+  "codec": "reads",
+  "note": "columns of nothing but missing values: an integer, a string, a float, a timestamp",
+  "origin": "deltalake 1.7.0",
+  "table": "all_missing"
+ },
+ {
+  "codec": "reads",
+  "note": "column names at the limits: 252 characters, non-ASCII, blanks, quotes, a backslash, a newline, a tab, dots, digits",
+  "origin": "deltalake 1.7.0",
+  "table": "names"
+ },
+ {
+  "codec": "reads",
+  "note": "strings at the limits: empty, a blank, a thousand characters, non-ASCII, an emoji, a control character, a newline, quotes and a backslash",
+  "origin": "deltalake 1.7.0",
+  "table": "strings"
+ },
+ {
+  "codec": "reads",
+  "note": "column mapping by name: every column renamed, the partition values keyed by physical names",
+  "origin": "deltalake 1.7.0",
+  "table": "mapping_name"
+ },
+ {
+  "codec": "reads",
+  "note": "the append-only property, a writer's concern",
+  "origin": "deltalake 1.7.0",
+  "table": "append_only"
+ },
+ {
+  "codec": "reads",
+  "note": "the change data feed: an update and a delete, each leaving cdc actions the reader passes over",
+  "origin": "deltalake 1.7.0",
+  "table": "cdf"
+ },
+ {
+  "codec": "reads",
+  "note": "a check constraint, a writer's concern",
+  "origin": "deltalake 1.7.0",
+  "table": "constraint"
+ },
+ {
+  "codec": "reads",
+  "note": "rowTracking listed for writers: a writer's feature, read past",
+  "origin": "deltalake 1.7.0",
+  "table": "feature_row_tracking"
+ },
+ {
+  "codec": "reads",
+  "note": "appendOnly listed as a writer feature on writer version 7, with reader version 1",
+  "origin": "deltalake 1.7.0",
+  "table": "feature_append_only"
+ },
+ {
+  "codec": "reads",
+  "note": "deletionVectors listed as a reader feature, with no vector in the log",
+  "origin": "deltalake 1.7.0",
+  "table": "feature_deletion_vectors"
+ },
+ {
+  "codec": "reads",
+  "note": "columnMapping listed as a reader feature with no mapping property: the columns keep their names",
+  "origin": "deltalake 1.7.0",
+  "table": "feature_column_mapping"
+ },
+ {
+  "codec": "refuses",
+  "note": "timestampNtz listed as a reader feature, with no such column",
+  "origin": "deltalake 1.7.0",
+  "table": "feature_timestamp_ntz"
+ },
+ {
+  "codec": "refuses",
+  "note": "v2Checkpoint listed as a reader feature",
+  "origin": "deltalake 1.7.0",
+  "table": "feature_v2checkpoint"
+ },
+ {
+  "codec": "refuses",
+  "note": "variantType listed as a reader feature",
+  "origin": "deltalake 1.7.0",
+  "table": "feature_variant_type"
+ },
+ {
+  "codec": "refuses",
+  "note": "column mapping by id",
+  "origin": "deltalake 1.7.0",
+  "table": "mapping_id"
+ },
+ {
+  "codec": "refuses",
+  "note": "column mapping by name over a struct whose own fields carry physical names",
+  "origin": "deltalake 1.7.0",
+  "table": "mapping_nested"
+ },
+ {
+  "codec": "refuses",
+  "note": "a timestamp without a zone: the column's type",
+  "origin": "deltalake 1.7.0",
+  "table": "timestamp_ntz"
+ },
+ {
+  "codec": "refuses",
+  "note": "a binary column",
+  "origin": "deltalake 1.7.0",
+  "table": "binary"
+ },
+ {
+  "codec": "refuses",
+  "note": "a map column",
+  "origin": "deltalake 1.7.0",
+  "table": "map"
+ },
+ {
+  "codec": "refuses",
+  "note": "a column of the null type",
+  "origin": "deltalake 1.7.0",
+  "table": "void"
+ },
+ {
+  "codec": "refuses",
+  "note": "a decimal of 38 digits",
+  "origin": "deltalake 1.7.0",
+  "table": "decimal_38"
+ },
+ {
+  "codec": "reads",
+  "note": "a deletion vector in a file the table holds: every fourth row and the first — a commit the generator appended",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "dv_file"
+ },
+ {
+  "codec": "reads",
+  "note": "a deletion vector in a file under a random prefix: every other row, a run container",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "dv_prefixed"
+ },
+ {
+  "codec": "reads",
+  "note": "an inline deletion vector: the protocol's own example, six rows",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "dv_inline"
+ },
+ {
+  "codec": "reads",
+  "note": "a deletion vector whose descriptor names no offset",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "dv_offset_absent"
+ },
+ {
+  "codec": "reads",
+  "note": "two files, each given a vector: one in a file, one inline",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "dv_two_files"
+ },
+ {
+  "codec": "reads",
+  "note": "a partitioned table whose two files carry vectors",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "dv_partitioned"
+ },
+ {
+  "codec": "reads",
+  "note": "vacuumProtocolCheck listed for readers, with writer features beside it: acknowledged, read past",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "vacuum_protocol_check"
+ },
+ {
+  "codec": "refuses",
+  "note": "typeWidening listed as a reader feature",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "type_widening"
+ },
+ {
+  "codec": "refuses",
+  "note": "a reader feature never heard of",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "unknown_feature"
+ },
+ {
+  "codec": "refuses",
+  "note": "a variant column, spelled in the schema of a table that lists the feature",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "variant_column"
+ },
+ {
+  "codec": "refuses",
+  "note": "a reader version past 3",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "reader_version_4"
+ },
+ {
+  "codec": "refuses",
+  "note": "a data file under an absolute path",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "absolute_path"
+ },
+ {
+  "codec": "refuses",
+  "note": "a data file under a path with a .. segment",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "parent_path"
+ },
+ {
+  "codec": "refuses",
+  "note": "an addFiles action: unbackfilled file-system additions",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "add_files"
+ },
+ {
+  "codec": "refuses",
+  "note": "a table whose data files are csv",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "csv_provider"
+ },
+ {
+  "codec": "refuses",
+  "note": "a log that starts at its last version: the commits a checkpoint carried are gone",
+  "origin": "derived from a table deltalake 1.7.0 wrote",
+  "table": "log_starts_later"
+ }
+]

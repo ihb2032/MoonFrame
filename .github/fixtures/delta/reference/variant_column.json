@@ -1,0 +1,68 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "a variant column, spelled in the schema of a table that lists the feature",
+ "origin": "derived from a table deltalake 1.7.0 wrote",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-18d730c3-3e81-5f79-a9c6-b43ec1775eba-c000.snappy.parquet",
+    "size_bytes": 758
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 3,
+  "min_writer_version": 7,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": [
+   "variantType"
+  ],
+  "rows": [
+   "{\"id\": 1, \"name\": \"a\", \"raw\": null}",
+   "{\"id\": 2, \"name\": \"b\", \"raw\": null}",
+   "{\"id\": 3, \"name\": null, \"raw\": null}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "name",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "raw",
+     "nullable": true,
+     "type": "variant"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": [
+   "variantType"
+  ]
+ },
+ "refusal": {
+  "message": "delta: commit 0, line 3: the column \"raw\" has the type \"variant\", which this reader does not carry",
+  "variant": "Unsupported"
+ },
+ "table": "variant_column"
+}

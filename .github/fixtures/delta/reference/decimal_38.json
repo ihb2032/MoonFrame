@@ -1,0 +1,57 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "a decimal of 38 digits",
+ "origin": "deltalake 1.7.0",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 2,
+    "path": "part-00000-4d4b28b1-5fb1-5e87-b8ff-30934f982422-c000.snappy.parquet",
+    "size_bytes": 831
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"d\": null, \"k\": 2}",
+   "{\"d\": {\"$decimal\": \"1.2500\"}, \"k\": 1}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "d",
+     "nullable": true,
+     "type": "decimal(38,4)"
+    },
+    {
+     "metadata": {},
+     "name": "k",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "refusal": {
+  "message": "delta: commit 0, line 3: the column \"d\" is decimal(38,4), whose 38 digits the library's decimal does not hold exactly",
+  "variant": "Unsupported"
+ },
+ "table": "decimal_38"
+}

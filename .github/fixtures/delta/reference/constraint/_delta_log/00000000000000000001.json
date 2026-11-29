@@ -1,0 +1,3 @@
+{"commitInfo":{"clientVersion":"delta-rs.py-1.7.0","engineInfo":"delta-rs:py-1.7.0","operation":"ADD CONSTRAINT","operationParameters":{"constraints":"[{\"expr\":\"id > 0\",\"name\":\"id_check\"}]"},"timestamp":1700000010000,"txnId":"f1b21f46-c344-5b5c-bc70-f8d336732bd2"}}
+{"protocol":{"minReaderVersion":1,"minWriterVersion":3}}
+{"metaData":{"configuration":{"delta.constraints.id_check":"id > 0"},"createdTime":1700000000000,"description":null,"format":{"options":{},"provider":"parquet"},"id":"3965c8d0-2bca-5c13-95f3-410c4bb7e03f","name":null,"partitionColumns":[],"schemaString":"{\"fields\":[{\"metadata\":{},\"name\":\"id\",\"nullable\":true,\"type\":\"long\"}],\"type\":\"struct\"}"}}

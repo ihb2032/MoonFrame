@@ -1,0 +1,66 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "column mapping by id",
+ "origin": "deltalake 1.7.0",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 2,
+    "path": "38/part-00000-38842e61-75c7-5c9e-9275-59ddef13ba2f-c000.snappy.parquet",
+    "size_bytes": 1213
+   }
+  ],
+  "configuration": {
+   "delta.columnMapping.maxColumnId": "2",
+   "delta.columnMapping.mode": "id"
+  },
+  "error": null,
+  "min_reader_version": 2,
+  "min_writer_version": 5,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"a\": 1, \"k\": 1}",
+   "{\"a\": 2, \"k\": 2}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {
+      "delta.columnMapping.id": 1,
+      "delta.columnMapping.physicalName": "col-9d19d192-e8b3-5a15-9ea4-227602a83fb2"
+     },
+     "name": "a",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {
+      "delta.columnMapping.id": 2,
+      "delta.columnMapping.physicalName": "col-bab8862e-d2b3-52ea-b206-c8cbab378731"
+     },
+     "name": "k",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "refusal": {
+  "message": "delta: commit 0, line 3: the table maps its columns by id, which this reader does not read",
+  "variant": "Unsupported"
+ },
+ "table": "mapping_id"
+}

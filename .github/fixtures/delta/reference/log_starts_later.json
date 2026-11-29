@@ -1,0 +1,20 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000004.json",
+   "version": 4
+  }
+ ],
+ "note": "a log that starts at its last version: the commits a checkpoint carried are gone",
+ "origin": "derived from a table deltalake 1.7.0 wrote",
+ "reference": {
+  "error": "DeltaError: Kernel error: No table metadata or protocol found in delta log.",
+  "opens": false
+ },
+ "refusal": {
+  "message": "delta: the log starts at version 4: this reader reads a log from version 0 and reads no checkpoint",
+  "variant": "Unsupported"
+ },
+ "table": "log_starts_later"
+}

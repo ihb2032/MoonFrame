@@ -1,0 +1,178 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "n_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "ünïcödé_nâmé",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "日本語の列",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "a b",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "a;b,c",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "a'b\"c",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "a\\b",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "a\nb",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "a\tb",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "with.dot",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "123",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-7cc360f7-6de7-5516-b5f9-b407d67d2cdc-c000.snappy.parquet",
+   "size": 4034
+  }
+ ],
+ "note": "column names at the limits: 252 characters, non-ASCII, blanks, quotes, a backslash, a newline, a tab, dots, digits",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 1,
+    "path": "part-00000-7cc360f7-6de7-5516-b5f9-b407d67d2cdc-c000.snappy.parquet",
+    "size_bytes": 4034
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"123\": \"digits\", \"a\\tb\": \"tab\", \"a\\nb\": \"newline\", \"a b\": \"space\", \"a'b\\\"c\": \"quotes\", \"a;b,c\": \"punctuation\", \"a\\\\b\": \"backslash\", \"n_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\": 1, \"with.dot\": \"dot\", \"ünïcödé_nâmé\": \"é\", \"日本語の列\": \"日本\"}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "n_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "ünïcödé_nâmé",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "日本語の列",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "a b",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "a;b,c",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "a'b\"c",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "a\\b",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "a\nb",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "a\tb",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "with.dot",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "123",
+     "nullable": true,
+     "type": "string"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"123\": \"digits\", \"a\\tb\": \"tab\", \"a\\nb\": \"newline\", \"a b\": \"space\", \"a'b\\\"c\": \"quotes\", \"a;b,c\": \"punctuation\", \"a\\\\b\": \"backslash\", \"n_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\": 1, \"with.dot\": \"dot\", \"ünïcödé_nâmé\": \"é\", \"日本語の列\": \"日本\"}"
+ ],
+ "table": "names"
+}

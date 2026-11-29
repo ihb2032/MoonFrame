@@ -1076,6 +1076,8 @@ fn read_avro(String, projection? : Array[String]) -> @frame.DataFrame raise @typ
 fn read_avro(String, projection? : Array[String]) -> @frame.DataFrame raise @types.DataError <- root
 fn read_csv(String, options? : @io.CsvReadOptions) -> @frame.DataFrame raise @types.DataError <- root
 fn read_csv(String, options? : CsvReadOptions) -> @frame.DataFrame raise @types.DataError <- io
+fn read_delta(String, version? : Int64) -> @frame.DataFrame raise @types.DataError <- io
+fn read_delta(String, version? : Int64) -> @frame.DataFrame raise @types.DataError <- root
 fn read_excel(String, options? : @io.ExcelReadOptions) -> @frame.DataFrame raise @types.DataError <- root
 fn read_excel(String, options? : ExcelReadOptions) -> @frame.DataFrame raise @types.DataError <- io
 fn read_fwf(String, options? : @io.FwfReadOptions) -> @frame.DataFrame raise @types.DataError <- root

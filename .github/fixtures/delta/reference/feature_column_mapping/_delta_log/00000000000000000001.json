@@ -1,0 +1,2 @@
+{"commitInfo":{"clientVersion":"delta-rs.py-1.7.0","engineInfo":"delta-rs:py-1.7.0","operation":"ADD FEATURE","operationParameters":{"name":"[\"columnMapping\"]"},"timestamp":1700000010000,"txnId":"e8a176df-166a-5d34-afc0-443d75042e9c"}}
+{"protocol":{"minReaderVersion":3,"minWriterVersion":7,"readerFeatures":["columnMapping"],"writerFeatures":["columnMapping"]}}

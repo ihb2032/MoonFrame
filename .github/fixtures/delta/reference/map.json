@@ -1,0 +1,63 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "a map column",
+ "origin": "deltalake 1.7.0",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-66c1aeed-4947-5067-84f0-3cf265a3492d-c000.snappy.parquet",
+    "size_bytes": 1251
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"k\": 1, \"m\": [[\"k\", 1]]}",
+   "{\"k\": 2, \"m\": null}",
+   "{\"k\": 3, \"m\": []}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "m",
+     "nullable": true,
+     "type": {
+      "keyType": "string",
+      "type": "map",
+      "valueContainsNull": true,
+      "valueType": "long"
+     }
+    },
+    {
+     "metadata": {},
+     "name": "k",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "refusal": {
+  "message": "delta: commit 0, line 3: the column \"m\" has the type \"map\", which this reader does not carry",
+  "variant": "Unsupported"
+ },
+ "table": "map"
+}

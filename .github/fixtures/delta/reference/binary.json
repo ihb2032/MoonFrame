@@ -1,0 +1,58 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "a binary column",
+ "origin": "deltalake 1.7.0",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-5fdda4a4-7a52-50b8-9b82-955775f4929b-c000.snappy.parquet",
+    "size_bytes": 739
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"b\": null, \"k\": 2}",
+   "{\"b\": {\"$bytes\": \"\"}, \"k\": 3}",
+   "{\"b\": {\"$bytes\": \"0001\"}, \"k\": 1}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "b",
+     "nullable": true,
+     "type": "binary"
+    },
+    {
+     "metadata": {},
+     "name": "k",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "refusal": {
+  "message": "delta: commit 0, line 3: the column \"b\" has the type \"binary\", which this reader does not carry",
+  "variant": "Unsupported"
+ },
+ "table": "binary"
+}

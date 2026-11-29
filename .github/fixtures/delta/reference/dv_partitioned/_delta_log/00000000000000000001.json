@@ -1,0 +1,3 @@
+{"commitInfo":{"timestamp":1700000002000,"operation":"DELETE"}}
+{"remove":{"path":"kind=x/part-00000-a6793232-e49f-59ed-84d2-f2df1667c0a2-c000.snappy.parquet","deletionTimestamp":1700000002000,"dataChange":true,"extendedFileMetadata":true,"partitionValues":{"kind":"x"},"size":522}}
+{"add":{"baseRowId":null,"clusteringProvider":null,"dataChange":true,"defaultRowCommitVersion":null,"modificationTime":1700000002000,"partitionValues":{"kind":"x"},"path":"kind=x/part-00000-a6793232-e49f-59ed-84d2-f2df1667c0a2-c000.snappy.parquet","size":522,"stats":"{\"maxValues\":{\"id\":6},\"minValues\":{\"id\":0},\"nullCount\":{\"id\":0},\"numRecords\":7}","tags":null,"deletionVector":{"storageType":"u","pathOrInlineDv":"Tj={.o[3ndRq2^c/2.]g","sizeInBytes":38,"cardinality":3,"offset":1}}}

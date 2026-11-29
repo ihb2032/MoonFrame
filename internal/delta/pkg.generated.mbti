@@ -1,0 +1,52 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/MoonFrame/internal/delta"
+
+import {
+  "ihb2032/MoonFrame/types",
+}
+
+// Values
+pub fn decode_deletion_vector(Bytes, Int64, Int64) -> Array[Int32] raise @types.DataError
+
+pub fn read_delta_log(Array[DeltaCommit]) -> DeltaPlan raise @types.DataError
+
+// Errors
+
+// Types and methods
+pub struct DeltaCommit {
+  // private fields
+}
+pub fn DeltaCommit::DeltaCommit(Int64, Bytes) -> Self
+
+pub struct DeltaDeletionVector {
+  // private fields
+}
+pub fn DeltaDeletionVector::cardinality(Self) -> Int64
+pub fn DeltaDeletionVector::inline_data(Self) -> Bytes
+pub fn DeltaDeletionVector::offset(Self) -> Int64
+pub fn DeltaDeletionVector::path(Self) -> String
+pub fn DeltaDeletionVector::size_in_bytes(Self) -> Int64
+pub fn DeltaDeletionVector::storage_type(Self) -> String
+
+pub struct DeltaFile {
+  // private fields
+}
+pub fn DeltaFile::deletion_vector(Self) -> DeltaDeletionVector?
+pub fn DeltaFile::modification_time_ms(Self) -> Int64
+pub fn DeltaFile::partition_values(Self) -> Array[(String, String)]
+pub fn DeltaFile::path(Self) -> String
+pub fn DeltaFile::size_bytes(Self) -> Int64
+
+pub struct DeltaPlan {
+  // private fields
+}
+pub fn DeltaPlan::field_ids(Self) -> Array[Int64]
+pub fn DeltaPlan::fields(Self) -> Array[@types.Field]
+pub fn DeltaPlan::files(Self) -> Array[DeltaFile]
+pub fn DeltaPlan::partition_columns(Self) -> Array[String]
+pub fn DeltaPlan::physical_name(Self, String) -> String
+pub fn DeltaPlan::version(Self) -> Int64
+
+// Type aliases
+
+// Traits

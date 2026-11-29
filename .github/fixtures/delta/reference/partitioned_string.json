@@ -1,0 +1,284 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "id",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "kind",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [
+    [
+     "kind",
+     "100%"
+    ]
+   ],
+   "path": "kind=100%25/part-00000-85c9b051-3251-5adb-9fbf-d13ef194d679-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000002000,
+   "partition_values": [
+    [
+     "kind",
+     "a/b"
+    ]
+   ],
+   "path": "kind=a%2Fb/part-00000-63eaf97a-e80d-5ce0-9960-b8ad0e5ff9ae-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000003000,
+   "partition_values": [
+    [
+     "kind",
+     "a=b"
+    ]
+   ],
+   "path": "kind=a%3Db/part-00000-74bee11d-94fa-58da-9897-62c6552029c6-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000004000,
+   "partition_values": [
+    [
+     "kind",
+     "x y"
+    ]
+   ],
+   "path": "kind=x%20y/part-00000-f7107c13-389e-51bd-be18-33b56396648d-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000005000,
+   "partition_values": [
+    [
+     "kind",
+     "x"
+    ]
+   ],
+   "path": "kind=x/part-00000-6208a925-a92b-5fba-ad7e-2d3352ab4796-c000.snappy.parquet",
+   "size": 496
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000006000,
+   "partition_values": [
+    [
+     "kind",
+     "y"
+    ]
+   ],
+   "path": "kind=y/part-00000-9198b36e-a508-55e3-ae87-aa59e77b7508-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000007000,
+   "partition_values": [
+    [
+     "kind",
+     "z"
+    ]
+   ],
+   "path": "kind=z/part-00000-7c0629cf-d813-514d-b4c8-25c007f038be-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000008000,
+   "partition_values": [
+    [
+     "kind",
+     "é"
+    ]
+   ],
+   "path": "kind=%C3%A9/part-00000-cdf7b10f-1bd1-5471-b2d4-8cadd73db6db-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000009000,
+   "partition_values": [
+    [
+     "kind",
+     "__HIVE_DEFAULT_PARTITION__"
+    ]
+   ],
+   "path": "kind=__HIVE_DEFAULT_PARTITION__/part-00000-b4134fca-e26e-502e-b574-f42fe3fa836b-c000.snappy.parquet",
+   "size": 486
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000011000,
+   "partition_values": [
+    [
+     "kind",
+     "y"
+    ]
+   ],
+   "path": "kind=y/part-00000-7250bed0-cfb8-5c5f-968c-561ea72cf4da-c000.snappy.parquet",
+   "size": 486
+  }
+ ],
+ "note": "partitioned by a string column: a null, a blank, a slash, a percent sign, a non-ASCII value, an equals sign",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [
+  "kind"
+ ],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000008000,
+    "num_records": 1,
+    "partition.kind": "é",
+    "path": "kind=%25C3%25A9/part-00000-cdf7b10f-1bd1-5471-b2d4-8cadd73db6db-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000001000,
+    "num_records": 1,
+    "partition.kind": "100%",
+    "path": "kind=100%2525/part-00000-85c9b051-3251-5adb-9fbf-d13ef194d679-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000009000,
+    "num_records": 1,
+    "partition.kind": null,
+    "path": "kind=__HIVE_DEFAULT_PARTITION__/part-00000-b4134fca-e26e-502e-b574-f42fe3fa836b-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000002000,
+    "num_records": 1,
+    "partition.kind": "a/b",
+    "path": "kind=a%252Fb/part-00000-63eaf97a-e80d-5ce0-9960-b8ad0e5ff9ae-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000003000,
+    "num_records": 1,
+    "partition.kind": "a=b",
+    "path": "kind=a%253Db/part-00000-74bee11d-94fa-58da-9897-62c6552029c6-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000004000,
+    "num_records": 1,
+    "partition.kind": "x y",
+    "path": "kind=x%2520y/part-00000-f7107c13-389e-51bd-be18-33b56396648d-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000005000,
+    "num_records": 2,
+    "partition.kind": "x",
+    "path": "kind=x/part-00000-6208a925-a92b-5fba-ad7e-2d3352ab4796-c000.snappy.parquet",
+    "size_bytes": 496
+   },
+   {
+    "modification_time": 1700000011000,
+    "num_records": 1,
+    "partition.kind": "y",
+    "path": "kind=y/part-00000-7250bed0-cfb8-5c5f-968c-561ea72cf4da-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000006000,
+    "num_records": 1,
+    "partition.kind": "y",
+    "path": "kind=y/part-00000-9198b36e-a508-55e3-ae87-aa59e77b7508-c000.snappy.parquet",
+    "size_bytes": 486
+   },
+   {
+    "modification_time": 1700000007000,
+    "num_records": 1,
+    "partition.kind": "z",
+    "path": "kind=z/part-00000-7c0629cf-d813-514d-b4c8-25c007f038be-c000.snappy.parquet",
+    "size_bytes": 486
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [
+   "kind"
+  ],
+  "reader_features": null,
+  "rows": [
+   "{\"id\": 0, \"kind\": \"x\"}",
+   "{\"id\": 1, \"kind\": \"y\"}",
+   "{\"id\": 10, \"kind\": \"y\"}",
+   "{\"id\": 2, \"kind\": null}",
+   "{\"id\": 3, \"kind\": \"z\"}",
+   "{\"id\": 4, \"kind\": \"x y\"}",
+   "{\"id\": 5, \"kind\": \"a/b\"}",
+   "{\"id\": 6, \"kind\": \"100%\"}",
+   "{\"id\": 7, \"kind\": \"é\"}",
+   "{\"id\": 8, \"kind\": \"a=b\"}",
+   "{\"id\": 9, \"kind\": \"x\"}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "kind",
+     "nullable": true,
+     "type": "string"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 1,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"id\": 0, \"kind\": \"x\"}",
+  "{\"id\": 1, \"kind\": \"y\"}",
+  "{\"id\": 10, \"kind\": \"y\"}",
+  "{\"id\": 2, \"kind\": null}",
+  "{\"id\": 3, \"kind\": \"z\"}",
+  "{\"id\": 4, \"kind\": \"x y\"}",
+  "{\"id\": 5, \"kind\": \"a/b\"}",
+  "{\"id\": 6, \"kind\": \"100%\"}",
+  "{\"id\": 7, \"kind\": \"é\"}",
+  "{\"id\": 8, \"kind\": \"a=b\"}",
+  "{\"id\": 9, \"kind\": \"x\"}"
+ ],
+ "table": "partitioned_string"
+}

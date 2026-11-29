@@ -1,0 +1,83 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "id",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-c88d297a-3929-52f8-a71f-c9bc5c654d04-c000.snappy.parquet",
+   "size": 496
+  }
+ ],
+ "note": "deletionVectors listed as a reader feature, with no vector in the log",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "deletion_vector.cardinality": null,
+    "deletion_vector.offset": null,
+    "deletion_vector.pathOrInlineDv": null,
+    "deletion_vector.sizeInBytes": null,
+    "deletion_vector.storageType": null,
+    "modification_time": 1700000001000,
+    "num_records": 2,
+    "path": "part-00000-c88d297a-3929-52f8-a71f-c9bc5c654d04-c000.snappy.parquet",
+    "size_bytes": 496
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 3,
+  "min_writer_version": 7,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": [
+   "deletionVectors"
+  ],
+  "rows": [
+   "{\"id\": 1}",
+   "{\"id\": 2}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 1,
+  "writer_features": [
+   "deletionVectors"
+  ]
+ },
+ "rows": [
+  "{\"id\": 1}",
+  "{\"id\": 2}"
+ ],
+ "table": "feature_deletion_vectors"
+}

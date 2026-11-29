@@ -1,0 +1,110 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  },
+  {
+   "file": "00000000000000000002.json",
+   "version": 2
+  },
+  {
+   "file": "00000000000000000003.json",
+   "version": 3
+  },
+  {
+   "file": "00000000000000000004.json",
+   "version": 4
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "id",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "name",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000031000,
+   "partition_values": [],
+   "path": "part-00000-779aeeff-bd6d-5a19-b00f-d411d19e3162-c000.snappy.parquet",
+   "size": 749
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000041000,
+   "partition_values": [],
+   "path": "part-00000-4ed5887d-30c4-5616-9411-30609bdc7224-c000.snappy.parquet",
+   "size": 754
+  }
+ ],
+ "note": "an overwrite between appends: the three files it removed are gone, two joined",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000041000,
+    "num_records": 1,
+    "path": "part-00000-4ed5887d-30c4-5616-9411-30609bdc7224-c000.snappy.parquet",
+    "size_bytes": 754
+   },
+   {
+    "modification_time": 1700000031000,
+    "num_records": 1,
+    "path": "part-00000-779aeeff-bd6d-5a19-b00f-d411d19e3162-c000.snappy.parquet",
+    "size_bytes": 749
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"id\": 100, \"name\": \"over\"}",
+   "{\"id\": 101, \"name\": \"again\"}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "name",
+     "nullable": true,
+     "type": "string"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 4,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"id\": 100, \"name\": \"over\"}",
+  "{\"id\": 101, \"name\": \"again\"}"
+ ],
+ "table": "overwrite"
+}

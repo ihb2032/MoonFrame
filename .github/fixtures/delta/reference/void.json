@@ -1,0 +1,57 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "a column of the null type",
+ "origin": "deltalake 1.7.0",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 2,
+    "path": "part-00000-12f7cbe9-534a-5fc1-b3d6-fe7f74c4d8ca-c000.snappy.parquet",
+    "size_bytes": 709
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"k\": 1, \"v\": null}",
+   "{\"k\": 2, \"v\": null}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "v",
+     "nullable": true,
+     "type": "void"
+    },
+    {
+     "metadata": {},
+     "name": "k",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "refusal": {
+  "message": "delta: commit 0, line 3: the column \"v\" has the type \"void\", which this reader does not carry",
+  "variant": "Unsupported"
+ },
+ "table": "void"
+}

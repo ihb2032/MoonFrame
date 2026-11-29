@@ -1,0 +1,123 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  },
+  {
+   "file": "00000000000000000002.json",
+   "version": 2
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "id",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "name",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-b945aba6-7bbd-5641-bf25-c91562235dfb-c000.snappy.parquet",
+   "size": 758
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000011000,
+   "partition_values": [],
+   "path": "part-00000-f6f80da6-25be-5e3a-98ab-259d334913d5-c000.snappy.parquet",
+   "size": 734
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000021000,
+   "partition_values": [],
+   "path": "part-00000-71f290cb-2027-58dd-b700-c7cb78406edf-c000.snappy.parquet",
+   "size": 750
+  }
+ ],
+ "note": "three appends: three files, in the order the log added them",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000021000,
+    "num_records": 2,
+    "path": "part-00000-71f290cb-2027-58dd-b700-c7cb78406edf-c000.snappy.parquet",
+    "size_bytes": 750
+   },
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-b945aba6-7bbd-5641-bf25-c91562235dfb-c000.snappy.parquet",
+    "size_bytes": 758
+   },
+   {
+    "modification_time": 1700000011000,
+    "num_records": 1,
+    "path": "part-00000-f6f80da6-25be-5e3a-98ab-259d334913d5-c000.snappy.parquet",
+    "size_bytes": 734
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"id\": 1, \"name\": \"a\"}",
+   "{\"id\": 2, \"name\": \"b\"}",
+   "{\"id\": 3, \"name\": null}",
+   "{\"id\": 4, \"name\": \"d\"}",
+   "{\"id\": 8, \"name\": \"h\"}",
+   "{\"id\": 9, \"name\": \"i\"}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "name",
+     "nullable": true,
+     "type": "string"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 2,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"id\": 1, \"name\": \"a\"}",
+  "{\"id\": 2, \"name\": \"b\"}",
+  "{\"id\": 3, \"name\": null}",
+  "{\"id\": 4, \"name\": \"d\"}",
+  "{\"id\": 8, \"name\": \"h\"}",
+  "{\"id\": 9, \"name\": \"i\"}"
+ ],
+ "table": "several_appends"
+}

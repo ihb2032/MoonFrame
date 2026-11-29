@@ -1,0 +1,83 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "id",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "name",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-9b091d3e-d8c4-5af8-b1d8-598295fdbd08-c000.snappy.parquet",
+   "size": 758
+  }
+ ],
+ "note": "one append: two columns, three rows, a missing string",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-9b091d3e-d8c4-5af8-b1d8-598295fdbd08-c000.snappy.parquet",
+    "size_bytes": 758
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"id\": 1, \"name\": \"a\"}",
+   "{\"id\": 2, \"name\": \"b\"}",
+   "{\"id\": 3, \"name\": null}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "name",
+     "nullable": true,
+     "type": "string"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"id\": 1, \"name\": \"a\"}",
+  "{\"id\": 2, \"name\": \"b\"}",
+  "{\"id\": 3, \"name\": null}"
+ ],
+ "table": "one_append"
+}

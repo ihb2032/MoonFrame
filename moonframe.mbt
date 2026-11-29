@@ -176,6 +176,7 @@ pub using @io {
   parse_xml,
   read_avro,
   read_csv,
+  read_delta,
   read_excel,
   read_fwf,
   read_html,

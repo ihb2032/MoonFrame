@@ -1,0 +1,2 @@
+{"commitInfo":{"clientVersion":"delta-rs.py-1.7.0","engineInfo":"delta-rs:py-1.7.0","operation":"ADD FEATURE","operationParameters":{"name":"[\"rowTracking\"]"},"timestamp":1700000010000,"txnId":"3d5790bf-0519-5191-9a6a-143cb5e321ff"}}
+{"protocol":{"minReaderVersion":1,"minWriterVersion":7,"writerFeatures":["rowTracking"]}}

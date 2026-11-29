@@ -1,0 +1,2 @@
+{"commitInfo":{"clientVersion":"delta-rs.py-1.7.0","engineInfo":"delta-rs:py-1.7.0","operation":"ADD FEATURE","operationParameters":{"name":"[\"deletionVectors\"]"},"timestamp":1700000010000,"txnId":"31239564-d536-5a1b-a3df-d833babeb7f0"}}
+{"protocol":{"minReaderVersion":3,"minWriterVersion":7,"readerFeatures":["deletionVectors"],"writerFeatures":["deletionVectors"]}}

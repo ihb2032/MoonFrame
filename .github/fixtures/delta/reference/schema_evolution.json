@@ -1,0 +1,111 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "a",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "b",
+   "nullable": true
+  },
+  {
+   "dtype": "Float",
+   "name": "c",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-9a6c5faa-a9d3-5ba6-8ff0-32b56d698252-c000.snappy.parquet",
+   "size": 738
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000011000,
+   "partition_values": [],
+   "path": "part-00000-8bad05a7-b2f0-5701-a538-e90c55585c6e-c000.snappy.parquet",
+   "size": 1026
+  }
+ ],
+ "note": "a column gained between commits: the later metaData replaces the earlier one",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000011000,
+    "num_records": 1,
+    "path": "part-00000-8bad05a7-b2f0-5701-a538-e90c55585c6e-c000.snappy.parquet",
+    "size_bytes": 1026
+   },
+   {
+    "modification_time": 1700000001000,
+    "num_records": 2,
+    "path": "part-00000-9a6c5faa-a9d3-5ba6-8ff0-32b56d698252-c000.snappy.parquet",
+    "size_bytes": 738
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 1,
+  "min_writer_version": 2,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": null,
+  "rows": [
+   "{\"a\": 1, \"b\": \"x\", \"c\": null}",
+   "{\"a\": 2, \"b\": \"y\", \"c\": null}",
+   "{\"a\": 3, \"b\": \"z\", \"c\": 1.5}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "a",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "b",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {},
+     "name": "c",
+     "nullable": true,
+     "type": "double"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 1,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"a\": 1, \"b\": \"x\", \"c\": null}",
+  "{\"a\": 2, \"b\": \"y\", \"c\": null}",
+  "{\"a\": 3, \"b\": \"z\", \"c\": 1.5}"
+ ],
+ "table": "schema_evolution"
+}

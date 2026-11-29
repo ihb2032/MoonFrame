@@ -46,6 +46,8 @@ Source-level note:
   packages the module already depends on. No existing call changes.
 - Iceberg tables join the facade: `read_iceberg`, read only, over
   packages the module already depends on. No existing call changes.
+- Delta Lake tables join the facade: `read_delta`, read only, over
+  packages the module already depends on. No existing call changes.
 - MoonFrame depends on `gaato/lz4`, `gaato/zstd`, `gaato/snappy`,
   `gaato/crc`, `moonbit-community/flate`, and `Milky2018/xml`: the LZ4 /
   Zstandard / snappy codecs, the CRC-32 behind a snappy block's checksum,
@@ -251,6 +253,17 @@ What changed on `main` since 0.9.0:
   a `float` column, a nested column, a file that names no field id and a
   format version past 3 refuse by name. `read_iceberg`'s docstring states
   the rules and the refusals.
+- Delta Lake tables read over a log codec inside the module
+  (`internal/delta`) and the Parquet codec; nothing is written.
+  `read_delta` takes a table's directory and, optionally, a version: the
+  JSON commit files are read from version 0 on, once, into the snapshot's
+  plan, and every live data file reads in the order the log added them —
+  a column by the field id the name mapping gives it, else by its name, a
+  partition column from the file's path record typed by the column's
+  dtype, and a deletion vector's rows dropped. A reader feature not
+  implemented, a column type not carried and a log that starts after
+  version 0 refuse by name. `read_delta`'s docstring states the rules and
+  the refusals.
 - Fixed-width files join the facade: `read_fwf` / `parse_fwf` over
   `FwfReadOptions` — a layout inferred from the first lines or named by
   `widths` / `colspecs`, a header under `has_header`, `names` in place

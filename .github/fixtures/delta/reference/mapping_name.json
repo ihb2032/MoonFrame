@@ -1,0 +1,146 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "a",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "b c",
+   "nullable": true
+  },
+  {
+   "dtype": "Int",
+   "name": "k",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [
+    [
+     "b c",
+     "x"
+    ]
+   ],
+   "path": "39/part-00000-3913833a-b62a-5dba-b635-2c723354756d-c000.snappy.parquet",
+   "size": 1194
+  },
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000002000,
+   "partition_values": [
+    [
+     "b c",
+     "y"
+    ]
+   ],
+   "path": "3c/part-00000-3c516829-139a-5a51-8996-6997218be476-c000.snappy.parquet",
+   "size": 1194
+  }
+ ],
+ "note": "column mapping by name: every column renamed, the partition values keyed by physical names",
+ "origin": "deltalake 1.7.0",
+ "partition_columns": [
+  "b c"
+ ],
+ "physical_names": [
+  [
+   "a",
+   "col-c0ba5ff4-2505-5dbc-960c-752d9e9a8f76"
+  ],
+  [
+   "b c",
+   "col-75a399b6-8685-54a3-875f-8a217c94a7a4"
+  ],
+  [
+   "k",
+   "col-e79a2a47-eb20-5ef6-aa2d-9c04b1f06f77"
+  ]
+ ],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 1,
+    "partition.b c": "x",
+    "path": "39/part-00000-3913833a-b62a-5dba-b635-2c723354756d-c000.snappy.parquet",
+    "size_bytes": 1194
+   },
+   {
+    "modification_time": 1700000002000,
+    "num_records": 1,
+    "partition.b c": "y",
+    "path": "3c/part-00000-3c516829-139a-5a51-8996-6997218be476-c000.snappy.parquet",
+    "size_bytes": 1194
+   }
+  ],
+  "configuration": {
+   "delta.columnMapping.maxColumnId": "3",
+   "delta.columnMapping.mode": "name"
+  },
+  "error": null,
+  "min_reader_version": 2,
+  "min_writer_version": 5,
+  "opens": true,
+  "partition_columns": [
+   "b c"
+  ],
+  "reader_features": null,
+  "rows": [
+   "{\"a\": 1, \"b c\": \"x\", \"k\": 1}",
+   "{\"a\": 2, \"b c\": \"y\", \"k\": 2}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {
+      "delta.columnMapping.id": 1,
+      "delta.columnMapping.physicalName": "col-c0ba5ff4-2505-5dbc-960c-752d9e9a8f76"
+     },
+     "name": "a",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {
+      "delta.columnMapping.id": 2,
+      "delta.columnMapping.physicalName": "col-75a399b6-8685-54a3-875f-8a217c94a7a4"
+     },
+     "name": "b c",
+     "nullable": true,
+     "type": "string"
+    },
+    {
+     "metadata": {
+      "delta.columnMapping.id": 3,
+      "delta.columnMapping.physicalName": "col-e79a2a47-eb20-5ef6-aa2d-9c04b1f06f77"
+     },
+     "name": "k",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": null
+ },
+ "rows": [
+  "{\"a\": 1, \"b c\": \"x\", \"k\": 1}",
+  "{\"a\": 2, \"b c\": \"y\", \"k\": 2}"
+ ],
+ "table": "mapping_name"
+}

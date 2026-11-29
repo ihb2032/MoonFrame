@@ -1,0 +1,20 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "a reader version past 3",
+ "origin": "derived from a table deltalake 1.7.0 wrote",
+ "reference": {
+  "error": "DeltaError: Kernel error: Unsupported: Unsupported minimum reader version 4",
+  "opens": false
+ },
+ "refusal": {
+  "message": "delta: the table needs reader version 4, and this reader implements versions 1 to 3",
+  "variant": "Unsupported"
+ },
+ "table": "reader_version_4"
+}

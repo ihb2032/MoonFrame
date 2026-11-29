@@ -1,0 +1,61 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "a timestamp without a zone: the column's type",
+ "origin": "deltalake 1.7.0",
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 2,
+    "path": "part-00000-82662eeb-9364-5f94-a0cb-3f3ac72e3d27-c000.snappy.parquet",
+    "size_bytes": 804
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 3,
+  "min_writer_version": 7,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": [
+   "timestampNtz"
+  ],
+  "rows": [
+   "{\"k\": 1, \"ts\": {\"$timestamp\": \"2024-01-02T03:04:05\"}}",
+   "{\"k\": 2, \"ts\": null}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "ts",
+     "nullable": true,
+     "type": "timestamp_ntz"
+    },
+    {
+     "metadata": {},
+     "name": "k",
+     "nullable": true,
+     "type": "long"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": [
+   "timestampNtz"
+  ]
+ },
+ "refusal": {
+  "message": "delta: commit 0, line 3: the column \"ts\" has the type \"timestamp_ntz\", which this reader does not carry",
+  "variant": "Unsupported"
+ },
+ "table": "timestamp_ntz"
+}

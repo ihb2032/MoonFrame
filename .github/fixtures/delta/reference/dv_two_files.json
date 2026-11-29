@@ -1,0 +1,168 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  },
+  {
+   "file": "00000000000000000001.json",
+   "version": 1
+  },
+  {
+   "file": "00000000000000000002.json",
+   "version": 2
+  },
+  {
+   "file": "00000000000000000003.json",
+   "version": 3
+  }
+ ],
+ "deleted": [
+  {
+   "count": 6,
+   "first_id": 0,
+   "path": "part-00000-fdf97922-7a24-5214-b990-f114d8f13c4d-c000.snappy.parquet",
+   "positions": [
+    1,
+    4
+   ]
+  },
+  {
+   "count": 6,
+   "first_id": 6,
+   "path": "part-00000-84b453da-712e-518f-8413-245c883d6046-c000.snappy.parquet",
+   "positions": [
+    0,
+    5
+   ]
+  }
+ ],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "id",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "g",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": {
+    "cardinality": 2,
+    "offset": 1,
+    "path": "deletion_vector_0006828b-5b42-588a-9962-1048fbe14648.bin",
+    "size_in_bytes": 36,
+    "storage_type": "u"
+   },
+   "modification_time": 1700000002000,
+   "partition_values": [],
+   "path": "part-00000-fdf97922-7a24-5214-b990-f114d8f13c4d-c000.snappy.parquet",
+   "size": 754
+  },
+  {
+   "deletion_vector": {
+    "cardinality": 2,
+    "inline_hex": "d1d339640100000000000000000000003a30000001000000000001001000000000000500",
+    "offset": 0,
+    "path": "",
+    "size_in_bytes": 36,
+    "storage_type": "i"
+   },
+   "modification_time": 1700000012000,
+   "partition_values": [],
+   "path": "part-00000-84b453da-712e-518f-8413-245c883d6046-c000.snappy.parquet",
+   "size": 756
+  }
+ ],
+ "note": "two files, each given a vector: one in a file, one inline",
+ "origin": "derived from a table deltalake 1.7.0 wrote",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "deletion_vector.cardinality": 2,
+    "deletion_vector.offset": null,
+    "deletion_vector.pathOrInlineDv": "^Bg9^0rr910000000000iXQKl0rr91000315c8Xg000f5",
+    "deletion_vector.sizeInBytes": 36,
+    "deletion_vector.storageType": "i",
+    "modification_time": 1700000012000,
+    "num_records": 6,
+    "path": "part-00000-84b453da-712e-518f-8413-245c883d6046-c000.snappy.parquet",
+    "size_bytes": 756
+   },
+   {
+    "deletion_vector.cardinality": 2,
+    "deletion_vector.offset": 1,
+    "deletion_vector.pathOrInlineDv": "00X4kts8CHNplZ#}@71n",
+    "deletion_vector.sizeInBytes": 36,
+    "deletion_vector.storageType": "u",
+    "modification_time": 1700000002000,
+    "num_records": 6,
+    "path": "part-00000-fdf97922-7a24-5214-b990-f114d8f13c4d-c000.snappy.parquet",
+    "size_bytes": 754
+   }
+  ],
+  "configuration": {
+   "delta.enableDeletionVectors": "true"
+  },
+  "error": null,
+  "min_reader_version": 3,
+  "min_writer_version": 7,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": [
+   "deletionVectors"
+  ],
+  "rows": [
+   "{\"g\": \"a\", \"id\": 0}",
+   "{\"g\": \"a\", \"id\": 2}",
+   "{\"g\": \"a\", \"id\": 3}",
+   "{\"g\": \"a\", \"id\": 5}",
+   "{\"g\": \"b\", \"id\": 10}",
+   "{\"g\": \"b\", \"id\": 7}",
+   "{\"g\": \"b\", \"id\": 8}",
+   "{\"g\": \"b\", \"id\": 9}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "g",
+     "nullable": true,
+     "type": "string"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 3,
+  "writer_features": [
+   "appendOnly",
+   "deletionVectors",
+   "invariants"
+  ]
+ },
+ "rows": [
+  "{\"g\": \"a\", \"id\": 0}",
+  "{\"g\": \"a\", \"id\": 2}",
+  "{\"g\": \"a\", \"id\": 3}",
+  "{\"g\": \"a\", \"id\": 5}",
+  "{\"g\": \"b\", \"id\": 10}",
+  "{\"g\": \"b\", \"id\": 7}",
+  "{\"g\": \"b\", \"id\": 8}",
+  "{\"g\": \"b\", \"id\": 9}"
+ ],
+ "table": "dv_two_files"
+}

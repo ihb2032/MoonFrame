@@ -1,0 +1,91 @@
+{
+ "codec": "reads",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "deleted": [],
+ "fields": [
+  {
+   "dtype": "Int",
+   "name": "id",
+   "nullable": true
+  },
+  {
+   "dtype": "String",
+   "name": "name",
+   "nullable": true
+  }
+ ],
+ "files": [
+  {
+   "deletion_vector": null,
+   "modification_time": 1700000001000,
+   "partition_values": [],
+   "path": "part-00000-df99e286-3d38-5d24-820d-e9cbd0839614-c000.snappy.parquet",
+   "size": 758
+  }
+ ],
+ "note": "vacuumProtocolCheck listed for readers, with writer features beside it: acknowledged, read past",
+ "origin": "derived from a table deltalake 1.7.0 wrote",
+ "partition_columns": [],
+ "physical_names": [],
+ "reference": {
+  "adds": [
+   {
+    "modification_time": 1700000001000,
+    "num_records": 3,
+    "path": "part-00000-df99e286-3d38-5d24-820d-e9cbd0839614-c000.snappy.parquet",
+    "size_bytes": 758
+   }
+  ],
+  "configuration": {},
+  "error": null,
+  "min_reader_version": 3,
+  "min_writer_version": 7,
+  "opens": true,
+  "partition_columns": [],
+  "reader_features": [
+   "columnMapping",
+   "vacuumProtocolCheck"
+  ],
+  "rows": [
+   "{\"id\": 1, \"name\": \"a\"}",
+   "{\"id\": 2, \"name\": \"b\"}",
+   "{\"id\": 3, \"name\": null}"
+  ],
+  "rows_read": true,
+  "schema": {
+   "fields": [
+    {
+     "metadata": {},
+     "name": "id",
+     "nullable": true,
+     "type": "long"
+    },
+    {
+     "metadata": {},
+     "name": "name",
+     "nullable": true,
+     "type": "string"
+    }
+   ],
+   "type": "struct"
+  },
+  "version": 0,
+  "writer_features": [
+   "columnMapping",
+   "vacuumProtocolCheck",
+   "appendOnly",
+   "rowTracking"
+  ]
+ },
+ "rows": [
+  "{\"id\": 1, \"name\": \"a\"}",
+  "{\"id\": 2, \"name\": \"b\"}",
+  "{\"id\": 3, \"name\": null}"
+ ],
+ "table": "vacuum_protocol_check"
+}

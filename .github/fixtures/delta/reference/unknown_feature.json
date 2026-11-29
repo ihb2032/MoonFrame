@@ -1,0 +1,20 @@
+{
+ "codec": "refuses",
+ "commits": [
+  {
+   "file": "00000000000000000000.json",
+   "version": 0
+  }
+ ],
+ "note": "a reader feature never heard of",
+ "origin": "derived from a table deltalake 1.7.0 wrote",
+ "reference": {
+  "error": "DeltaError: Kernel error: Unsupported: Feature 'someBrandNewFeature' is not supported",
+  "opens": false
+ },
+ "refusal": {
+  "message": "delta: the table needs the reader feature \"someBrandNewFeature\", which this reader does not implement",
+  "variant": "Unsupported"
+ },
+ "table": "unknown_feature"
+}

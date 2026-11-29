@@ -1,0 +1,21 @@
+{
+ "file": "x_nsfrac.h5",
+ "origin": "pandas",
+ "note": "a datetime64[ns] cell that is not a whole microsecond",
+ "bytes": 6685,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "InvalidOperation",
+   "message": "hdf: row 1, column \"d\": a nanosecond tick that is not a whole number of microseconds, which this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "InvalidOperation",
+   "message": "hdf: row 1, column \"d\": a nanosecond tick that is not a whole number of microseconds, which this reader does not carry",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": true
+}

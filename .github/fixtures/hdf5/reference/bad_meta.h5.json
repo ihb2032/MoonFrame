@@ -1,0 +1,21 @@
+{
+ "file": "bad_meta.h5",
+ "origin": "synthetic",
+ "note": "a metadata kind this reader does not carry",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"s\" is stored with the metadata kind \"complex\", which this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"s\" is stored with the metadata kind \"complex\", which this reader does not carry",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

@@ -458,3 +458,14 @@ test "delta read" {
   assert_eq(table.shape(), (3, 2))
   assert_eq(table.columns(), ["id", "name"])
 }
+
+///|
+/// The HDF5 entries, named through the facade: a file of the reference
+/// corpus's keys, and its first table read.
+test "hdf5 read" {
+  let path = "../hdf5/reference/py_default.h5"
+  assert_eq(@moonframe.hdf_keys(path), ["/df"])
+  let table = @moonframe.read_hdf(path)
+  assert_eq(table.shape(), (3, 6))
+  assert_eq(table.columns(), ["i", "s", "b", "d", "t", "f"])
+}

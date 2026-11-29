@@ -1,0 +1,20 @@
+{
+ "file": "bad_rows.h5",
+ "origin": "synthetic",
+ "note": "a table claiming more rows than a frame holds",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the dataset \"/df/table\": 2147483648 rows, past a frame's own height",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the dataset \"/df/table\": 2147483648 rows, past a frame's own height",
+   "key": "/df"
+  }
+ ]
+}

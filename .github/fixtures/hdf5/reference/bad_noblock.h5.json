@@ -1,0 +1,21 @@
+{
+ "file": "bad_noblock.h5",
+ "origin": "synthetic",
+ "note": "a column no block names",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the group \"/df\": the column \"s\" is named by no block",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the group \"/df\": the column \"s\" is named by no block",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

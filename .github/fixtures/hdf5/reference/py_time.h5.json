@@ -1,0 +1,58 @@
+{
+ "file": "py_time.h5",
+ "origin": "pandas",
+ "note": "datetimes and timedeltas in every unit: seconds, milliseconds, microseconds, nanoseconds",
+ "bytes": 9918,
+ "keys": ["/df"],
+ "tables": [
+  {
+   "key": "/df",
+   "rows": 3,
+   "source": "reference",
+   "columns": [
+    {
+     "name": "ds",
+     "dtype": "Timestamp",
+     "cells": ["Timestamp 1577882096000000", "Null", "Timestamp 0"]
+    },
+    {
+     "name": "dms",
+     "dtype": "Timestamp",
+     "cells": ["Timestamp 1577882096000000", "Null", "Timestamp 0"]
+    },
+    {
+     "name": "dus",
+     "dtype": "Timestamp",
+     "cells": ["Timestamp 1577882096000000", "Null", "Timestamp 0"]
+    },
+    {
+     "name": "dns",
+     "dtype": "Timestamp",
+     "cells": ["Timestamp 1577882096000000", "Null", "Timestamp 0"]
+    },
+    {
+     "name": "ts",
+     "dtype": "Duration",
+     "cells": ["Duration 1000000", "Null", "Duration 3000000"]
+    },
+    {
+     "name": "tms",
+     "dtype": "Duration",
+     "cells": ["Duration 1000000", "Null", "Duration 3000000"]
+    },
+    {
+     "name": "tus",
+     "dtype": "Duration",
+     "cells": ["Duration 1000000", "Null", "Duration 3000000"]
+    },
+    {
+     "name": "tns",
+     "dtype": "Duration",
+     "cells": ["Duration 1000000", "Null", "Duration 3000000"]
+    }
+   ]
+  }
+ ],
+ "refusals": [],
+ "reference_opens": true
+}

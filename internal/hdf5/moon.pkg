@@ -1,0 +1,22 @@
+// The codec's dependencies: the value types its columns map to, the
+// series constructor it builds columns through, the zlib core a deflate
+// filter's chunks inflate with and the status its decoder answers, and
+// the UTF-8 decoder its link names and text cells pass through.
+import {
+  "ihb2032/MoonFrame/types",
+  "ihb2032/MoonFrame/series",
+  "moonbit-community/flate",
+  "moonbit-community/flate/zlib",
+  "moonbitlang/core/encoding/utf8",
+}
+
+// The blackbox tests read the corpus and its sidecars from disk.
+import {
+  "moonbitlang/x/fs",
+  "moonbitlang/core/json",
+} for "test"
+
+// The whitebox tests read the corpus too.
+import {
+  "moonbitlang/x/fs",
+} for "wbtest"

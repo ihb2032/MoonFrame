@@ -1,0 +1,21 @@
+{
+ "file": "bad_ptrail.h5",
+ "origin": "synthetic",
+ "note": "a pickle with bytes after its stop",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 3006: the attribute \"values_cols\" of the group \"/df\" is a pickle stream with 5 bytes after its stop",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 3006: the attribute \"values_cols\" of the group \"/df\" is a pickle stream with 5 bytes after its stop",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

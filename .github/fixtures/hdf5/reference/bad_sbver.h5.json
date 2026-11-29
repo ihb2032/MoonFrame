@@ -1,0 +1,15 @@
+{
+ "file": "bad_sbver.h5",
+ "origin": "synthetic",
+ "note": "superblock version 9",
+ "bytes": 8592,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 8: superblock version 9, which this reader does not read",
+   "call": "keys"
+  }
+ ]
+}

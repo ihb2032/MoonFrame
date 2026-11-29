@@ -1,0 +1,21 @@
+{
+ "file": "x_complex.h5",
+ "origin": "pandas",
+ "note": "a complex column",
+ "bytes": 6828,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"c\" has the dtype \"complex128\", which this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"c\" has the dtype \"complex128\", which this reader does not carry",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": true
+}

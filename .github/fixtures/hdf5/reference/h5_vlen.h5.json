@@ -1,0 +1,29 @@
+{
+ "file": "h5_vlen.h5",
+ "origin": "h5py",
+ "note": "the text member a variable-length string",
+ "bytes": 11792,
+ "keys": ["/df"],
+ "tables": [
+  {
+   "key": "/df",
+   "rows": 1,
+   "source": "generator",
+   "columns": [
+    {
+     "name": "a",
+     "dtype": "Float",
+     "cells": ["Float 3ff8000000000000"]
+    },
+    {
+     "name": "s",
+     "dtype": "String",
+     "cells": ["String \"only\""]
+    }
+   ]
+  }
+ ],
+ "refusals": [],
+ "reference_opens": false,
+ "reference_error": "AttributeError: 'UnImplemented' object has no attribute 'description'"
+}

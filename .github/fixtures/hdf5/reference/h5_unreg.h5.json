@@ -1,0 +1,20 @@
+{
+ "file": "h5_unreg.h5",
+ "origin": "h5py",
+ "note": "a table whose pipeline holds the unnamed filter; no chunk written",
+ "bytes": 6384,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3568: the filter unnamed (identification 32000), which this reader does not read",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3568: the filter unnamed (identification 32000), which this reader does not read",
+   "key": "/df"
+  }
+ ]
+}

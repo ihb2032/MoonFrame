@@ -1,0 +1,21 @@
+{
+ "file": "bad_unit.h5",
+ "origin": "synthetic",
+ "note": "a datetime unit this reader does not carry",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"t\" has the dtype \"datetime64[D]\", a unit this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"t\" has the dtype \"datetime64[D]\", a unit this reader does not carry",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

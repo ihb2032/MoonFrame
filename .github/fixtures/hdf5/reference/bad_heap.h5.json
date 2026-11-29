@@ -1,0 +1,15 @@
+{
+ "file": "bad_heap.h5",
+ "origin": "synthetic",
+ "note": "a local heap's data segment past the file",
+ "bytes": 8592,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 704: the address 140737488355327 leaves the file, which ends at byte 8592",
+   "call": "keys"
+  }
+ ]
+}

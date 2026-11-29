@@ -1,0 +1,21 @@
+{
+ "file": "bad_rank.h5",
+ "origin": "synthetic",
+ "note": "a table dataset of rank 2",
+ "bytes": 9128,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the dataset \"/df/table\": a table dataset of rank 2",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the dataset \"/df/table\": a table dataset of rank 2",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

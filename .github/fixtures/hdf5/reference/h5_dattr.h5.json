@@ -1,0 +1,15 @@
+{
+ "file": "h5_dattr.h5",
+ "origin": "h5py",
+ "note": "an object storing its attributes densely",
+ "bytes": 2398,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 219: an object storing its attributes densely (a fractal heap with a version 2 B-tree), which this reader does not read",
+   "call": "keys"
+  }
+ ]
+}

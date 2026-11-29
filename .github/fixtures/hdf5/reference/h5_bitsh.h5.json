@@ -1,0 +1,20 @@
+{
+ "file": "h5_bitsh.h5",
+ "origin": "h5py",
+ "note": "a table whose pipeline holds the bitshuffle filter; no chunk written",
+ "bytes": 6368,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3568: the filter bitshuffle (identification 32008), which this reader does not read",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3568: the filter bitshuffle (identification 32008), which this reader does not read",
+   "key": "/df"
+  }
+ ]
+}

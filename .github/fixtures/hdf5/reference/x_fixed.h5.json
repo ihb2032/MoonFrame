@@ -1,0 +1,21 @@
+{
+ "file": "x_fixed.h5",
+ "origin": "pandas",
+ "note": "to_hdf(format='fixed'): pickled object arrays",
+ "bytes": 8064,
+ "keys": [],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: \"/df\" holds a frame in the fixed format, whose values are pickled Python object arrays this reader does not decode",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: \"/df\" holds a frame in the fixed format, whose values are pickled Python object arrays this reader does not decode",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": true
+}

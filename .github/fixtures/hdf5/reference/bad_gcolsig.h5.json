@@ -1,0 +1,20 @@
+{
+ "file": "bad_gcolsig.h5",
+ "origin": "synthetic",
+ "note": "a global heap collection's signature broken",
+ "bytes": 11792,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 5616: the global heap collection does not start with the signature GCOL",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 5616: the global heap collection does not start with the signature GCOL",
+   "key": "/df"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "file": "h5_szip.h5",
+ "origin": "h5py",
+ "note": "a table whose pipeline holds the szip filter; no chunk written",
+ "bytes": 6368,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3568: the filter szip (identification 4), which this reader does not read",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3568: the filter szip (identification 4), which this reader does not read",
+   "key": "/df"
+  }
+ ]
+}

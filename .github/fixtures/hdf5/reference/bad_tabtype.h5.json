@@ -1,0 +1,21 @@
+{
+ "file": "bad_tabtype.h5",
+ "origin": "synthetic",
+ "note": "a table_type this reader does not read",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: \"/df\" is a frame table of table_type \"worm\", which this reader does not read",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: \"/df\" is a frame table of table_type \"worm\", which this reader does not read",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

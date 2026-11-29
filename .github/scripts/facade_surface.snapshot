@@ -1031,6 +1031,8 @@ fn format_vega_lite(@frame.DataFrame, @chart.Chart) -> String raise @types.DataE
 fn format_vega_lite(@frame.DataFrame, Chart) -> String raise @types.DataError <- chart
 fn format_xml(@frame.DataFrame, root_name? : String, row_name? : String) -> String raise @types.DataError <- io
 fn format_xml(@frame.DataFrame, root_name? : String, row_name? : String) -> String raise @types.DataError <- root
+fn hdf_keys(String) -> Array[String] raise @types.DataError <- io
+fn hdf_keys(String) -> Array[String] raise @types.DataError <- root
 fn lit(@types.Scalar) -> @expr.Expr <- root
 fn lit(@types.Scalar) -> Expr <- expr
 fn lit_bool(Bool) -> @expr.Expr <- root
@@ -1082,6 +1084,8 @@ fn read_excel(String, options? : @io.ExcelReadOptions) -> @frame.DataFrame raise
 fn read_excel(String, options? : ExcelReadOptions) -> @frame.DataFrame raise @types.DataError <- io
 fn read_fwf(String, options? : @io.FwfReadOptions) -> @frame.DataFrame raise @types.DataError <- root
 fn read_fwf(String, options? : FwfReadOptions) -> @frame.DataFrame raise @types.DataError <- io
+fn read_hdf(String, key? : String) -> @frame.DataFrame raise @types.DataError <- io
+fn read_hdf(String, key? : String) -> @frame.DataFrame raise @types.DataError <- root
 fn read_html(String) -> Array[@frame.DataFrame] raise @types.DataError <- io
 fn read_html(String) -> Array[@frame.DataFrame] raise @types.DataError <- root
 fn read_iceberg(String) -> @frame.DataFrame raise @types.DataError <- io

@@ -1,0 +1,21 @@
+{
+ "file": "bad_lablst.h5",
+ "origin": "synthetic",
+ "note": "a column label that is a list",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the attribute \"non_index_axes\" of the group \"/df\" names a column with a label that is neither text nor an integer, which this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the attribute \"non_index_axes\" of the group \"/df\" names a column with a label that is neither text nor an integer, which this reader does not carry",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

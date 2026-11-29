@@ -1,0 +1,16 @@
+{
+ "file": "x_series.h5",
+ "origin": "pandas",
+ "note": "a series table: not a frame",
+ "bytes": 6590,
+ "keys": [],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: \"/s\" holds an object of pandas_type \"series_table\", which this reader does not read",
+   "key": null
+  }
+ ],
+ "reference_opens": true
+}

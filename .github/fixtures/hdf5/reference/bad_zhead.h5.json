@@ -1,0 +1,20 @@
+{
+ "file": "bad_zhead.h5",
+ "origin": "synthetic",
+ "note": "a chunk's zlib header broken",
+ "bytes": 8533,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 8456: a zlib stream that is not a zlib stream",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 8456: a zlib stream that is not a zlib stream",
+   "key": "/df"
+  }
+ ]
+}

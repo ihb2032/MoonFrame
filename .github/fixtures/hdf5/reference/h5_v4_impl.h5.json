@@ -1,0 +1,29 @@
+{
+ "file": "h5_v4_impl.h5",
+ "origin": "h5py",
+ "note": "a two-column table replaced under libver='latest': a fixed extent allocated when created, two chunks in a row",
+ "bytes": 3964,
+ "keys": ["/df"],
+ "tables": [
+  {
+   "key": "/df",
+   "rows": 3,
+   "source": "generator",
+   "columns": [
+    {
+     "name": "a",
+     "dtype": "Float",
+     "cells": ["Float 3ff8000000000000", "Null", "Float 4004000000000000"]
+    },
+    {
+     "name": "b",
+     "dtype": "Float",
+     "cells": ["Float 4004000000000000", "Float 400c000000000000", "Float 4012000000000000"]
+    }
+   ]
+  }
+ ],
+ "refusals": [],
+ "reference_opens": false,
+ "reference_error": "AssertionError: <class 'NoneType'>"
+}

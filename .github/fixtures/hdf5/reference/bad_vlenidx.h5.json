@@ -1,0 +1,20 @@
+{
+ "file": "bad_vlenidx.h5",
+ "origin": "synthetic",
+ "note": "a variable-length value's index absent from its collection",
+ "bytes": 11792,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: row 1, column \"s\": a global heap identifier whose index 99 its collection does not hold",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: row 1, column \"s\": a global heap identifier whose index 99 its collection does not hold",
+   "key": "/df"
+  }
+ ]
+}

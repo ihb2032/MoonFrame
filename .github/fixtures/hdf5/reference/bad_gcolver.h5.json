@@ -1,0 +1,20 @@
+{
+ "file": "bad_gcolver.h5",
+ "origin": "synthetic",
+ "note": "a global heap collection of version 2",
+ "bytes": 11792,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 5620: global heap collection version 2",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 5620: global heap collection version 2",
+   "key": "/df"
+  }
+ ]
+}

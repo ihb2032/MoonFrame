@@ -1,0 +1,20 @@
+{
+ "file": "bad_arrver.h5",
+ "origin": "synthetic",
+ "note": "an array datatype of version 5",
+ "bytes": 3924,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 3215: array datatype version 5",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 3215: array datatype version 5",
+   "key": "/df"
+  }
+ ]
+}

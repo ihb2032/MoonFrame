@@ -1,0 +1,15 @@
+{
+ "file": "bad_offsz.h5",
+ "origin": "synthetic",
+ "note": "an address width of 16 bytes",
+ "bytes": 8592,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 13: addresses of 16 bytes, which this reader does not read",
+   "call": "keys"
+  }
+ ]
+}

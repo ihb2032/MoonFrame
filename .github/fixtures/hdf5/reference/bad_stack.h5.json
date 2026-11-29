@@ -1,0 +1,21 @@
+{
+ "file": "bad_stack.h5",
+ "origin": "synthetic",
+ "note": "a kind attribute whose pickle sets an item off an empty stack",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 7263: the attribute \"values_block_0_kind\" of the dataset \"/df/table\" is a pickle stream that takes a value off an empty stack",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 7263: the attribute \"values_block_0_kind\" of the dataset \"/df/table\" is a pickle stream that takes a value off an empty stack",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

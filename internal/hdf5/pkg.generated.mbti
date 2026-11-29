@@ -1,0 +1,20 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/MoonFrame/internal/hdf5"
+
+import {
+  "ihb2032/MoonFrame/series",
+  "ihb2032/MoonFrame/types",
+}
+
+// Values
+pub fn hdf_keys(Bytes) -> Array[String] raise @types.DataError
+
+pub fn hdf_read_frame(Bytes, key? : String) -> (Array[(String, @series.Series)], Int32) raise @types.DataError
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

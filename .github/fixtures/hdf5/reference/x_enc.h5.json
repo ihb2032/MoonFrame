@@ -1,0 +1,21 @@
+{
+ "file": "x_enc.h5",
+ "origin": "pandas",
+ "note": "encoding='latin-1'",
+ "bytes": 6606,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the encoding \"latin-1\" named by the group \"/df\", which this reader does not decode",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the encoding \"latin-1\" named by the group \"/df\", which this reader does not decode",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": true
+}

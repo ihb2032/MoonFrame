@@ -1,0 +1,33 @@
+{
+ "file": "py_datacols.h5",
+ "origin": "pandas",
+ "note": "data_columns=['a', 's']: two scalar members beside the blocks",
+ "bytes": 7331,
+ "keys": ["/df"],
+ "tables": [
+  {
+   "key": "/df",
+   "rows": 2,
+   "source": "reference",
+   "columns": [
+    {
+     "name": "a",
+     "dtype": "Float",
+     "cells": ["Float 3ff8000000000000", "Float 4004000000000000"]
+    },
+    {
+     "name": "b",
+     "dtype": "Float",
+     "cells": ["Float 400c000000000000", "Float 4012000000000000"]
+    },
+    {
+     "name": "s",
+     "dtype": "String",
+     "cells": ["String \"x\"", "String \"y\""]
+    }
+   ]
+  }
+ ],
+ "refusals": [],
+ "reference_opens": true
+}

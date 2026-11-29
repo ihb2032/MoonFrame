@@ -1,0 +1,21 @@
+{
+ "file": "bad_infoval.h5",
+ "origin": "synthetic",
+ "note": "an info entry that is not a dict",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the attribute \"info\" of the group \"/df\" gives \"values_block_3\" something that is not a dict",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the attribute \"info\" of the group \"/df\" gives \"values_block_3\" something that is not a dict",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

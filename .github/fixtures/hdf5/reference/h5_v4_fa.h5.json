@@ -1,0 +1,22 @@
+{
+ "file": "h5_v4_fa.h5",
+ "origin": "h5py",
+ "note": "a two-column table replaced under libver='latest': two chunks of a fixed extent: a fixed array",
+ "bytes": 4010,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3265: a dataset indexed by a fixed array, which this reader does not read",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3265: a dataset indexed by a fixed array, which this reader does not read",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false,
+ "reference_error": "AssertionError: <class 'NoneType'>"
+}

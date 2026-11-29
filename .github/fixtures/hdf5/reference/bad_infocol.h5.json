@@ -1,0 +1,21 @@
+{
+ "file": "bad_infocol.h5",
+ "origin": "synthetic",
+ "note": "an info entry giving a column a time zone",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"d\" of the group \"/df\" is a datetime with a time zone, which this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"d\" of the group \"/df\" is a datetime with a time zone, which this reader does not carry",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

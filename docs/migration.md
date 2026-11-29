@@ -48,6 +48,8 @@ Source-level note:
   packages the module already depends on. No existing call changes.
 - Delta Lake tables join the facade: `read_delta`, read only, over
   packages the module already depends on. No existing call changes.
+- HDF5 files join the facade: `read_hdf` / `hdf_keys`, read only, over
+  packages the module already depends on. No existing call changes.
 - MoonFrame depends on `gaato/lz4`, `gaato/zstd`, `gaato/snappy`,
   `gaato/crc`, `moonbit-community/flate`, and `Milky2018/xml`: the LZ4 /
   Zstandard / snappy codecs, the CRC-32 behind a snappy block's checksum,
@@ -264,6 +266,19 @@ What changed on `main` since 0.9.0:
   implemented, a column type not carried and a log that starts after
   version 0 refuse by name. `read_delta`'s docstring states the rules and
   the refusals.
+- HDF5 files read over a container codec inside the module
+  (`internal/hdf5`); nothing is written. `hdf_keys` lists the keys a file
+  stores a table under, and `read_hdf` reads one — its columns in the
+  frame's own order, its rows positional, the index columns the file
+  stores beside them not read. A column reads as the dtype the table
+  names it: an integer as `Int`, a float as `Float` with a NaN read null,
+  a boolean as `Bool`, text as `String`, a datetime as `Timestamp` and a
+  timedelta as `Duration`. The container's superblock, object headers,
+  groups, datasets, attributes and deflate / shuffle / fletcher32 filter
+  pipelines read; the fixed layout, a categorical, a multi-level index, a
+  time zone, an encoding other than UTF-8, a filter other than those
+  three, a dense link or attribute storage and an external link refuse by
+  name. `read_hdf`'s docstring states the rules and the refusals.
 - Fixed-width files join the facade: `read_fwf` / `parse_fwf` over
   `FwfReadOptions` — a layout inferred from the first lines or named by
   `widths` / `colspecs`, a header under `has_header`, `names` in place

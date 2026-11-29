@@ -1,0 +1,21 @@
+{
+ "file": "x_cat.h5",
+ "origin": "pandas",
+ "note": "a categorical column",
+ "bytes": 37256,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"c\" is a categorical column, whose codes and categories this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"c\" is a categorical column, whose codes and categories this reader does not carry",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": true
+}

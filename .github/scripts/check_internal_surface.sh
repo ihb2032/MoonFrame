@@ -99,15 +99,6 @@ if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   exit 1
 fi
 
-# A missing generated/impl snapshot is a failure before the audit starts:
-# otherwise the audit's own findings would mask the broken lock.
-generated_snapshot=".github/scripts/internal_generated.snapshot"
-if [ "$write" -eq 0 ] && [ ! -f "$generated_snapshot" ]; then
-  printf 'internal surface: %s is missing — run with --write to create it\n' \
-    "$generated_snapshot"
-  exit 1
-fi
-
 allowlist=".github/scripts/internal_surface.allowlist"
 allowed=$([ -f "$allowlist" ] && grep -v '^[[:space:]]*#' "$allowlist" || true)
 
@@ -115,6 +106,16 @@ production_files=$(git ls-files '*.mbt' | grep -vE '_(test|wbtest)\.mbt$' |
   grep -v '^examples/' | grep -v '^\.github/' || true)
 if [ -z "$production_files" ]; then
   printf 'internal surface: no production MoonBit sources to audit\n'
+  exit 1
+fi
+
+# A tree with something to audit but no generated/impl snapshot is a failure
+# before the audit starts: otherwise the audit's own findings would mask the
+# broken lock.
+generated_snapshot=".github/scripts/internal_generated.snapshot"
+if [ "$write" -eq 0 ] && [ ! -f "$generated_snapshot" ]; then
+  printf 'internal surface: %s is missing — run with --write to create it\n' \
+    "$generated_snapshot"
   exit 1
 fi
 

@@ -2,8 +2,8 @@
 // `collect_batches` with the consumer being an encoder. The execution
 // rides the pipeline batch by batch (a frame is held only as long as
 // its batch); the encoded bytes accumulate and land on disk in one
-// write, the closest a platform with whole-file writes only comes to
-// Polars' incrementally flushed sinks. The results are exactly
+// write, the closest a whole-file writer comes to an incrementally
+// flushed sink. The results are exactly
 // `collect` then `write_*` — the same rows, the same order, the same
 // first error — with the whole result never sitting in memory as a
 // frame.

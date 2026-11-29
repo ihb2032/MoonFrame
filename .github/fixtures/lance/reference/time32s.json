@@ -1,0 +1,7 @@
+{
+ "dir": "time32s",
+ "codec": "refuses",
+ "variant": "Unsupported",
+ "message": "lance: column \"c\": a time32:s column, a time of day",
+ "reference": "reads"
+}

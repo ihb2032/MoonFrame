@@ -1,0 +1,7 @@
+{
+ "dir": "time64ns",
+ "codec": "refuses",
+ "variant": "Unsupported",
+ "message": "lance: column \"c\": a time64:ns column, a time of day",
+ "reference": "reads"
+}

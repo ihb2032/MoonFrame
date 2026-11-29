@@ -1,0 +1,41 @@
+{
+ "dir": "nested",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 4,
+ "columns": [
+  {
+   "name": "map_null_first",
+   "arrow": "map<string, list<item: int32>>",
+   "dtype": "List(Struct({\"key\": String, \"value\": List(Int)}))",
+   "cells": [
+    "Null",
+    "List [Struct {\"key\": String \"k\", \"value\": List [Int 1, Int 2]}]",
+    "List []",
+    "List [Struct {\"key\": String \"j\", \"value\": List [Int 3]}]"
+   ]
+  },
+  {
+   "name": "list_list_empty_first",
+   "arrow": "list<item: list<item: int32>>",
+   "dtype": "List(List(Int))",
+   "cells": [
+    "List [List [], List [Int 1]]",
+    "Null",
+    "List [List [], List []]",
+    "List [List [Int 2, Int 3], List []]"
+   ]
+  },
+  {
+   "name": "struct_list_nested",
+   "arrow": "struct<a: struct<b: struct<c: list<item: int64>>>>",
+   "dtype": "Struct({\"a\": Struct({\"b\": Struct({\"c\": List(Int)})})})",
+   "cells": [
+    "Struct {\"a\": Struct {\"b\": Struct {\"c\": List [Int 1, Null]}}}",
+    "Null",
+    "Struct {\"a\": Null}",
+    "Struct {\"a\": Struct {\"b\": Null}}"
+   ]
+  }
+ ]
+}

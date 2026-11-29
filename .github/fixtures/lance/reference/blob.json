@@ -1,0 +1,7 @@
+{
+ "dir": "blob",
+ "codec": "refuses",
+ "variant": "Unsupported",
+ "message": "lance: column \"b\": a struct packed into one column, which this reader does not carry",
+ "reference": "reads"
+}

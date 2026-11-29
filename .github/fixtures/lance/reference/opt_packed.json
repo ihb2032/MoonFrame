@@ -1,0 +1,8 @@
+{
+ "dir": "opt_packed",
+ "codec": "refuses",
+ "variant": "Unsupported",
+ "message": "lance: column \"pt\": a struct packed into one column, which this reader does not carry",
+ "reference": "fails",
+ "reference_error": "ArrowInvalid: External error: Lance reader producer terminated before end of stream"
+}

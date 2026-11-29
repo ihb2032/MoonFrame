@@ -1,0 +1,7 @@
+{
+ "dir": "dec38big",
+ "codec": "refuses",
+ "variant": "Unsupported",
+ "message": "lance: column \"c\": a decimal cell with more than 34 significant digits, past the 34 a decimal holds",
+ "reference": "reads"
+}

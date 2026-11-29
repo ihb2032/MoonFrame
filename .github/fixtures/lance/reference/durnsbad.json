@@ -1,0 +1,7 @@
+{
+ "dir": "durnsbad",
+ "codec": "refuses",
+ "variant": "Unsupported",
+ "message": "lance: column \"c\": a nanosecond count that is not a whole microsecond",
+ "reference": "reads"
+}

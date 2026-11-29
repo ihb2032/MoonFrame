@@ -1,0 +1,41 @@
+{
+ "dir": "nested2",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 4,
+ "columns": [
+  {
+   "name": "list_deep",
+   "arrow": "list<item: list<item: list<item: list<item: int32>>>>",
+   "dtype": "List(List(List(List(Int))))",
+   "cells": [
+    "List [List [List [List [Int 1]]]]",
+    "Null",
+    "List [List [List [List [Int 2]]]]",
+    "List []"
+   ]
+  },
+  {
+   "name": "fsl_bool",
+   "arrow": "fixed_size_list<item: bool>[2]",
+   "dtype": "List(Bool)",
+   "cells": [
+    "List [Bool true, Bool false]",
+    "Null",
+    "List [Null, Bool true]",
+    "List [Bool false, Bool false]"
+   ]
+  },
+  {
+   "name": "fsl_dec",
+   "arrow": "fixed_size_list<item: decimal128(5, 2)>[2]",
+   "dtype": "List(Decimal)",
+   "cells": [
+    "List [Decimal 1.50, Decimal 2.50]",
+    "List [Null, Decimal 3.50]",
+    "List [Decimal -1.00, Decimal 0.00]",
+    "Null"
+   ]
+  }
+ ]
+}

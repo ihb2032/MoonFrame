@@ -1,0 +1,197 @@
+{
+ "version": 1,
+ "datasets": [
+  {
+   "name": "one",
+   "kind": "data"
+  },
+  {
+   "name": "append",
+   "kind": "data"
+  },
+  {
+   "name": "overwrite",
+   "kind": "data"
+  },
+  {
+   "name": "delete",
+   "kind": "data"
+  },
+  {
+   "name": "delbitmap",
+   "kind": "data"
+  },
+  {
+   "name": "update",
+   "kind": "data"
+  },
+  {
+   "name": "empty_typed",
+   "kind": "data"
+  },
+  {
+   "name": "empty_null",
+   "kind": "data"
+  },
+  {
+   "name": "no_columns",
+   "kind": "data"
+  },
+  {
+   "name": "v1names",
+   "kind": "data"
+  },
+  {
+   "name": "hint_junk",
+   "kind": "data"
+  },
+  {
+   "name": "hint_low",
+   "kind": "data"
+  },
+  {
+   "name": "detached",
+   "kind": "data"
+  },
+  {
+   "name": "types",
+   "kind": "data"
+  },
+  {
+   "name": "dicts",
+   "kind": "data"
+  },
+  {
+   "name": "nested",
+   "kind": "data"
+  },
+  {
+   "name": "nested2",
+   "kind": "data"
+  },
+  {
+   "name": "nested3",
+   "kind": "data"
+  },
+  {
+   "name": "fsl3",
+   "kind": "data"
+  },
+  {
+   "name": "shape",
+   "kind": "data"
+  },
+  {
+   "name": "pages",
+   "kind": "data"
+  },
+  {
+   "name": "wide",
+   "kind": "data"
+  },
+  {
+   "name": "fz",
+   "kind": "data"
+  },
+  {
+   "name": "odd_names",
+   "kind": "data"
+  },
+  {
+   "name": "fragments",
+   "kind": "data"
+  },
+  {
+   "name": "evolve",
+   "kind": "data"
+  },
+  {
+   "name": "twofiles",
+   "kind": "data"
+  },
+  {
+   "name": "indexed",
+   "kind": "data"
+  },
+  {
+   "name": "opt_lz4",
+   "kind": "data"
+  },
+  {
+   "name": "opt_zstd",
+   "kind": "data"
+  },
+  {
+   "name": "opt_bss",
+   "kind": "data"
+  },
+  {
+   "name": "opt_rle",
+   "kind": "data"
+  },
+  {
+   "name": "opt_fullzip",
+   "kind": "data"
+  },
+  {
+   "name": "opt_packed",
+   "kind": "refused"
+  },
+  {
+   "name": "ver21",
+   "kind": "data"
+  },
+  {
+   "name": "ver20",
+   "kind": "refused"
+  },
+  {
+   "name": "ver23",
+   "kind": "refused"
+  },
+  {
+   "name": "time32s",
+   "kind": "refused"
+  },
+  {
+   "name": "time64us",
+   "kind": "refused"
+  },
+  {
+   "name": "time64ns",
+   "kind": "refused"
+  },
+  {
+   "name": "u64big",
+   "kind": "refused"
+  },
+  {
+   "name": "dec38big",
+   "kind": "refused"
+  },
+  {
+   "name": "dec256big",
+   "kind": "refused"
+  },
+  {
+   "name": "binnonutf",
+   "kind": "refused"
+  },
+  {
+   "name": "tsnsbad",
+   "kind": "refused"
+  },
+  {
+   "name": "durnsbad",
+   "kind": "refused"
+  },
+  {
+   "name": "tsoverflow",
+   "kind": "refused"
+  },
+  {
+   "name": "blob",
+   "kind": "refused"
+  }
+ ]
+}

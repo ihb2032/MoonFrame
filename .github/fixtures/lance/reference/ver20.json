@@ -1,0 +1,7 @@
+{
+ "dir": "ver20",
+ "codec": "refuses",
+ "variant": "Unsupported",
+ "message": "lance: the data file \"data/8369c86ab2dad3e411ce6aa868860a811e290070.lance\" of 2.0, where this reader reads 2.1 and 2.2",
+ "reference": "reads"
+}

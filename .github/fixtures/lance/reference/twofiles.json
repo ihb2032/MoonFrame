@@ -1,0 +1,26 @@
+{
+ "dir": "twofiles",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 2,
+ "columns": [
+  {
+   "name": "a",
+   "arrow": "int64",
+   "dtype": "Int",
+   "cells": [
+    "Int 1",
+    "Int 3"
+   ]
+  },
+  {
+   "name": "extra",
+   "arrow": "int64",
+   "dtype": "Int",
+   "cells": [
+    "Int 2",
+    "Int 6"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "dir": "empty_typed",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 0,
+ "columns": [
+  {
+   "name": "name",
+   "arrow": "string",
+   "dtype": "String",
+   "cells": []
+  },
+  {
+   "name": "count",
+   "arrow": "int64",
+   "dtype": "Int",
+   "cells": []
+  }
+ ]
+}

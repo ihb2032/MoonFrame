@@ -1,0 +1,52 @@
+{
+ "dir": "nested3",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 4,
+ "columns": [
+  {
+   "name": "list_of_struct_list",
+   "arrow": "list<item: struct<a: list<item: int16>>>",
+   "dtype": "List(Struct({\"a\": List(Int)}))",
+   "cells": [
+    "List [Struct {\"a\": List [Int 1]}, Struct {\"a\": List []}]",
+    "Null",
+    "List [Struct {\"a\": Null}]",
+    "List []"
+   ]
+  },
+  {
+   "name": "map_of_list",
+   "arrow": "map<string, list<item: int32>>",
+   "dtype": "List(Struct({\"key\": String, \"value\": List(Int)}))",
+   "cells": [
+    "List [Struct {\"key\": String \"k\", \"value\": List [Int 1, Int 2]}]",
+    "Null",
+    "List []",
+    "List [Struct {\"key\": String \"j\", \"value\": Null}]"
+   ]
+  },
+  {
+   "name": "list_i32",
+   "arrow": "list<item: int32>",
+   "dtype": "List(Int)",
+   "cells": [
+    "List [Null, Int 1]",
+    "List []",
+    "List [Int 2]",
+    "Null"
+   ]
+  },
+  {
+   "name": "struct_nonnull",
+   "arrow": "struct<a: int32 not null>",
+   "dtype": "Struct({\"a\": Int})",
+   "cells": [
+    "Struct {\"a\": Int 1}",
+    "Struct {\"a\": Int 2}",
+    "Struct {\"a\": Int 3}",
+    "Struct {\"a\": Int 4}"
+   ]
+  }
+ ]
+}

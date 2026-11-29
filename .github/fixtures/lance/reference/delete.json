@@ -1,0 +1,36 @@
+{
+ "dir": "delete",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 7,
+ "columns": [
+  {
+   "name": "name",
+   "arrow": "string",
+   "dtype": "String",
+   "cells": [
+    "String \"n0\"",
+    "String \"n1\"",
+    "String \"n3\"",
+    "String \"n4\"",
+    "String \"n6\"",
+    "String \"n8\"",
+    "String \"n9\""
+   ]
+  },
+  {
+   "name": "count",
+   "arrow": "int64",
+   "dtype": "Int",
+   "cells": [
+    "Int 0",
+    "Int 1",
+    "Int 3",
+    "Int 4",
+    "Int 6",
+    "Int 8",
+    "Int 9"
+   ]
+  }
+ ]
+}

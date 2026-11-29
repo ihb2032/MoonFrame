@@ -1,0 +1,96 @@
+{
+ "dir": "dicts",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 4,
+ "columns": [
+  {
+   "name": "d8",
+   "arrow": "dictionary<values=string, indices=int8, ordered=0>",
+   "dtype": "String",
+   "cells": [
+    "String \"a\"",
+    "String \"b\"",
+    "Null",
+    "String \"a\""
+   ]
+  },
+  {
+   "name": "d16",
+   "arrow": "dictionary<values=string, indices=int16, ordered=0>",
+   "dtype": "String",
+   "cells": [
+    "String \"a\"",
+    "String \"b\"",
+    "Null",
+    "String \"c\""
+   ]
+  },
+  {
+   "name": "d32",
+   "arrow": "dictionary<values=string, indices=int32, ordered=0>",
+   "dtype": "String",
+   "cells": [
+    "String \"a\"",
+    "String \"b\"",
+    "Null",
+    "String \"c\""
+   ]
+  },
+  {
+   "name": "d64",
+   "arrow": "dictionary<values=string, indices=int64, ordered=0>",
+   "dtype": "String",
+   "cells": [
+    "String \"a\"",
+    "String \"b\"",
+    "Null",
+    "String \"c\""
+   ]
+  },
+  {
+   "name": "ds",
+   "arrow": "dictionary<values=string, indices=int32, ordered=0>",
+   "dtype": "String",
+   "cells": [
+    "String \"a\"",
+    "String \"北京\"",
+    "Null",
+    "String \"a\""
+   ]
+  },
+  {
+   "name": "dint",
+   "arrow": "dictionary<values=int64, indices=int32, ordered=0>",
+   "dtype": "Int",
+   "cells": [
+    "Int 30",
+    "Int 10",
+    "Null",
+    "Int 20"
+   ]
+  },
+  {
+   "name": "dfloat",
+   "arrow": "dictionary<values=double, indices=int32, ordered=0>",
+   "dtype": "Float",
+   "cells": [
+    "Float c004000000000000",
+    "Float 3ff8000000000000",
+    "Null",
+    "Float c004000000000000"
+   ]
+  },
+  {
+   "name": "dbool",
+   "arrow": "dictionary<values=bool, indices=int8, ordered=0>",
+   "dtype": "Bool",
+   "cells": [
+    "Bool false",
+    "Bool true",
+    "Null",
+    "Bool false"
+   ]
+  }
+ ]
+}

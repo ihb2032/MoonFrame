@@ -118,8 +118,8 @@ VegaAggregate | enum | CI0
 VegaAggregate | enum | CI1
 VegaAggregate | enum | Count
 VegaAggregate | enum | Distinct
-VegaAggregate | enum | Exponential
-VegaAggregate | enum | Exponentialb
+VegaAggregate | enum | Exponential(Double)
+VegaAggregate | enum | Exponentialb(Double)
 VegaAggregate | enum | Max
 VegaAggregate | enum | Mean
 VegaAggregate | enum | Median
@@ -262,7 +262,6 @@ VegaJoin | enum | Miter
 VegaJoin | enum | Round
 VegaLabelBound | enum | Amount(Double)
 VegaLabelBound | enum | Bool(Bool)
-VegaLabelBound | enum | Flush
 VegaLabelFlush | enum | Amount(Double)
 VegaLabelFlush | enum | Bool(Bool)
 VegaLabelOverlap | enum | Bool(Bool)

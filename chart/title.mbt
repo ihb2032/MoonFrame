@@ -11,11 +11,12 @@
 
 ///|
 /// A chart title in its parameter form, the schema's `TitleParams` — the
-/// text (the schema requires it; a params form without one is refused by the
-/// schema, not by the type), an optional subtitle with its own styling, and
+/// text, an optional subtitle with its own styling, and
 /// the anchor, orientation, alignment, font, offset, and z-order of the
-/// whole block. Every property is optional; unset ones fall to the
-/// runtime's title defaults.
+/// whole block. The schema requires `text`, so the constructor takes it as
+/// a required argument (the one required scalar on this otherwise
+/// all-optional family); the remaining properties are all optional, and
+/// unset ones fall to the runtime's title defaults.
 #derive(Eq, Debug)
 pub struct VegaTitleParams {
   text : String?
@@ -55,11 +56,13 @@ pub extend VegaTitleParams with Eq::{equal, not_equal}
 pub extend VegaTitleParams with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one: `text` is required (the schema's `TitleParams.text` is a
+/// required property); every other property is optional, and unset ones
+/// fall to the runtime's title defaults. The optional `text` field behind
+/// the constructor is what lets the config-side emitter reuse the same
+/// field walk with the key omitted (`TitleConfig` has no `text`).
 pub fn VegaTitleParams::VegaTitleParams(
-  text? : String,
+  text~ : String,
   align? : VegaAlign,
   anchor? : VegaAnchor,
   angle? : Double,
@@ -89,7 +92,7 @@ pub fn VegaTitleParams::VegaTitleParams(
   zindex? : Double,
 ) -> VegaTitleParams {
   {
-    text,
+    text: Some(text),
     align,
     anchor,
     angle,

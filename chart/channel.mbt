@@ -37,9 +37,16 @@ pub extend VegaType with Debug::{to_repr}
 /// one variant per operation the schema's `AggregateOp` lists. `Count`
 /// tallies the rows of each group and needs no column — a count channel is
 /// exempt from column resolution and its field `type` is
-/// `"quantitative"`; `ArgMax` / `ArgMin` may also carry a field in the
-/// schema's object form, which the string form emitted here does not (a
-/// bare field under the same aggregate serves the common case).
+/// `"quantitative"`. Four operations leave the schema's bare-string arm:
+/// `ArgMax` / `ArgMin` emit the object form `{"argmax": field}` over the
+/// channel's own field (`ArgmaxDef` / `ArgminDef` — a field name is
+/// required, so a channel without one is refused), and `Exponential` /
+/// `ExponentialB` carry the schema's required scale parameter and emit
+/// `{"exponential": n}` (`ExponentialDef` / `ExponentialBDef`). In the
+/// aggregate transform's `op` slot the arg extrema are bare strings
+/// (`NonArgAggregateFieldOp` lists them) while the exponential pair keeps
+/// the object form; a window / join-aggregate / pivot `op` is the plain
+/// `AggregateOp` string, so the pair rides bare there.
 /// `pub(all)` so callers can name the variants in a channel's `aggregate`.
 #derive(Eq, Debug)
 pub(all) enum VegaAggregate {
@@ -66,8 +73,8 @@ pub(all) enum VegaAggregate {
   Values
   Variance
   Variancep
-  Exponential
-  Exponentialb
+  Exponential(Double)
+  Exponentialb(Double)
 }
 
 ///|
@@ -545,11 +552,14 @@ pub extend VegaChannel with Debug::{to_repr}
 /// words short.
 ///
 /// The Vega-Lite schema defines the modifier set per channel: a modifier
-/// the channel's field definition does not carry is dropped at emission
-/// (a `condition` on a position channel, a `sort` on `text`), while a
-/// `constant` / `datum` on a channel whose definition union has no such
-/// branch raises `InvalidOperation` — there the whole definition would be
-/// empty, not merely narrowed.
+/// the channel's field definition does not carry — or carries only a
+/// narrower arm set of, like `order`'s sort or a secondary channel's bin —
+/// is dropped at emission (a `condition` on a position channel, a `sort`
+/// on `text`), while a `constant` / `datum` on a channel whose definition
+/// union has no such branch, a `type_override` outside the channel's type
+/// union, and an arg-extremum aggregate with no field raise
+/// `InvalidOperation` — there the whole definition would be empty or
+/// invalid, not merely narrowed.
 pub fn field(
   name : String,
   aggregate? : VegaAggregate,
@@ -779,8 +789,11 @@ fn time_unit_string(t : VegaTimeUnit) -> String {
 }
 
 ///|
-/// The schema's `AggregateOp` string for a `VegaAggregate`, generated
-/// from the vendored schema's enum the same way.
+/// The schema's `AggregateOp` string for a `VegaAggregate` — the bare
+/// spelling the window / join-aggregate / pivot `op` slots take, and the
+/// key the object forms (`{"argmax": …}`, `{"exponential": …}`) use.
+/// Generated from the vendored schema's enum, one arm per variant; the two
+/// exponential variants keep their payload in the enum and drop it here.
 fn aggregate_string(op : VegaAggregate) -> String {
   match op {
     Argmax => "argmax"
@@ -806,7 +819,24 @@ fn aggregate_string(op : VegaAggregate) -> String {
     Values => "values"
     Variance => "variance"
     Variancep => "variancep"
-    Exponential => "exponential"
-    Exponentialb => "exponentialb"
+    Exponential(_) => "exponential"
+    Exponentialb(_) => "exponentialb"
   }
+}
+
+///|
+/// The schema's `ExponentialDef` / `ExponentialBDef` object for an
+/// exponential aggregate (`{"exponential": n}` / `{"exponentialb": n}`),
+/// or `None` for every other operation. Both the channel `aggregate` union
+/// and the aggregate transform's `op` union spell these two as objects —
+/// the bare string is in neither — so both emitters read this one helper.
+fn exponential_def_json(op : VegaAggregate) -> Json? {
+  let (key, n) = match op {
+    Exponential(n) => ("exponential", n)
+    Exponentialb(n) => ("exponentialb", n)
+    _ => return None
+  }
+  let obj : Map[String, Json] = Map([])
+  obj[key] = Json::number(n)
+  Some(Json::object(obj))
 }

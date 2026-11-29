@@ -171,7 +171,7 @@ pub struct Plot {
   // private fields
 }
 pub fn Plot::chart(Self) -> Chart
-pub fn Plot::encode(Self, x? : VegaChannel, y? : VegaChannel, x2? : VegaChannel, y2? : VegaChannel, x_error? : VegaChannel, x_error2? : VegaChannel, y_error? : VegaChannel, y_error2? : VegaChannel, x_offset? : VegaChannel, y_offset? : VegaChannel, longitude? : VegaChannel, longitude2? : VegaChannel, latitude? : VegaChannel, latitude2? : VegaChannel, theta? : VegaChannel, theta2? : VegaChannel, radius? : VegaChannel, radius2? : VegaChannel, color? : VegaChannel, fill? : VegaChannel, stroke? : VegaChannel, opacity? : VegaChannel, fill_opacity? : VegaChannel, stroke_width? : VegaChannel, stroke_dash? : VegaChannel, size? : VegaChannel, shape? : VegaChannel, angle? : VegaChannel, time? : VegaChannel, text? : VegaChannel, tooltip? : VegaChannel, href? : VegaChannel, url? : VegaChannel, description_channel? : VegaChannel, key? : VegaChannel, detail? : VegaChannel, order? : VegaChannel) -> Self
+pub fn Plot::encode(Self, x? : VegaChannel, y? : VegaChannel, x2? : VegaChannel, y2? : VegaChannel, x_error? : VegaChannel, x_error2? : VegaChannel, y_error? : VegaChannel, y_error2? : VegaChannel, x_offset? : VegaChannel, y_offset? : VegaChannel, longitude? : VegaChannel, longitude2? : VegaChannel, latitude? : VegaChannel, latitude2? : VegaChannel, theta? : VegaChannel, theta2? : VegaChannel, radius? : VegaChannel, radius2? : VegaChannel, color? : VegaChannel, fill? : VegaChannel, stroke? : VegaChannel, opacity? : VegaChannel, fill_opacity? : VegaChannel, stroke_opacity? : VegaChannel, stroke_width? : VegaChannel, stroke_dash? : VegaChannel, size? : VegaChannel, shape? : VegaChannel, angle? : VegaChannel, time? : VegaChannel, text? : VegaChannel, tooltip? : VegaChannel, href? : VegaChannel, url? : VegaChannel, description_channel? : VegaChannel, key? : VegaChannel, detail? : VegaChannel, order? : VegaChannel) -> Self
 pub fn Plot::height(Self, VegaExtent) -> Self
 pub fn Plot::spec(Self) -> ChartSpec
 pub fn Plot::title(Self, String) -> Self
@@ -217,8 +217,8 @@ pub(all) enum VegaAggregate {
   Values
   Variance
   Variancep
-  Exponential
-  Exponentialb
+  Exponential(Double)
+  Exponentialb(Double)
 }
 pub fn VegaAggregate::equal(Self, Self) -> Bool
 pub fn VegaAggregate::not_equal(Self, Self) -> Bool
@@ -1186,7 +1186,6 @@ pub fn VegaJoinAggregateTransform::to_repr(Self) -> @debug.Repr
 pub(all) enum VegaLabelBound {
   Bool(Bool)
   Amount(Double)
-  Flush
 }
 pub fn VegaLabelBound::equal(Self, Self) -> Bool
 pub fn VegaLabelBound::not_equal(Self, Self) -> Bool
@@ -2489,7 +2488,7 @@ pub struct VegaTitleParams {
   subtitle_padding : Double?
   zindex : Double?
 }
-pub fn VegaTitleParams::VegaTitleParams(text? : String, align? : VegaAlign, anchor? : VegaAnchor, angle? : Double, aria? : Bool, baseline? : VegaBaseline, color? : String, dx? : Double, dy? : Double, font? : String, font_size? : Double, font_style? : String, font_weight? : VegaFontWeight, frame? : VegaTitleFrame, limit? : Double, line_height? : Double, offset? : Double, orient? : VegaTitleOrient, style? : String, subtitle? : String, subtitle_color? : String, subtitle_font? : String, subtitle_font_size? : Double, subtitle_font_style? : String, subtitle_font_weight? : VegaFontWeight, subtitle_line_height? : Double, subtitle_padding? : Double, zindex? : Double) -> Self
+pub fn VegaTitleParams::VegaTitleParams(text~ : String, align? : VegaAlign, anchor? : VegaAnchor, angle? : Double, aria? : Bool, baseline? : VegaBaseline, color? : String, dx? : Double, dy? : Double, font? : String, font_size? : Double, font_style? : String, font_weight? : VegaFontWeight, frame? : VegaTitleFrame, limit? : Double, line_height? : Double, offset? : Double, orient? : VegaTitleOrient, style? : String, subtitle? : String, subtitle_color? : String, subtitle_font? : String, subtitle_font_size? : Double, subtitle_font_style? : String, subtitle_font_weight? : VegaFontWeight, subtitle_line_height? : Double, subtitle_padding? : Double, zindex? : Double) -> Self
 pub fn VegaTitleParams::equal(Self, Self) -> Bool
 pub fn VegaTitleParams::not_equal(Self, Self) -> Bool
 pub fn VegaTitleParams::to_repr(Self) -> @debug.Repr

@@ -131,22 +131,24 @@ fn Cursor::string(self : Cursor) -> String raise @types.DataError {
 }
 
 ///|
-/// How many collection items — a list's elements, a map's entries — one
-/// file may hold, so a small file cannot ask for an unbounded walk of
-/// nested collections.
+/// How many items — a list's elements, a map's entries, a block's
+/// records — one file may hold, so a small file cannot ask for an
+/// unbounded walk of nested or zero-byte records.
 const MAX_ITEMS : Int64 = 50_000_000L
 
 ///|
-/// The collection items read so far, against `MAX_ITEMS`.
+/// The items read so far, against `MAX_ITEMS`.
 priv struct Budget {
   mut items : Int64
 }
 
 ///|
-/// Count `count` more collection items, refusing a file past the bound.
+/// Count `count` more items, refusing a file past the bound.
 fn Budget::charge(self : Budget, count : Int64) -> Unit raise @types.DataError {
   if count > MAX_ITEMS - self.items {
-    raise malformed("more than \{MAX_ITEMS} collection items in one file")
+    raise malformed(
+      "more than \{MAX_ITEMS} collection items and records in one file",
+    )
   }
   self.items = self.items + count
 }
@@ -236,6 +238,17 @@ fn decode_value(
       } else {
         decode_value(cur, inner, budget, path)
       }
+    }
+    CUnion(inner) => {
+      // Every union writes a branch index, a one-branch union included;
+      // the index must be branch zero before its value follows.
+      let index = cur.int()
+      if index != 0 {
+        raise malformed(
+          "a union index \{index} outside its branches at \"\{path}\"",
+        )
+      }
+      decode_value(cur, inner, budget, path)
     }
   }
 }
@@ -496,6 +509,11 @@ fn encode_value(
         push_long(buf, (1 - null_at).to_int64())
         encode_value(buf, scalar, inner, path)
       }
+    CUnion(inner) => {
+      // The one branch's index, then the value it carries.
+      push_long(buf, 0L)
+      encode_value(buf, scalar, inner, path)
+    }
     CNull =>
       if scalar is @types.Scalar::Null {
         ()

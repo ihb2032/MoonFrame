@@ -363,9 +363,10 @@ fn Book::shut(
       let cell = self.cells[self.cells.length() - 1]
       ignore(self.cells.pop())
       self.close_cell(cell)
-      return
     }
   }
+  // The cell's element opened a level in every cell still open around it;
+  // closing the cell closes that level, as closing any other element does.
   for cell in self.cells {
     cell.close()
   }

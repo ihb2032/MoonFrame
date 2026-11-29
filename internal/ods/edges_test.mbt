@@ -138,13 +138,15 @@ test "a table inside a cell is a sheet of its own, and its rows are not the oute
   ])
   let inner_grid = sheet_grid(bytes, sheet=1)
   assert_eq(inner_grid.cells().map(cell_text), ["0,0 Number 4000000000000000"])
-  // A string cell around a table holds the table's text.
+  // A string cell around a table holds the table's text, and the two
+  // paragraphs around it are separated by the line break a second
+  // paragraph under one element composes.
   let inner = xtable("Inner", xrow(xstring(xp("deep"))))
   let outer = xtable(
     "Outer",
     xrow(xstring(xp("around ") + inner + xp(" the table"))),
   )
-  cells_are(body_package(outer), ["0,0 Text around deep the table"])
+  cells_are(body_package(outer), ["0,0 Text around deep\n the table"])
 }
 
 ///|

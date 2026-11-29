@@ -20,6 +20,13 @@ const ROW_SPAN_MOST : Int32 = 65534
 const COL_SPAN_MOST : Int32 = 1000
 
 ///|
+/// The deepest table nesting the reader carries: a cell's text is copied
+/// into every table open around it, so the work grows with the depth. A
+/// document that nests tables past this stack refuses rather than turn a
+/// small file into a quadratic copy.
+const MAX_TABLE_DEPTH : Int32 = 64
+
+///|
 /// What a `<` opens: text after all; a construct stepped over whole — a
 /// comment, a declaration, a tag the document ends inside; a start tag
 /// with its name and the spans its attributes name; or an end tag.
@@ -443,8 +450,15 @@ fn empty_row() -> Row {
 
 ///|
 /// A table opens: it joins the tables still open and takes a place among
-/// the document's.
-fn start_table(st : Reading) -> Unit {
+/// the document's. Past `MAX_TABLE_DEPTH` the document is refused.
+fn start_table(st : Reading) -> Unit raise @types.DataError {
+  if st.tables.length() >= MAX_TABLE_DEPTH {
+    raise @types.DataError::ParseError(
+      @types.ParseErrorDetail::Message(
+        "html: a table nested more than \{MAX_TABLE_DEPTH} deep; the reader's table stack is bounded",
+      ),
+    )
+  }
   st.tables.push(Table::{
     index: st.order.length(),
     rows: [],
@@ -556,7 +570,7 @@ fn start_tag(
   name : String,
   row_span : Int32,
   col_span : Int32,
-) -> Unit {
+) -> Unit raise @types.DataError {
   match name {
     "table" => start_table(st)
     "thead" =>
@@ -596,7 +610,7 @@ fn end_tag(st : Reading, name : String) -> Unit {
 /// last row. The document is walked once: a tag, a comment, or a character
 /// reference ends the text before it, which goes into the cell open last;
 /// whatever is still open ends with the document.
-fn html_tables(text : String) -> Array[Table] {
+fn html_tables(text : String) -> Array[Table] raise @types.DataError {
   let units = text.code_units()
   let st : Reading = Reading::{ tables: [], order: [], sinks: [], }
   let mut i = 0
@@ -972,10 +986,10 @@ pub fn read_html(
 ///   values — `Int`, `Float`, `Bool`, then `String` — the CSV reader's
 ///   rule.
 ///
-/// Raises `ParseError` (`Message`) for a text that is not UTF-8, and for a
+/// Raises `ParseError` (`Message`) for a text that is not UTF-8, for a
 /// table whose spans would carry its grid past the positions a table's
-/// grid may hold; `DuplicateColumn(name)` for a header naming one column
-/// twice.
+/// grid may hold, and for a table nested more than 64 deep; and
+/// `DuplicateColumn(name)` for a header naming one column twice.
 pub fn parse_html(
   text : String,
 ) -> Array[@frame.DataFrame] raise @types.DataError {

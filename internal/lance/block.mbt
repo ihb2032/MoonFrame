@@ -242,10 +242,18 @@ fn decode_block(
       BFixed(bits, Bytes::from_array(out))
     }
     EOutOfLine(bits, packed_bits, scheme) => {
-      let bytes = inflate_opt(scheme, data)
-      if bits % 8 != 0 {
+      // The values a block widens to are a word the reader holds whole;
+      // wider ones would be truncated silently, and a packed width wider
+      // than its values cannot be read at all.
+      if bits != 8 && bits != 16 && bits != 32 && bits != 64 {
         raise cannot_carry("an out-of-line bitpacking of \{bits}-bit values")
       }
+      if packed_bits > bits {
+        raise malformed(
+          "an out-of-line bit-packed block of \{packed_bits} bits for values of \{bits}",
+        )
+      }
+      let bytes = inflate_opt(scheme, data)
       let width = bits / 8
       if bytes.length() % width != 0 {
         raise malformed(

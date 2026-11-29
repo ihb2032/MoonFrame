@@ -247,6 +247,22 @@ test "an out-of-line bitpacking of a partial byte, or of a partial word, is refu
 }
 
 ///|
+test "an out-of-line bitpacking of a non-word width, or a packed width past its values, is refused" {
+  @test.assert_eq(
+    block_text(EOutOfLine(24, 8, None), Bytes::make(0, b'\x00'), 1, 3),
+    "Unsupported: lance: an out-of-line bitpacking of 24-bit values",
+  )
+  @test.assert_eq(
+    block_text(EOutOfLine(128, 8, None), Bytes::make(0, b'\x00'), 1, 16),
+    "Unsupported: lance: an out-of-line bitpacking of 128-bit values",
+  )
+  @test.assert_eq(
+    block_text(EOutOfLine(64, 128, None), Bytes::make(0, b'\x00'), 1, 8),
+    "Parse error: lance: an out-of-line bit-packed block of 128 bits for values of 64",
+  )
+}
+
+///|
 test "a run-length block of no frame, of values past it, or of lengths the bytes do not count, is refused" {
   @test.assert_eq(
     block_text(

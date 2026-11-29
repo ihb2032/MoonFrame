@@ -56,6 +56,14 @@ test "a package is a spreadsheet by its mimetype, or by its root when it names n
     recognized(unmimetyped([("content.xml", b"<office:document-content")])),
     false,
   )
+  // A well-formed content.xml with no start tag ends at EOF before any
+  // root can judge it.
+  assert_eq(
+    recognized(
+      unmimetyped([("content.xml", @utf8.encode("<?xml version=\"1.0\"?>"))]),
+    ),
+    false,
+  )
   // Another document type, named by the mimetype or by the root.
   assert_eq(
     recognized(

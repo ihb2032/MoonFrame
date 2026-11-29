@@ -78,11 +78,10 @@ fn excel_grid(
   if placed.is_empty() {
     return []
   }
-  // The rectangle the placed cells span: the first and the last row, and
-  // the last column, each a coordinate of a cell that carries a value.
-  let (first_row, _, _) = placed[0]
-  let mut top = first_row
-  let mut bottom = first_row
+  // The rectangle the placed cells span: the smallest and largest row, and
+  // the largest column, each a coordinate of a cell that carries a value.
+  let mut top : Int32 = 2147483647
+  let mut bottom : Int32 = -1
   let mut width = 0
   for cell in placed {
     let (row, col, _) = cell

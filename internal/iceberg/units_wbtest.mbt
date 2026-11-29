@@ -312,6 +312,26 @@ test "a collection block of the least count is refused, and one of a negative co
 }
 
 ///|
+test "a skipped collection of zero-byte items is bounded by its count" {
+  // A block count of 1,048,577 (zigzag 2,097,154) over a null item: no byte
+  // is consumed per item, so only the count bound stops the walk.
+  let cur = Cursor::{ bytes: b"\x82\x80\x80\x01", at: 0, origin: "the run", }
+  let outcome : Result[Unit, @types.DataError] = Ok(
+    skip_items(cur, ANull, false),
+  ) catch {
+    error => Err(error)
+  }
+  match outcome {
+    Ok(_) => fail("an oversized skipped collection read through")
+    Err(ParseError(Message(text))) =>
+      @test.assert_eq(
+        text, "iceberg: a collection of more than 1048576 items while stepping over a field this reader does not keep",
+      )
+    Err(_) => fail("a variant the codec does not raise")
+  }
+}
+
+///|
 test "a whole number is read from a sign and digits, and from nothing else" {
   @test.assert_eq(int64_of_text("-"), None)
   @test.assert_eq(int64_of_text(""), None)

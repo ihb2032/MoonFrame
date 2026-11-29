@@ -8,6 +8,13 @@
 const FLOAT32_UNIT : Double = 1.401298464324817e-45
 
 ///|
+/// The most items one skipped collection may hold. A field the reader does
+/// not keep is stepped over without being decoded, and a null item takes no
+/// byte, so the count alone must not be able to spin the walk: a manifest's
+/// arrays are small, and a count past this is not a table shape.
+const MAX_SKIP_ITEMS : Int64 = 1048576L
+
+///|
 /// The 32-bit float whose IEEE 754 bits are `bits`, widened to the
 /// `Double` that holds every one of its values exactly.
 fn float32(bits : UInt32) -> Double {
@@ -85,11 +92,18 @@ fn skip_items(
   items : AvroType,
   keyed : Bool,
 ) -> Unit raise @types.DataError {
+  let mut skipped = 0L
   while true {
     let count = cur.block_count()
     if count == 0L {
       break
     }
+    if count > MAX_SKIP_ITEMS - skipped {
+      raise malformed(
+        "a collection of more than \{MAX_SKIP_ITEMS} items while stepping over a field this reader does not keep",
+      )
+    }
+    skipped = skipped + count
     for _ in 0L..<count {
       if keyed {
         ignore(cur.long())

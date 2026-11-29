@@ -1,0 +1,22 @@
+{
+ "file": "h5_softmiss.h5",
+ "origin": "h5py",
+ "note": "the table's link /df/table a soft link to a path the file does not hold",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the group \"/df\": its \"table\" link names a path the file does not hold",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the group \"/df\": its \"table\" link names a path the file does not hold",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false,
+ "reference_error": "NoSuchNodeError: group ``/`` does not have a child named ``/df/nowhere``"
+}

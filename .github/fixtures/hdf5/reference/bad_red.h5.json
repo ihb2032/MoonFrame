@@ -1,0 +1,21 @@
+{
+ "file": "bad_red.h5",
+ "origin": "synthetic",
+ "note": "an attribute carrying a REDUCE",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3000: the attribute \"values_cols\" of the group \"/df\" is a pickle stream carrying the opcode REDUCE, which this reader does not read",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3000: the attribute \"values_cols\" of the group \"/df\" is a pickle stream carrying the opcode REDUCE, which this reader does not read",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

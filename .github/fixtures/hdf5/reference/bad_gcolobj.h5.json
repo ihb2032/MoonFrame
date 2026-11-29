@@ -1,0 +1,20 @@
+{
+ "file": "bad_gcolobj.h5",
+ "origin": "synthetic",
+ "note": "a global heap object's size past its collection",
+ "bytes": 11792,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 5632: a global heap object of 4096 bytes that leaves its collection",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 5632: a global heap object of 4096 bytes that leaves its collection",
+   "key": "/df"
+  }
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "file": "bad_spellcat.h5",
+ "origin": "synthetic",
+ "note": "a dtype attribute spelling a category over a text member",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"s\" is a categorical column, whose codes and categories this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"s\" is a categorical column, whose codes and categories this reader does not carry",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

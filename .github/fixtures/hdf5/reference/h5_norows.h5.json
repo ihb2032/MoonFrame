@@ -1,0 +1,48 @@
+{
+ "file": "h5_norows.h5",
+ "origin": "h5py",
+ "note": "no row, the columns kept",
+ "bytes": 6336,
+ "keys": ["/df"],
+ "tables": [
+  {
+   "key": "/df",
+   "rows": 0,
+   "source": "reference",
+   "columns": [
+    {
+     "name": "i",
+     "dtype": "Int",
+     "cells": []
+    },
+    {
+     "name": "s",
+     "dtype": "String",
+     "cells": []
+    },
+    {
+     "name": "b",
+     "dtype": "Bool",
+     "cells": []
+    },
+    {
+     "name": "d",
+     "dtype": "Timestamp",
+     "cells": []
+    },
+    {
+     "name": "t",
+     "dtype": "Duration",
+     "cells": []
+    },
+    {
+     "name": "f",
+     "dtype": "Float",
+     "cells": []
+    }
+   ]
+  }
+ ],
+ "refusals": [],
+ "reference_opens": true
+}

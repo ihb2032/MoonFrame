@@ -1,0 +1,21 @@
+{
+ "file": "bad_info.h5",
+ "origin": "synthetic",
+ "note": "an info attribute that is None",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the attribute \"info\" of the group \"/df\" is not a dict",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the attribute \"info\" of the group \"/df\" is not a dict",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

@@ -1,0 +1,15 @@
+{
+ "file": "h5_vlenattr.h5",
+ "origin": "h5py",
+ "note": "the pandas_type attribute a variable-length string",
+ "bytes": 14736,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the attribute \"pandas_type\" is a variable-length string, which this reader does not read",
+   "call": "keys"
+  }
+ ]
+}

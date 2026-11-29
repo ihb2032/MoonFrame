@@ -1,0 +1,15 @@
+{
+ "file": "h5_ext.h5",
+ "origin": "h5py",
+ "note": "an external link",
+ "bytes": 888,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 856: the external link \"ext\", which this reader does not follow",
+   "call": "keys"
+  }
+ ]
+}

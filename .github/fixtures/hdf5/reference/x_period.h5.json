@@ -1,0 +1,21 @@
+{
+ "file": "x_period.h5",
+ "origin": "pandas",
+ "note": "a period column",
+ "bytes": 6658,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"p\" has the dtype \"period[M]\", which this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: column \"p\" has the dtype \"period[M]\", which this reader does not carry",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": true
+}

@@ -1,0 +1,21 @@
+{
+ "file": "x_tuplecols.h5",
+ "origin": "pandas",
+ "note": "columns that are a MultiIndex: tuple labels",
+ "bytes": 6725,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the attribute \"non_index_axes\" of the group \"/df\" names a column with a label that is neither text nor an integer, which this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the attribute \"non_index_axes\" of the group \"/df\" names a column with a label that is neither text nor an integer, which this reader does not carry",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": true
+}

@@ -1,0 +1,63 @@
+{
+ "file": "py_keys.h5",
+ "origin": "pandas",
+ "note": "three frame tables under /a, /b and /g/c beside a series table under /s and an empty group",
+ "bytes": 24541,
+ "keys": ["/a", "/b", "/g/c"],
+ "tables": [
+  {
+   "key": "/a",
+   "rows": 2,
+   "source": "reference",
+   "columns": [
+    {
+     "name": "x",
+     "dtype": "Int",
+     "cells": ["Int 1", "Int 2"]
+    }
+   ]
+  },
+  {
+   "key": "/b",
+   "rows": 2,
+   "source": "reference",
+   "columns": [
+    {
+     "name": "y",
+     "dtype": "String",
+     "cells": ["String \"p\"", "String \"q\""]
+    }
+   ]
+  },
+  {
+   "key": "/g/c",
+   "rows": 2,
+   "source": "reference",
+   "columns": [
+    {
+     "name": "z",
+     "dtype": "Float",
+     "cells": ["Float 3ff8000000000000", "Null"]
+    }
+   ]
+  }
+ ],
+ "refusals": [
+  {
+   "variant": "InvalidOperation",
+   "message": "hdf: the file holds no table under \"/nope\"; its keys: /a, /b, /g/c",
+   "key": "/nope"
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: \"/s\" holds an object of pandas_type \"series_table\", which this reader does not read",
+   "key": "/s"
+  },
+  {
+   "variant": "InvalidOperation",
+   "message": "hdf: the file holds no table under \"/\"; its keys: /a, /b, /g/c",
+   "key": "/"
+  }
+ ],
+ "reference_opens": true
+}

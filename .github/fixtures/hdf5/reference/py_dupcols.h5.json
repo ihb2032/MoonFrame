@@ -1,0 +1,33 @@
+{
+ "file": "py_dupcols.h5",
+ "origin": "pandas",
+ "note": "two columns of one name in one block",
+ "bytes": 7107,
+ "keys": ["/df"],
+ "tables": [
+  {
+   "key": "/df",
+   "rows": 3,
+   "source": "reference",
+   "columns": [
+    {
+     "name": "a",
+     "dtype": "Float",
+     "cells": ["Float 3ff0000000000000", "Float 4008000000000000", "Float 4014000000000000"]
+    },
+    {
+     "name": "a",
+     "dtype": "Float",
+     "cells": ["Float 4000000000000000", "Float 4010000000000000", "Float 4018000000000000"]
+    },
+    {
+     "name": "s",
+     "dtype": "String",
+     "cells": ["String \"x\"", "String \"y\"", "String \"x\""]
+    }
+   ]
+  }
+ ],
+ "refusals": [],
+ "reference_opens": true
+}

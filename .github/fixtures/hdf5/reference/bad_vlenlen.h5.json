@@ -1,0 +1,20 @@
+{
+ "file": "bad_vlenlen.h5",
+ "origin": "synthetic",
+ "note": "a variable-length value's length past its heap object",
+ "bytes": 11792,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: row 1, column \"s\": a variable-length value of 2 bytes whose object in the global heap holds 4",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: row 1, column \"s\": a variable-length value of 2 bytes whose object in the global heap holds 4",
+   "key": "/df"
+  }
+ ]
+}

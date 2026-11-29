@@ -1,0 +1,20 @@
+{
+ "file": "bad_mend.h5",
+ "origin": "synthetic",
+ "note": "a compound member ending past its compound",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 3232: the compound member \"values_block_0\" ends at byte 51 of a compound of 44 bytes",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 3232: the compound member \"values_block_0\" ends at byte 51 of a compound of 44 bytes",
+   "key": "/df"
+  }
+ ]
+}

@@ -1,0 +1,21 @@
+{
+ "file": "bad_axeslist.h5",
+ "origin": "synthetic",
+ "note": "an axis attribute that is None",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the attribute \"non_index_axes\" of the group \"/df\" is not a list",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the attribute \"non_index_axes\" of the group \"/df\" is not a list",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

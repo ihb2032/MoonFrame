@@ -1,0 +1,21 @@
+{
+ "file": "bad_enc.h5",
+ "origin": "synthetic",
+ "note": "a latin-1 encoding",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the encoding \"latin-1\" named by the group \"/df\", which this reader does not decode",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the encoding \"latin-1\" named by the group \"/df\", which this reader does not decode",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

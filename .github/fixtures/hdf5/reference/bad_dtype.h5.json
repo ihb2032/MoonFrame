@@ -1,0 +1,21 @@
+{
+ "file": "bad_dtype.h5",
+ "origin": "synthetic",
+ "note": "a dtype attribute spelled over a member of another datatype",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: column \"s\": the dtype \"int64\" is spelled over a member of another datatype",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: column \"s\": the dtype \"int64\" is spelled over a member of another datatype",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

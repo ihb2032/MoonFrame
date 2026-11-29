@@ -1,0 +1,21 @@
+{
+ "file": "bad_kind2.h5",
+ "origin": "synthetic",
+ "note": "a kind attribute whose entry is None",
+ "bytes": 8584,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the dataset \"/df/table\": the attribute \"values_block_0_kind\" is not a list of column names",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the dataset \"/df/table\": the attribute \"values_block_0_kind\" is not a list of column names",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

@@ -1,0 +1,21 @@
+{
+ "file": "bad_tposed.h5",
+ "origin": "synthetic",
+ "note": "a table stored transposed",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the group \"/df\": a table stored transposed, its columns on axis 0, which this reader does not read",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the group \"/df\": a table stored transposed, its columns on axis 0, which this reader does not read",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

@@ -1,0 +1,15 @@
+{
+ "file": "h5_v3.h5",
+ "origin": "h5py",
+ "note": "a frame's group written from scratch under libver='latest': superblock 3, version 2 object headers, twelve attributes stored densely",
+ "bytes": 7433,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 219: an object storing its attributes densely (a fractal heap with a version 2 B-tree), which this reader does not read",
+   "call": "keys"
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "file": "bad_trunc.h5",
+ "origin": "synthetic",
+ "note": "cut 300 bytes short",
+ "bytes": 8292,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 40: the file ends at byte 8292 before the end-of-file address 8592 it names",
+   "call": "keys"
+  }
+ ]
+}

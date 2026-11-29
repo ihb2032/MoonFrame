@@ -1,0 +1,20 @@
+{
+ "file": "bad_count.h5",
+ "origin": "synthetic",
+ "note": "a compound datatype claiming 65535 members",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 3184: a compound datatype of 65535 members, more than its 344 bytes can spell",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 3184: a compound datatype of 65535 members, more than its 344 bytes can spell",
+   "key": "/df"
+  }
+ ]
+}

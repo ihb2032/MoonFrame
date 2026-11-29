@@ -1,0 +1,21 @@
+{
+ "file": "bad_axeslen.h5",
+ "origin": "synthetic",
+ "note": "an axis spelled as three values",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the attribute \"non_index_axes\" of the group \"/df\" does not spell an axis and its column labels",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the attribute \"non_index_axes\" of the group \"/df\" does not spell an axis and its column labels",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

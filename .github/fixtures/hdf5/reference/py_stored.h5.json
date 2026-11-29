@@ -1,0 +1,43 @@
+{
+ "file": "py_stored.h5",
+ "origin": "pandas",
+ "note": "column names that need the text escapes: a backslash, a line feed, non-ASCII, a quote",
+ "bytes": 6811,
+ "keys": ["/df"],
+ "tables": [
+  {
+   "key": "/df",
+   "rows": 1,
+   "source": "reference",
+   "columns": [
+    {
+     "name": "a\\b",
+     "dtype": "Float",
+     "cells": ["Float 3ff0000000000000"]
+    },
+    {
+     "name": "line\nbreak",
+     "dtype": "Float",
+     "cells": ["Float 4000000000000000"]
+    },
+    {
+     "name": "é",
+     "dtype": "Float",
+     "cells": ["Float 4008000000000000"]
+    },
+    {
+     "name": "日本",
+     "dtype": "Float",
+     "cells": ["Float 4010000000000000"]
+    },
+    {
+     "name": "q\"uote",
+     "dtype": "Float",
+     "cells": ["Float 4014000000000000"]
+    }
+   ]
+  }
+ ],
+ "refusals": [],
+ "reference_opens": true
+}

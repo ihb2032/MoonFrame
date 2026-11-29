@@ -1,0 +1,123 @@
+{
+ "file": "h5_soft.h5",
+ "origin": "h5py",
+ "note": "soft links /alias (absolute) and /rel (relative) to the table's group, read through; no keys of their own",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [
+  {
+   "key": "/df",
+   "rows": 3,
+   "source": "generator",
+   "columns": [
+    {
+     "name": "i",
+     "dtype": "Int",
+     "cells": ["Int 1", "Int 2", "Int 3"]
+    },
+    {
+     "name": "s",
+     "dtype": "String",
+     "cells": ["String \"a\"", "String \"bc\"", "Null"]
+    },
+    {
+     "name": "b",
+     "dtype": "Bool",
+     "cells": ["Bool true", "Bool false", "Bool true"]
+    },
+    {
+     "name": "d",
+     "dtype": "Timestamp",
+     "cells": ["Timestamp 1577882096789000", "Null", "Timestamp -1"]
+    },
+    {
+     "name": "t",
+     "dtype": "Duration",
+     "cells": ["Duration 1000000", "Null", "Duration 3000000"]
+    },
+    {
+     "name": "f",
+     "dtype": "Float",
+     "cells": ["Float 3ff8000000000000", "Null", "Float 4002000000000000"]
+    }
+   ]
+  },
+  {
+   "key": "/alias",
+   "rows": 3,
+   "source": "generator",
+   "columns": [
+    {
+     "name": "i",
+     "dtype": "Int",
+     "cells": ["Int 1", "Int 2", "Int 3"]
+    },
+    {
+     "name": "s",
+     "dtype": "String",
+     "cells": ["String \"a\"", "String \"bc\"", "Null"]
+    },
+    {
+     "name": "b",
+     "dtype": "Bool",
+     "cells": ["Bool true", "Bool false", "Bool true"]
+    },
+    {
+     "name": "d",
+     "dtype": "Timestamp",
+     "cells": ["Timestamp 1577882096789000", "Null", "Timestamp -1"]
+    },
+    {
+     "name": "t",
+     "dtype": "Duration",
+     "cells": ["Duration 1000000", "Null", "Duration 3000000"]
+    },
+    {
+     "name": "f",
+     "dtype": "Float",
+     "cells": ["Float 3ff8000000000000", "Null", "Float 4002000000000000"]
+    }
+   ]
+  },
+  {
+   "key": "/rel",
+   "rows": 3,
+   "source": "generator",
+   "columns": [
+    {
+     "name": "i",
+     "dtype": "Int",
+     "cells": ["Int 1", "Int 2", "Int 3"]
+    },
+    {
+     "name": "s",
+     "dtype": "String",
+     "cells": ["String \"a\"", "String \"bc\"", "Null"]
+    },
+    {
+     "name": "b",
+     "dtype": "Bool",
+     "cells": ["Bool true", "Bool false", "Bool true"]
+    },
+    {
+     "name": "d",
+     "dtype": "Timestamp",
+     "cells": ["Timestamp 1577882096789000", "Null", "Timestamp -1"]
+    },
+    {
+     "name": "t",
+     "dtype": "Duration",
+     "cells": ["Duration 1000000", "Null", "Duration 3000000"]
+    },
+    {
+     "name": "f",
+     "dtype": "Float",
+     "cells": ["Float 3ff8000000000000", "Null", "Float 4002000000000000"]
+    }
+   ]
+  }
+ ],
+ "refusals": [],
+ "reference_opens": false,
+ "reference_error": "KeyError: 'you cannot get attributes from this `NoAttrs` instance'"
+}

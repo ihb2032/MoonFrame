@@ -1,0 +1,15 @@
+{
+ "file": "bad_snod.h5",
+ "origin": "synthetic",
+ "note": "a symbol table node's signature broken",
+ "bytes": 8592,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 1504: the symbol table node does not start with the signature SNOD",
+   "call": "keys"
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "file": "bad_undef.h5",
+ "origin": "synthetic",
+ "note": "the root group's address undefined",
+ "bytes": 8592,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 64: the root group's symbol table entry names the undefined address",
+   "call": "keys"
+  }
+ ]
+}

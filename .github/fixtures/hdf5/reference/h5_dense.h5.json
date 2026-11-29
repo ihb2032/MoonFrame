@@ -1,0 +1,15 @@
+{
+ "file": "h5_dense.h5",
+ "origin": "h5py",
+ "note": "a group storing its links densely: a fractal heap with a version 2 B-tree",
+ "bytes": 7046,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 196: a group storing its links densely (a fractal heap with a version 2 B-tree), which this reader does not read",
+   "call": "keys"
+  }
+ ]
+}

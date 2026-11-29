@@ -1,0 +1,20 @@
+{
+ "file": "bad_v4bt.h5",
+ "origin": "synthetic",
+ "note": "a version 4 layout's index type patched to a version 2 B-tree",
+ "bytes": 3924,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3265: a dataset indexed by a version 2 B-tree, which this reader does not read",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3265: a dataset indexed by a version 2 B-tree, which this reader does not read",
+   "key": "/df"
+  }
+ ]
+}

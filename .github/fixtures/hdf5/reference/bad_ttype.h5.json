@@ -1,0 +1,15 @@
+{
+ "file": "bad_ttype.h5",
+ "origin": "synthetic",
+ "note": "a group's B-tree of another type",
+ "bytes": 8592,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 140: a version 1 B-tree of type 5 where a group's is type 0",
+   "call": "keys"
+  }
+ ]
+}

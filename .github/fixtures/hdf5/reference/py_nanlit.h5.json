@@ -1,0 +1,23 @@
+{
+ "file": "py_nanlit.h5",
+ "origin": "pandas",
+ "note": "the literal text nan with no missing value: kept as it is",
+ "bytes": 6615,
+ "keys": ["/df"],
+ "tables": [
+  {
+   "key": "/df",
+   "rows": 2,
+   "source": "reference",
+   "columns": [
+    {
+     "name": "s",
+     "dtype": "String",
+     "cells": ["String \"nan\"", "String \"abc\""]
+    }
+   ]
+  }
+ ],
+ "refusals": [],
+ "reference_opens": true
+}

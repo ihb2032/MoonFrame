@@ -1,0 +1,22 @@
+{
+ "file": "h5_v4_ea.h5",
+ "origin": "h5py",
+ "note": "a two-column table replaced under libver='latest': an unlimited extent: an extensible array",
+ "bytes": 4334,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3281: a dataset indexed by an extensible array, which this reader does not read",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 3281: a dataset indexed by an extensible array, which this reader does not read",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false,
+ "reference_error": "AssertionError: <class 'NoneType'>"
+}

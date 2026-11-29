@@ -1,0 +1,21 @@
+{
+ "file": "bad_extracol.h5",
+ "origin": "synthetic",
+ "note": "a block naming a column the axis attribute does not",
+ "bytes": 8592,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the group \"/df\": the block \"values_block_1\" names the column \"zz\", which the attribute \"non_index_axes\" does not name, or names once too often",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the group \"/df\": the block \"values_block_1\" names the column \"zz\", which the attribute \"non_index_axes\" does not name, or names once too often",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

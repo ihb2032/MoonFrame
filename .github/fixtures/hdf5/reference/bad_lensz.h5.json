@@ -1,0 +1,15 @@
+{
+ "file": "bad_lensz.h5",
+ "origin": "synthetic",
+ "note": "a length width of 3 bytes",
+ "bytes": 8592,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 14: lengths of 3 bytes, which this reader does not read",
+   "call": "keys"
+  }
+ ]
+}

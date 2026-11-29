@@ -1,0 +1,20 @@
+{
+ "file": "bad_zadler.h5",
+ "origin": "synthetic",
+ "note": "a chunk's Adler-32 trailer flipped",
+ "bytes": 8533,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 8456: a zlib stream that fails its Adler-32 checksum",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 8456: a zlib stream that fails its Adler-32 checksum",
+   "key": "/df"
+  }
+ ]
+}

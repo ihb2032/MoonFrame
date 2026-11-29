@@ -1,0 +1,21 @@
+{
+ "file": "bad_tabgrp.h5",
+ "origin": "synthetic",
+ "note": "a frame group whose table is a group",
+ "bytes": 6560,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 3128: the \"table\" of the group \"/df\" is not a dataset",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 3128: the \"table\" of the group \"/df\" is not a dataset",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

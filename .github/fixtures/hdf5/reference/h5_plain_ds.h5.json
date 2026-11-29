@@ -1,0 +1,20 @@
+{
+ "file": "h5_plain_ds.h5",
+ "origin": "h5py",
+ "note": "plain datasets and an empty group: no table",
+ "bytes": 4216,
+ "keys": [],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: the file holds no frame in the table format",
+   "key": null
+  },
+  {
+   "variant": "InvalidOperation",
+   "message": "hdf: the file holds no table under \"/numbers\"; its keys: none",
+   "key": "/numbers"
+  }
+ ]
+}

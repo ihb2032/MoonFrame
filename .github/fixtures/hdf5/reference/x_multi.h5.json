@@ -1,0 +1,21 @@
+{
+ "file": "x_multi.h5",
+ "origin": "pandas",
+ "note": "a MultiIndex frame",
+ "bytes": 7364,
+ "keys": ["/mi"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: \"/mi\" is a frame table with a multi-level index (table_type appendable_multiframe), whose index levels this reader does not carry",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: \"/mi\" is a frame table with a multi-level index (table_type appendable_multiframe), whose index levels this reader does not carry",
+   "key": "/mi"
+  }
+ ],
+ "reference_opens": true
+}

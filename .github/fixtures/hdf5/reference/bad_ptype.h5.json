@@ -1,0 +1,21 @@
+{
+ "file": "bad_ptype.h5",
+ "origin": "synthetic",
+ "note": "a pandas_type this reader does not read: no key",
+ "bytes": 8592,
+ "keys": [],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: \"/df\" holds an object of pandas_type \"sparse\", which this reader does not read",
+   "key": null
+  },
+  {
+   "variant": "Unsupported",
+   "message": "hdf: \"/df\" holds an object of pandas_type \"sparse\", which this reader does not read",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

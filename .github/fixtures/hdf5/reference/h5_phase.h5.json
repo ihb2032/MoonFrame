@@ -1,0 +1,15 @@
+{
+ "file": "h5_phase.h5",
+ "origin": "h5py",
+ "note": "a root header storing the attribute phase change thresholds, a group storing its links densely",
+ "bytes": 7098,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 216: a group storing its links densely (a fractal heap with a version 2 B-tree), which this reader does not read",
+   "call": "keys"
+  }
+ ]
+}

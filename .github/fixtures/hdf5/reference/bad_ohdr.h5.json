@@ -1,0 +1,15 @@
+{
+ "file": "bad_ohdr.h5",
+ "origin": "synthetic",
+ "note": "an object header of version 7",
+ "bytes": 8592,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "Unsupported",
+   "message": "hdf: byte 800: object header version 7, which this reader does not read",
+   "call": "keys"
+  }
+ ]
+}

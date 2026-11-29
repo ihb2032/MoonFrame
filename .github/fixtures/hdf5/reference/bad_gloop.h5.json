@@ -1,0 +1,15 @@
+{
+ "file": "bad_gloop.h5",
+ "origin": "synthetic",
+ "note": "a group's B-tree node its own child",
+ "bytes": 8592,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 136: a version 1 B-tree node that is its own descendant",
+   "call": "keys"
+  }
+ ]
+}

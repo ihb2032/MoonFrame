@@ -1,0 +1,15 @@
+{
+ "file": "bad_eof.h5",
+ "origin": "synthetic",
+ "note": "an end-of-file address past the file",
+ "bytes": 8592,
+ "keys": null,
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: byte 40: the file ends at byte 8592 before the end-of-file address 8600 it names",
+   "call": "keys"
+  }
+ ]
+}

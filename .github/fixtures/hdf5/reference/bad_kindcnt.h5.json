@@ -1,0 +1,21 @@
+{
+ "file": "bad_kindcnt.h5",
+ "origin": "synthetic",
+ "note": "a kind attribute naming two columns for a one-value member",
+ "bytes": 8600,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the dataset \"/df/table\": the member \"values_block_0\" holds 1 values a row where its kind attribute names 2 columns",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the dataset \"/df/table\": the member \"values_block_0\" holds 1 values a row where its kind attribute names 2 columns",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

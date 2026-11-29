@@ -1,0 +1,21 @@
+{
+ "file": "bad_kindnone.h5",
+ "origin": "synthetic",
+ "note": "a kind attribute naming no column",
+ "bytes": 8584,
+ "keys": ["/df"],
+ "tables": [],
+ "refusals": [
+  {
+   "variant": "ParseError",
+   "message": "hdf: the dataset \"/df/table\": the attribute \"values_block_0_kind\" names no column",
+   "key": null
+  },
+  {
+   "variant": "ParseError",
+   "message": "hdf: the dataset \"/df/table\": the attribute \"values_block_0_kind\" names no column",
+   "key": "/df"
+  }
+ ],
+ "reference_opens": false
+}

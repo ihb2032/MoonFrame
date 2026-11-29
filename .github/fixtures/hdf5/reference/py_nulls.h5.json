@@ -1,0 +1,33 @@
+{
+ "file": "py_nulls.h5",
+ "origin": "pandas",
+ "note": "a float column of nothing but NaN, a text column of nothing but missing values",
+ "bytes": 7597,
+ "keys": ["/df"],
+ "tables": [
+  {
+   "key": "/df",
+   "rows": 3,
+   "source": "reference",
+   "columns": [
+    {
+     "name": "f",
+     "dtype": "Float",
+     "cells": ["Null", "Null", "Null"]
+    },
+    {
+     "name": "s",
+     "dtype": "String",
+     "cells": ["Null", "Null", "Null"]
+    },
+    {
+     "name": "k",
+     "dtype": "Int",
+     "cells": ["Int 1", "Int 2", "Int 3"]
+    }
+   ]
+  }
+ ],
+ "refusals": [],
+ "reference_opens": true
+}

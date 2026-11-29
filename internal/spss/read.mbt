@@ -25,10 +25,15 @@ fn family(format : Int32) -> Family {
 }
 
 ///|
+/// The days between 14 October 1582 and 1970-01-01: what a date's seconds
+/// since the former leave to spell days since the latter.
+const EPOCH_DAYS : Int64 = 141428L
+
+///|
 /// The microseconds between 14 October 1582 and 1970-01-01: what a
 /// datetime's seconds since the former leave to spell microseconds
 /// since the latter.
-const EPOCH_MICROS : Int64 = 12219379200000000L
+const EPOCH_MICROS : Int64 = EPOCH_DAYS * 86400L * 1000000L
 
 ///|
 /// The days since 1970-01-01 a date-format cell names, when its number
@@ -43,7 +48,7 @@ fn whole_days(seconds : Double) -> Int64? {
   if days < -9000000000000000000.0 || days > 9000000000000000000.0 {
     return None
   }
-  Some(days.to_int64() - 141428L)
+  Some(days.to_int64() - EPOCH_DAYS)
 }
 
 ///|
@@ -115,7 +120,8 @@ fn is_missing(text : String, missing : Array[String]) -> Bool {
 ///   as stored;
 /// - a string variable, however many eight-byte segments or very long
 ///   string segments it spans: `String`, its trailing blanks cut — an
-///   all-blank cell is the empty string, never missing.
+///   all-blank cell is the empty string, never missing. A NUL byte inside
+///   a string cell is dropped, and the bytes after it stay.
 ///
 /// The system-missing value, and a cell the variable declares missing
 /// (up to three values, or a range and a value), read as null. Value

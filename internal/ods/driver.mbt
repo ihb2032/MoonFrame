@@ -224,18 +224,23 @@ fn Book::attribute(
 
 ///|
 /// The refusal for a sheet made to hold more cells than the budget: the
-/// repeat attribute that did it is named where one did.
-fn Sheet::too_big(self : Sheet, book : Book) -> @types.DataError {
+/// repeat attribute that did it is named where one did, and a charge that
+/// crossed the package's whole budget after other sheets had spent part of
+/// it names the workbook's sheets rather than the one sheet.
+fn Sheet::too_big(
+  self : Sheet,
+  book : Book,
+  by_package : Bool,
+) -> @types.DataError {
   let grant = "than this reader grants a package of \{book.size} bytes (\{book.budget})"
+  let subject = if by_package && book.held > 0L {
+    "the workbook's sheets"
+  } else {
+    "sheet \"\{cut(self.name, 64)}\""
+  }
   match self.cause {
-    Some(attr) =>
-      attr.refusal(
-        "would make sheet \"\{cut(self.name, 64)}\" hold more cells \{grant}",
-      )
-    None =>
-      bad(
-        "ods: content.xml: sheet \"\{cut(self.name, 64)}\" holds more cells \{grant}",
-      )
+    Some(attr) => attr.refusal("would make \{subject} hold more cells \{grant}")
+    None => bad("ods: content.xml: \{subject} holds more cells \{grant}")
   }
 }
 
@@ -550,11 +555,11 @@ fn Book::close_row(self : Book, row : OpenRow) -> Unit raise @types.DataError {
   let rows = first + row.repeat
   let width = if sheet.width > row.last { sheet.width } else { row.last }
   let held = self.held + row.placed.length().to_int64() * row.repeat
-  if rows > self.budget ||
-    width > self.budget ||
-    rows * width > self.budget ||
-    held > self.budget {
-    raise sheet.too_big(self)
+  if rows > self.budget || width > self.budget || rows * width > self.budget {
+    raise sheet.too_big(self, false)
+  }
+  if held > self.budget {
+    raise sheet.too_big(self, true)
   }
   // Every position is below the budget, so each fits the 32-bit index it
   // is stored as.

@@ -133,7 +133,7 @@ test "the budget is the workbook's: a sheet spends what the sheets after it may 
   refusal_is(
     bytes,
     "ParseError",
-    "ods: content.xml byte \{at}: the table:number-rows-repeated attribute \"40000\" would make sheet \"B\" hold more cells than this reader grants a package of \{bytes.length()} bytes (\{budget})",
+    "ods: content.xml byte \{at}: the table:number-rows-repeated attribute \"40000\" would make the workbook's sheets hold more cells than this reader grants a package of \{bytes.length()} bytes (\{budget})",
   )
   // Each sheet on its own is within the budget its package is granted.
   assert_eq(sheet_grid(body_package(first)).cells().length(), 40001)

@@ -406,7 +406,7 @@ test "the refusal for a sheet past its budget names the attribute where there is
   }
   let grant = "than this reader grants a package of 10 bytes (65616)"
   assert_eq(
-    sheet.too_big(book).message(),
+    sheet.too_big(book, false).message(),
     "Parse error: ods: content.xml: sheet \"Wide\" holds more cells \{grant}",
   )
   let named = Sheet::{
@@ -414,12 +414,12 @@ test "the refusal for a sheet past its budget names the attribute where there is
     cause: Some(attr("table:number-rows-repeated", "70000")),
   }
   assert_eq(
-    named.too_big(book).message(),
+    named.too_big(book, false).message(),
     "Parse error: ods: content.xml byte 7: the table:number-rows-repeated attribute \"70000\" would make sheet \"Wide\" hold more cells \{grant}",
   )
   let long = Sheet::{ ..sheet, name: "n".repeat(70), }
   assert_eq(
-    long.too_big(book).message(),
+    long.too_big(book, false).message(),
     "Parse error: ods: content.xml: sheet \"\{"n".repeat(64)}\" holds more cells \{grant}",
   )
 }

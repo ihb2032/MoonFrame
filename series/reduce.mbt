@@ -483,19 +483,7 @@ fn reduce_median(
         } else {
           let lo = vals[m / 2 - 1]
           let hi = vals[m / 2]
-          // Average the two middle values. The precise `(lo + hi) / 2` is kept for
-          // the common case, but two near-`Double`-max middles overflow their sum
-          // to ±Inf before the halving — even though the median lies between them
-          // and is always finite. Halve first in that case (each half stays in
-          // range). A genuinely infinite middle keeps `(lo + hi) / 2`'s result.
-          let sum = lo + hi
-          @types.Scalar::Float(
-            if sum.is_inf() {
-              lo / 2.0 + hi / 2.0
-            } else {
-              sum / 2.0
-            },
-          )
+          @types.Scalar::Float(@numeric.midpoint(lo, hi))
         }
       }
     }
@@ -581,16 +569,7 @@ fn reduce_quantile(
                 if lo_idx == hi_idx {
                   lower
                 } else {
-                  // The median's overflow rule: two near-`Double`-max
-                  // neighbours overflow their sum before the halving, so halve
-                  // first when it has — the true midpoint lies between them
-                  // and is finite.
-                  let sum = lower + higher
-                  if sum.is_inf() {
-                    lower / 2.0 + higher / 2.0
-                  } else {
-                    sum / 2.0
-                  }
+                  @numeric.midpoint(lower, higher)
                 }
             },
           )

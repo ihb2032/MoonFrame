@@ -875,6 +875,13 @@ test "median is the middle of the sorted non-null cells, always Float" {
 }
 
 ///|
+test "median of two Double::max cells stays finite" {
+  let max = 1.7976931348623157e308
+  let df = DataFrame::DataFrame([Series::from_floats("x", [max, max])])
+  assert_eq(whole(df, @expr.col("x").median()), @types.Scalar::Float(max))
+}
+
+///|
 test "median propagates NaN, skips nulls, all-missing is null" {
   let nan = @double.not_a_number
   // NaN propagates — the sum / mean rule, not the min / max skip: a window

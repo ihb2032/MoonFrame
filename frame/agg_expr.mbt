@@ -191,14 +191,16 @@ pub fn GroupedDataFrame::agg(
     }
     // Build the output column, typed from the cells themselves: a mixed
     // `Int`/`Float` result promotes to `Float` (the arithmetic engine's
-    // rule), the first non-null cell then fixes the variant, and an all-valid
-    // numeric result converges onto `Numeric`. So a `map(...)`-wrapped
-    // reduction whose closure returns a dtype other than its input column's
-    // is typed by what it actually produced — not by the empty-scope
-    // `probe`, which never ran the closure; the probe types only zero groups
-    // and all-null results, where the reduction's own declared dtype is the
-    // right witness (an all-null `Map` result is typed by its leftmost
-    // input's dtype — the closure never ran, so no other witness exists).
+    // rule), the first cell that *names* a dtype then fixes the variant (a
+    // null or a nested cell whose shape leaves a position unnamed names
+    // none), and an all-valid numeric result converges onto `Numeric`. So a
+    // `map(...)`-wrapped reduction whose closure returns a dtype other than
+    // its input column's is typed by what it actually produced — not by the
+    // empty-scope `probe`, which never ran the closure; the probe types only
+    // zero groups and results that name no dtype, where the reduction's own
+    // declared dtype is the right witness (an all-null `Map` result is typed
+    // by its leftmost input's dtype — the closure never ran, so no other
+    // witness exists).
     let cells = @kernel.promote_mixed_int_float(cells)
     let witness = match @kernel.infer_cells_dtype(cells) {
       Some(p) => p

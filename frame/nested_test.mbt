@@ -404,6 +404,69 @@ test "a grouped extremum and count read nested cells" {
 }
 
 ///|
+test "an unnamed nested cell does not fix the result dtype" {
+  // A `List(Int)` column whose first grouped / windowed cell is the empty
+  // list: the empty list names no dtype, so the later naming cell (or the
+  // declared column dtype when no cell names one) decides the output
+  // instead of the builder being handed `List(Null)`.
+  let df = DataFrame::DataFrame([
+    Series::from_strings("k", ["a", "a", "b"]),
+    Series::from_scalars(
+      "l",
+      [lv([]), ints([4]), ints([1])],
+      dtype=@types.DataType::List(@types.DataType::Int),
+    ),
+  ])
+  let grouped = df
+    .group_by([@expr.col("k")])
+    .agg([
+      @expr.col("l").first().with_alias("first"),
+      @expr.col("l").min().with_alias("lo"),
+    ])
+  assert_eq(
+    grouped.get_column("first").dtype(),
+    @types.DataType::List(@types.DataType::Int),
+  )
+  assert_eq(grouped.get_column("first").to_scalars().copy(), [lv([]), ints([1])])
+  assert_eq(grouped.get_column("lo").to_scalars().copy(), [lv([]), ints([1])])
+  // The same first-cell shape through a window: the stitched cells name
+  // the dtype from the group that has one, and the empty group stays [].
+  let windowed = df.with_columns([
+    @expr.col("l").first().over([@expr.col("k")]).with_alias("first"),
+  ])
+  assert_eq(
+    windowed.get_column("first").dtype(),
+    @types.DataType::List(@types.DataType::Int),
+  )
+  assert_eq(windowed.get_column("first").to_scalars().copy(), [
+    lv([]),
+    lv([]),
+    ints([1]),
+  ])
+  // A struct whose first field is null names no dtype either: a later
+  // struct's fully named shape decides, and the null field stays a null.
+  let sdf = DataFrame::DataFrame([
+    Series::from_strings("k", ["a", "b"]),
+    Series::from_scalars(
+      "s",
+      [
+        sv(@types.Scalar::Int(1), @types.Scalar::Null),
+        sv(@types.Scalar::Int(2), @types.Scalar::String("x")),
+      ],
+      dtype=struct_dtype(),
+    ),
+  ])
+  let sfirst = sdf
+    .group_by([@expr.col("k")])
+    .agg([@expr.col("s").first().with_alias("first")])
+  assert_eq(sfirst.get_column("first").dtype(), struct_dtype())
+  assert_eq(sfirst.get_column("first").to_scalars().copy(), [
+    sv(@types.Scalar::Int(1), @types.Scalar::Null),
+    sv(@types.Scalar::Int(2), @types.Scalar::String("x")),
+  ])
+}
+
+///|
 test "a struct column rides the same verbs" {
   let df = DataFrame::DataFrame([
     struct_column("s"),

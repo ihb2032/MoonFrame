@@ -332,7 +332,7 @@ fn deleted_rows(
       )
   }
   let rows = if deletion.bitmap {
-    roaring_members(bytes, path)
+    roaring_members(bytes, path, fragment.rows)
   } else {
     arrow_deletion_rows(bytes, path, fragment.rows)
   }

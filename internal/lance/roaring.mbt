@@ -20,6 +20,24 @@ const ROARING_OFFSETS_FROM : Int32 = 4
 const ARRAY_MAX : Int32 = 4096
 
 ///|
+/// Append one marked row, refusing a position the fragment does not hold —
+/// before it reaches the array, so a bitmap cannot ask for more rows than
+/// the fragment has.
+fn push_member(
+  out : Array[Int64],
+  row : Int64,
+  max_rows : Int64,
+  path : String,
+) -> Unit raise @types.DataError {
+  if row >= max_rows {
+    raise malformed(
+      "the deletion file \"\{path}\": row \{row} of a fragment of \{max_rows} rows",
+    )
+  }
+  out.push(row)
+}
+
+///|
 /// The members of a Roaring bitmap of 32-bit integers, in increasing
 /// order — the portable serialization: a cookie; when it names one, the
 /// bitset of run containers, one bit a container, right after it; for each
@@ -29,10 +47,12 @@ const ARRAY_MAX : Int32 = 4096
 /// each its sorted 16-bit values, an 8,192-byte bitmap, or runs of a first
 /// value and a length less one. A cookie of another kind, a count the
 /// bytes cannot hold, keys out of order and a container that does not hold
-/// together are refused.
+/// together are refused. A mark at or past `max_rows` is refused before it
+/// is pushed, so a bitmap cannot ask for more rows than the fragment holds.
 fn roaring_members(
   bytes : Bytes,
   path : String,
+  max_rows : Int64,
 ) -> Array[Int64] raise @types.DataError {
   let size = bytes.length()
   if size < 8 {
@@ -125,7 +145,7 @@ fn roaring_members(
         }
         last_end = last
         for k = 0L; k <= stored; k = k + 1 {
-          out.push(base + start + k)
+          push_member(out, base + start + k, max_rows, path)
         }
       }
     } else if card <= ARRAY_MAX {
@@ -143,7 +163,7 @@ fn roaring_members(
           )
         }
         previous = value
-        out.push(base + value)
+        push_member(out, base + value, max_rows, path)
       }
       cursor = cursor + card * 2
     } else {
@@ -158,7 +178,12 @@ fn roaring_members(
         for bit = 0; bit < 64; bit = bit + 1 {
           if ((bits >> bit) & 1UL) == 1UL {
             seen = seen + 1
-            out.push(base + (word * 64 + bit).to_int64())
+            push_member(
+              out,
+              base + (word * 64 + bit).to_int64(),
+              max_rows,
+              path,
+            )
           }
         }
       }

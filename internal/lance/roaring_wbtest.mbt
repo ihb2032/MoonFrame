@@ -3,10 +3,16 @@
 // together.
 
 ///|
-/// The text `roaring_members` refuses `bytes` with.
-fn roaring_text(bytes : Bytes) -> String {
+/// The most rows these fixtures' fragments hold: past every 32-bit Roaring
+/// position, so the mark bound never fires unless a test sets it.
+const TEST_MAX : Int64 = 4294967296L
+
+///|
+/// The text `roaring_members` refuses `bytes` with when the fragment holds
+/// `max_rows` rows.
+fn roaring_text_at(bytes : Bytes, max_rows : Int64) -> String {
   let outcome : Result[Array[Int64], @types.DataError] = Ok(
-    roaring_members(bytes, "d"),
+    roaring_members(bytes, "d", max_rows),
   ) catch {
     e => Err(e)
   }
@@ -14,6 +20,12 @@ fn roaring_text(bytes : Bytes) -> String {
     Ok(_) => "read"
     Err(error) => error.message()
   }
+}
+
+///|
+/// The text `roaring_members` refuses `bytes` with.
+fn roaring_text(bytes : Bytes) -> String {
+  roaring_text_at(bytes, TEST_MAX)
 }
 
 ///|
@@ -122,7 +134,7 @@ fn no_runs(containers : Array[(Int32, Int32, Array[Int32])]) -> Bytes {
 ///|
 test "an array container's values are its members, above its key" {
   let bytes = no_runs([(0, 1, [5]), (1, 1, [0])])
-  @test.assert_eq(roaring_members(bytes, "d"), [5L, 65536L])
+  @test.assert_eq(roaring_members(bytes, "d", TEST_MAX), [5L, 65536L])
 }
 
 ///|
@@ -206,14 +218,16 @@ fn runs(runs : Array[(Int32, Int32)]) -> Bytes {
 
 ///|
 test "a run container's runs are its members, a length less one each" {
-  @test.assert_eq(roaring_members(runs([(5, 2)]), "d"), [5L, 6L, 7L])
-  @test.assert_eq(roaring_members(runs([(0, 0)]), "d"), [0L])
-  @test.assert_eq(roaring_members(runs([(65535, 0)]), "d"), [65535L])
+  @test.assert_eq(roaring_members(runs([(5, 2)]), "d", TEST_MAX), [5L, 6L, 7L])
+  @test.assert_eq(roaring_members(runs([(0, 0)]), "d", TEST_MAX), [0L])
+  @test.assert_eq(roaring_members(runs([(65535, 0)]), "d", TEST_MAX), [65535L])
 }
 
 ///|
 test "a run container allows runs that touch, and refuses ones that overlap" {
-  @test.assert_eq(roaring_members(runs([(0, 1), (2, 1)]), "d"), [0L, 1L, 2L, 3L])
+  @test.assert_eq(roaring_members(runs([(0, 1), (2, 1)]), "d", TEST_MAX), [
+    0L, 1L, 2L, 3L,
+  ])
   @test.assert_eq(
     roaring_text(runs([(0, 2), (2, 0)])),
     "Parse error: lance: the deletion file \"d\": a run that overlaps the one before it",
@@ -221,6 +235,16 @@ test "a run container allows runs that touch, and refuses ones that overlap" {
   @test.assert_eq(
     roaring_text(runs([(5, 0), (5, 0)])),
     "Parse error: lance: the deletion file \"d\": a run that overlaps the one before it",
+  )
+}
+
+///|
+test "a mark at or past the fragment's rows is refused before it is pushed" {
+  @test.assert_eq(roaring_members(runs([(5, 0)]), "d", 6L), [5L])
+  assert_true(
+    roaring_text_at(runs([(5, 0)]), 5L).contains(
+      "row 5 of a fragment of 5 rows",
+    ),
   )
 }
 
@@ -333,7 +357,7 @@ fn five_containers() -> Bytes {
 
 ///|
 test "a bitmap of several containers reads each kind in order" {
-  @test.assert_eq(roaring_members(five_containers(), "d"), [
+  @test.assert_eq(roaring_members(five_containers(), "d", TEST_MAX), [
     1L, 2L, 3L, 4L, 65541L, 65542L, 65543L, 65544L, 65545L, 131082L, 196608L, 262147L,
   ])
 }

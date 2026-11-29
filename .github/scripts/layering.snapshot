@@ -37,6 +37,8 @@ internal/kernel -> internal/numeric
 internal/kernel -> internal/text
 internal/kernel -> series
 internal/kernel -> types
+internal/lance -> series
+internal/lance -> types
 internal/ods -> types
 internal/orc -> series
 internal/orc -> types
@@ -65,6 +67,7 @@ io -> internal/fwf
 io -> internal/hdf5
 io -> internal/iceberg
 io -> internal/ipc
+io -> internal/lance
 io -> internal/numeric
 io -> internal/ods
 io -> internal/orc

@@ -1094,6 +1094,8 @@ fn read_ipc(String, projection? : Array[String]) -> @frame.DataFrame raise @type
 fn read_ipc(String, projection? : Array[String]) -> @frame.DataFrame raise @types.DataError <- root
 fn read_json(String, options? : @io.JsonReadOptions) -> @frame.DataFrame raise @types.DataError <- root
 fn read_json(String, options? : JsonReadOptions) -> @frame.DataFrame raise @types.DataError <- io
+fn read_lance(String, projection? : Array[String]) -> @frame.DataFrame raise @types.DataError <- io
+fn read_lance(String, projection? : Array[String]) -> @frame.DataFrame raise @types.DataError <- root
 fn read_ndjson(String, options? : @io.JsonReadOptions) -> @frame.DataFrame raise @types.DataError <- root
 fn read_ndjson(String, options? : JsonReadOptions) -> @frame.DataFrame raise @types.DataError <- io
 fn read_orc(String, projection? : Array[String]) -> @frame.DataFrame raise @types.DataError <- io

@@ -165,6 +165,8 @@ s#(moonbitlang|moonbit-community|moonbitstack)/([A-Za-z0-9_.-]+)@[0-9][0-9a-zA-Z
 s/(vega|vega-lite|vega-embed)@[0-9][0-9a-zA-Z.+]*/\1/g
 s/UCD[[:space:]]version[[:space:]]*[0-9.]+//g
 s/Vega-Lite[[:space:]]+[0-9][0-9.]*//g
+s/pylance[[:space:]=]+[0-9][0-9a-zA-Z.+]*//g
+s/pyarrow[[:space:]]+[0-9][0-9a-zA-Z.+]*//g
 '
 
 prose=$(git ls-files '*.md' |

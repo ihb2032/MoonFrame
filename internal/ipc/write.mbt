@@ -32,6 +32,14 @@ const METADATA_VERSION : Int32 = 4
 const DECIMAL_PRECISION_MAX : Int32 = 38
 
 ///|
+/// The window an all-null (or zero-row) first batch's decimal column
+/// starts at: no cell named a magnitude, so the precision is seeded at
+/// the width an `INT64` unscaled integer holds, not the one digit a
+/// null's absence of digits would name — a later batch's values then sit
+/// inside a window a decimal column actually uses.
+const DECIMAL_SEED_PRECISION : Int32 = 18
+
+///|
 /// The name a list's child field carries, the one every Arrow writer
 /// gives it.
 const LIST_ITEM : String = "item"
@@ -87,7 +95,7 @@ fn arrow_type_of(
         }
         Decimal(precision, scale)
       } else {
-        let (precision, scale) = decimal_window(cells, column)
+        let (precision, scale) = decimal_window(cells, column, seed=true)
         Decimal(precision, scale)
       }
     List(element) => {
@@ -192,9 +200,14 @@ fn decimal_parts(
 fn decimal_window(
   cells : Array[@types.Scalar],
   column : String,
+  seed~ : Bool = false,
 ) -> (Int32, Int32) raise @types.DataError {
   let mut scale = 0
   let mut lifted = 0
+  // Whether any cell named a magnitude at all: a null (or a zero, whose
+  // digits say nothing about the window) leaves the precision to the
+  // seed below.
+  let mut constrained = false
   for cell in cells {
     if cell is Decimal(value) {
       let (digits, exponent) = decimal_parts(value, column)
@@ -206,11 +219,24 @@ fn decimal_window(
       if reach > lifted {
         lifted = reach
       }
+      if !value.is_zero() {
+        constrained = true
+      }
     }
   }
   // The most fraction digits a cell counts, lifted to at least one digit
-  // more than the scale, so the scale never passes the precision.
-  let precision = if lifted + scale > scale + 1 {
+  // more than the scale, so the scale never passes the precision. With
+  // no magnitude in a batch that decides the window, the width an INT64
+  // unscaled integer holds is the seed a later batch's values sit
+  // inside; a batch checked against an already-decided window measures
+  // nothing but its own cells, so a null batch always fits.
+  let precision = if seed && !constrained {
+    if scale + 1 > DECIMAL_SEED_PRECISION {
+      scale + 1
+    } else {
+      DECIMAL_SEED_PRECISION
+    }
+  } else if lifted + scale > scale + 1 {
     lifted + scale
   } else {
     scale + 1

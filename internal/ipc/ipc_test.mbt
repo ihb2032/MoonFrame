@@ -215,6 +215,42 @@ test "a decimal column's window is the first batch's, and a later batch's cells 
 }
 
 ///|
+test "an all-null first decimal batch seeds a window a later batch fits" {
+  // A first batch of nulls names no magnitude, so the column's precision
+  // is seeded at the width an INT64 unscaled integer holds. A later
+  // batch's two-digit cell then sits inside the window instead of being
+  // refused against a one-digit one.
+  let sink = @ipc.IpcSink::sink(None, file=false)
+  let nulls = @series.Series::from_scalars(
+    "d",
+    [@types.Scalar::Null, @types.Scalar::Null],
+    dtype=@types.DataType::Decimal,
+  )
+  sink.push([nulls])
+  sink.push([decimals("d", ["7", "-12"])])
+  let (columns, rows) = @ipc.read_ipc_frame(sink.finish(), None)
+  assert_eq(rows, 4L)
+  assert_eq(columns[0].1.to_scalars().copy(), [
+    @types.Scalar::Null,
+    @types.Scalar::Null,
+    @types.Scalar::Decimal(@types.Dec128::parse_opt("7").unwrap()),
+    @types.Scalar::Decimal(@types.Dec128::parse_opt("-12").unwrap()),
+  ])
+  // A later batch of nulls under an already-decided narrow window still
+  // fits: the seed applies only to the batch that decides the window.
+  let narrow = @ipc.IpcSink::sink(None, file=false)
+  narrow.push([decimals("d", ["1.50"])])
+  narrow.push([nulls])
+  let (tail, tail_rows) = @ipc.read_ipc_frame(narrow.finish(), None)
+  assert_eq(tail_rows, 3L)
+  assert_eq(tail[0].1.to_scalars().copy(), [
+    @types.Scalar::Decimal(@types.Dec128::parse_opt("1.50").unwrap()),
+    @types.Scalar::Null,
+    @types.Scalar::Null,
+  ])
+}
+
+///|
 test "a decimal cell with no fixed-point spelling refuses the write" {
   let nan = @series.Series::from_scalars(
     "d",

@@ -72,6 +72,18 @@ test "a bitmap whose containers its bytes cannot hold is refused" {
     roaring_text(bytes_of(units)),
     "Parse error: lance: the deletion file \"d\": a bitmap of 3 containers in 8 bytes",
   )
+  // One container whose description fits but whose offset word does not.
+  let units = word32(12346)
+  for unit in word32(1) {
+    units.push(unit)
+  }
+  for _ in 0..<7 {
+    units.push(0)
+  }
+  @test.assert_eq(
+    roaring_text(bytes_of(units)),
+    "Parse error: lance: the deletion file \"d\": a bitmap of 1 containers in 15 bytes",
+  )
 }
 
 ///|

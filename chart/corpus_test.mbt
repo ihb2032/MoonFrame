@@ -721,7 +721,7 @@ fn corpus_specs() -> Array[(String, @chart.ChartSpec)] {
     (
       "channel_modifier_narrowing.json",
       // Modifiers outside the channel's own arm set are dropped: `order`'s
-      // sort is the bare SortOrder (a by-field sort is dropped), a
+      // sort is the bare sort-order enum (a by-field sort is dropped), a
       // secondary channel's bin arm is null alone, and the time channel
       // carries its full Sort union but no "binned" marker.
       @chart.ChartSpec::of(

@@ -1376,7 +1376,7 @@ test "a type override outside the channel's type union refuses" {
 ///|
 test "bin and sort keep only the arms the channel's definition carries" {
   let df = channel_df()
-  // `order`'s sort is the bare SortOrder: a by-field sort is dropped, an
+  // `order`'s sort is the bare sort-order enum: a by-field sort is dropped, an
   // order survives.
   let by_field = format_channel(
     df,

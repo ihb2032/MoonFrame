@@ -41,7 +41,7 @@ fn channel_dtype(
 /// modifiers — `aggregate`, `bin`, `timeUnit`, `sort`, `stack`,
 /// `bandPosition`, `title`, `format` — each present only when set *and*
 /// admitted by the channel's own field definition: `order`'s sort is the
-/// bare `SortOrder` (ascending / descending) alone, a secondary channel
+/// bare sort-order enum (ascending / descending) alone, a secondary channel
 /// carries no bin at all, the `time` channel and a facet's field definition
 /// carry no `"binned"` marker, a `latitude` / `longitude` channel carries
 /// no bin and types its field `"quantitative"` by the schema's const, and
@@ -351,7 +351,7 @@ fn bin_fits_channel(key : String, bin : VegaBin) -> Bool {
 
 ///|
 /// Whether a channel's field definition admits this `sort` form. `order`'s
-/// definition (`OrderFieldDef`) types its `sort` as the bare `SortOrder` —
+/// definition (`OrderFieldDef`) types its `sort` as the bare enum —
 /// `"ascending"` / `"descending"` alone — while every channel
 /// `allows_sort_key` names otherwise carries the schema's full `Sort`
 /// union. A form outside the channel's union is dropped at emission, the
@@ -411,7 +411,7 @@ fn allows_condition_key(key : String) -> Bool {
 /// Whether the channel's field definition admits a `sort`: the primary
 /// positions, the offsets, the polar pair, the time channel, the
 /// mark-property family, and `order` (whose definition admits the bare
-/// `SortOrder` arms alone — `sort_fits_channel` narrows it). A secondary,
+/// sort-order arms alone — `sort_fits_channel` narrows it). A secondary,
 /// lat/long, string, or detail / key definition has no `sort` property.
 fn allows_sort_key(key : String) -> Bool {
   key == "x" ||

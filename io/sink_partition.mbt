@@ -166,13 +166,7 @@ fn PartFile::push(
       if !self.started {
         self.text.write_string(format_csv(frame, options~))
       } else {
-        let later = CsvWriteOptions::CsvWriteOptions(
-          header=false,
-          delimiter=options.delimiter,
-          null_value=options.null_value,
-          sanitize_formulas=options.sanitize_formulas,
-          line_terminator=options.line_terminator,
-        )
+        let later = without_header(options)
         self.text.write_string(format_csv(frame, options=later))
       }
     Ndjson => self.text.write_string(format_ndjson(frame))

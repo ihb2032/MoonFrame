@@ -173,7 +173,7 @@ pub fn parse_fwf(
         column.push(Some(cell))
       }
     }
-    columns.push(probed_text_column(name, column))
+    columns.push(probed_text_column(name, column, allow_nonfinite=true))
   }
   @frame.DataFrame::from_parts(columns, cells.length() - first)
 }

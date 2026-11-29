@@ -66,6 +66,21 @@ pub fn CsvWriteOptions::CsvWriteOptions(
 }
 
 ///|
+/// The same options with the header line left off: a later batch of a
+/// streaming sink, whose first batch carried the header.
+fn without_header(
+  options : CsvWriteOptions,
+) -> CsvWriteOptions raise @types.DataError {
+  CsvWriteOptions::CsvWriteOptions(
+    header=false,
+    delimiter=options.delimiter,
+    null_value=options.null_value,
+    sanitize_formulas=options.sanitize_formulas,
+    line_terminator=options.line_terminator,
+  )
+}
+
+///|
 /// Render a `DataFrame` as a CSV string.
 ///
 /// - Header (when `options.header == true`): column names joined by

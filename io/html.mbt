@@ -926,7 +926,7 @@ fn html_frame(table : Table) -> @frame.DataFrame? raise @types.DataError {
     // A number's commas come out for the typing alone: a column that ends
     // a text column keeps the text as the document wrote it.
     let plain = cells.map(cell => cell.map(ungrouped))
-    let column = probed_text_column(name, plain)
+    let column = probed_text_column(name, plain, allow_nonfinite=true)
     if column.dtype() is @types.DataType::String {
       columns.push(@series.Series::from_string_options(name, cells))
     } else {

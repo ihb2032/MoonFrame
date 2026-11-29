@@ -132,13 +132,7 @@ pub fn sink_csv(
     None => ()
   }
   let rows = StringBuilder()
-  let later = CsvWriteOptions::CsvWriteOptions(
-    header=false,
-    delimiter=options.delimiter,
-    null_value=options.null_value,
-    sanitize_formulas=options.sanitize_formulas,
-    line_terminator=options.line_terminator,
-  )
+  let later = without_header(options)
   let stream = lf.collect_batches(optimizations~)
   let mut first = true
   while true {

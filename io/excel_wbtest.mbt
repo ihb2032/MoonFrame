@@ -432,6 +432,15 @@ test "a sheet whose placed cells span an unaccountable range refuses before allo
     m ==
     "excel: sheet \"S\" asks for 17179869184 cells over 1048576 rows and 16384 columns, past the 73728 this reader grants a workbook of 1024 bytes; its 2 placed cells do not account for that range",
   )
+  // The same workbook through the entry: the bytes it writes are small,
+  // and the sheet they hold is refused before its grid is allocated.
+  let written = excel_book_bytes(workbook)
+  let by_entry = Ok(ignore(parse_excel(written))) catch { e => Err(e) }
+  assert_true(
+    by_entry
+    is Err(@types.DataError::ParseError(@types.ParseErrorDetail::Message(m))) &&
+    m.contains("asks for 17179869184 cells over 1048576 rows and 16384 columns"),
+  )
   // The same cells within a range a kilobyte accounts for read.
   let modest = @xlsx.Workbook::new()
   ignore(modest.add_sheet("S"))

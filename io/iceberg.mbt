@@ -143,9 +143,11 @@ fn iceberg_bytes(path : String) -> Bytes raise @types.DataError {
 /// The metadata file the table's current snapshot is read from: the one
 /// `metadata/version-hint.text` names when it is there — a content ending
 /// in `.metadata.json` names the file as it is spelled, a bare number
-/// names `v<number>.metadata.json`, anything else names
-/// `<content>.metadata.json` — and otherwise, among the metadata files
-/// present, the one whose leading version number is the greatest.
+/// names `v<number>.metadata.json` when that file is there or the
+/// `<number>-<uuid>.metadata.json` whose leading number is it, anything
+/// else names `<content>.metadata.json` — and otherwise, among the
+/// metadata files present, the one whose leading version number is the
+/// greatest.
 fn iceberg_metadata_file(root : String) -> String raise @types.DataError {
   let dir = iceberg_joined(root, "metadata")
   let hint = iceberg_joined(dir, "version-hint.text")
@@ -153,18 +155,29 @@ fn iceberg_metadata_file(root : String) -> String raise @types.DataError {
     let named = iceberg_text(hint).trim().to_owned()
     let bare_number = named.length() > 0 &&
       named.iter().all(fn(c) { c >= '0' && c <= '9' })
-    let file = if named.has_suffix(".metadata.json") {
-      named
-    } else if bare_number {
-      "v\{named}.metadata.json"
-    } else {
-      "\{named}.metadata.json"
+    if named.has_suffix(".metadata.json") {
+      return iceberg_joined(dir, named)
     }
-    return iceberg_joined(dir, file)
+    if bare_number {
+      let direct = "v\{named}.metadata.json"
+      if @fs.path_exists(iceberg_joined(dir, direct)) {
+        return iceberg_joined(dir, direct)
+      }
+      // A Hadoop/Java table names `00001-<uuid>.metadata.json` and puts the
+      // bare version in the hint; find the file whose leading number is it.
+      let version = @text.parse_decimal_int_opt(named).unwrap_or(-1L)
+      let names = iceberg_dir_names(dir)
+      for name in names {
+        if name.has_suffix(".metadata.json") &&
+          iceberg_version_number(name) == version {
+          return iceberg_joined(dir, name)
+        }
+      }
+      return iceberg_joined(dir, direct)
+    }
+    return iceberg_joined(dir, "\{named}.metadata.json")
   }
-  let names = @fs.read_dir(dir) catch {
-    @fs.IOError(msg) => raise @types.DataError::IoError(msg)
-  }
+  let names = iceberg_dir_names(dir)
   let mut best = ""
   let mut best_version = -1L
   for name in names {
@@ -188,11 +201,18 @@ fn iceberg_metadata_file(root : String) -> String raise @types.DataError {
 
 ///|
 /// The number a metadata file's name leads with, before its first hyphen
-/// or dot — `9` of `00009-<uuid>.metadata.json`; `-1` where it leads with
+/// or dot — `9` of `00009-<uuid>.metadata.json` and of `v9.metadata.json`,
+/// whose leading `v` marks the other spelling; `-1` where it leads with
 /// none.
 fn iceberg_version_number(name : String) -> Int64 {
   let digits = StringBuilder()
+  let mut first = true
   for c in name.iter() {
+    if first && c == 'v' {
+      first = false
+      continue
+    }
+    first = false
     if c == '-' || c == '.' {
       break
     }
@@ -206,6 +226,15 @@ fn iceberg_version_number(name : String) -> Int64 {
     -1L
   } else {
     @text.parse_decimal_int_opt(text).unwrap_or(-1L)
+  }
+}
+
+///|
+/// A directory's entry names, an unreadable directory being the I/O error
+/// it is.
+fn iceberg_dir_names(dir : String) -> ArrayView[String] raise @types.DataError {
+  @fs.read_dir(dir) catch {
+    @fs.IOError(msg) => raise @types.DataError::IoError(msg)
   }
 }
 
@@ -299,6 +328,42 @@ fn iceberg_position_deletes(
 }
 
 ///|
+/// The file column the table names but the file spells without a field id,
+/// `None` when every column the table holds is matched by an id.
+fn unowned_file_column(
+  file_ids : Array[(String, Int64)],
+  schema : @types.Schema,
+) -> String? {
+  for (name, id) in file_ids {
+    if id < 0L {
+      for field in schema.fields() {
+        if field.name() == name {
+          return Some(name)
+        }
+      }
+    }
+  }
+  None
+}
+
+///|
+/// Refuse a file column the table names but the file does not identify:
+/// reading it as all-null would drop data the file stores.
+fn refuse_unowned_file_column(
+  file_ids : Array[(String, Int64)],
+  schema : @types.Schema,
+  path : String,
+) -> Unit raise @types.DataError {
+  match unowned_file_column(file_ids, schema) {
+    Some(name) =>
+      raise @types.DataError::Unsupported(
+        "iceberg: the file \{path} holds column \"\{name}\" without a field id, so it cannot be matched to the table's column",
+      )
+    None => ()
+  }
+}
+
+///|
 /// One data file as the table's columns, in the schema's order. Each
 /// column takes the file's column of the same field id, cast to the
 /// column's dtype when the file spelled it otherwise and renamed to the
@@ -317,6 +382,9 @@ fn iceberg_file_frame(
       "iceberg: the file \{file.path()} names no field id, so its columns cannot be matched to the table's",
     )
   }
+  // A column the table still holds but the file spells without an id cannot
+  // be matched; reading it as all-null would drop data the file stores.
+  refuse_unowned_file_column(file_ids, schema, file.path())
   // The file's columns the table still holds, by the names the file gave
   // them; a column dropped since is left undecoded.
   let kept : Array[String] = []

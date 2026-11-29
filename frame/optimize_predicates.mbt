@@ -108,38 +108,19 @@ fn LogicalPlan::push_predicates(self : LogicalPlan) -> LogicalPlan {
   // full walk each), and every hook runs the same single-source risk
   // steps the standalone walk runs, so the incremental value and a fresh
   // walk agree node for node.
-  self.rebuild_postorder(
-    source => (Scan(source), risk_of_scan(source)),
-    (op, input_risk) => {
-      let (input, risk) = input_risk
-      // A `Filter` sinks into its rewritten input via `place_filter`;
-      // every other unary op is an identity rebuild over its
-      // already-rewritten child. A sunk predicate moves rows, never
-      // names: the output's risk is the input's, so the accumulator rides
-      // across unchanged.
-      match op {
-        Filter(predicate) =>
-          (input.place_filter(predicate, value_risk=flat_risk(risk)), risk)
-        _ => (Unary(input, op), risk_of_unary(op, risk))
-      }
-    },
-    (options, left, right) => {
-      let (l, l_risk) = left
-      let (r, r_risk) = right
-      (Join(l, r, options), risk_of_join(options, l_risk, r_risk))
-    },
-    (keys, exprs, below) => {
-      let (input, below_risk) = below
-      (
-        Aggregate(input, keys, exprs),
-        risk_of_aggregate(keys, exprs, below_risk),
-      )
-    },
-    (keys, op2, below) => {
-      let (input, below_risk) = below
-      (AggregateAll(input, keys, op2), below_risk)
-    },
-  ).0
+  self.rebuild_with_risk((op, input_risk) => {
+    let (input, risk) = input_risk
+    // A `Filter` sinks into its rewritten input via `place_filter`;
+    // every other unary op is an identity rebuild over its
+    // already-rewritten child. A sunk predicate moves rows, never names:
+    // the output's risk is the input's, so the accumulator rides across
+    // unchanged.
+    match op {
+      Filter(predicate) =>
+        (input.place_filter(predicate, value_risk=flat_risk(risk)), risk)
+      _ => (Unary(input, op), risk_of_unary(op, risk))
+    }
+  })
 }
 
 ///|

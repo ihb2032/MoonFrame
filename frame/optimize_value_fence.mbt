@@ -515,3 +515,34 @@ fn value_raises_on_values(expr : @ir.ExprNode, risk : ValueRisk) -> Bool {
 fn stage_value_raises(exprs : Array[@expr.Expr], risk : ValueRisk) -> Bool {
   exprs.any(e => value_raises_on_values(e.node(), risk))
 }
+
+///|
+/// Rebuild a plan under the shared value-risk fold: every sinking pass
+/// scans a source, joins two sides and aggregates the same way, so only
+/// the unary step differs (a window sinks, a filter sinks). The pass
+/// supplies that hook and the rest live here once.
+fn LogicalPlan::rebuild_with_risk(
+  self : LogicalPlan,
+  unary : (FrameOp, (LogicalPlan, RiskAcc)) -> (LogicalPlan, RiskAcc),
+) -> LogicalPlan {
+  self.rebuild_postorder(
+    source => (Scan(source), risk_of_scan(source)),
+    unary,
+    (options, left, right) => {
+      let (l, l_risk) = left
+      let (r, r_risk) = right
+      (Join(l, r, options), risk_of_join(options, l_risk, r_risk))
+    },
+    (keys, exprs, below) => {
+      let (input, below_risk) = below
+      (
+        Aggregate(input, keys, exprs),
+        risk_of_aggregate(keys, exprs, below_risk),
+      )
+    },
+    (keys, op2, below) => {
+      let (input, below_risk) = below
+      (AggregateAll(input, keys, op2), below_risk)
+    },
+  ).0
+}

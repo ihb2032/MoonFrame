@@ -105,7 +105,12 @@ pub fn write_ipc(
 /// framing, whichever the bytes open with. The schema message names the
 /// dtypes and every record batch decodes, its cells appended to the
 /// columns; the projection (every column when `projection?` is omitted)
-/// leaves the other columns' buffers unread. The projection is lenient
+/// steps over the other columns' buffer layouts without reading a byte,
+/// wherever the schema alone says how many buffers they take. A layout
+/// that is not countable from the schema — a view's variadic buffers or a
+/// run-end-encoded column's — cannot be stepped over, so a payload
+/// carrying one refuses even a projection that leaves it out. The
+/// projection is lenient
 /// like the other readers': a name the payload does not carry builds no
 /// column, and whichever expression references it raises
 /// `ColumnNotFound`.
@@ -123,8 +128,11 @@ pub fn write_ipc(
 ///   an interval, a union, a run-end-encoded or view type, a `float16`, a
 ///   `decimal256` — and for a cell the dtype cannot hold: a `uint64` past
 ///   `Int64`, a nanosecond count off a whole microsecond, a decimal past
-///   34 significant digits. A type is refused when its column is read,
-///   so a projection that leaves it out reads the rest.
+///   34 significant digits. A type is refused when its column is read, so
+///   a projection that leaves it out reads the rest — except a view or
+///   run-end-encoded layout, whose buffers cannot be counted from the
+///   schema and so cannot be stepped over: one refuses whatever the
+///   projection names.
 /// - `ParseError(Message(...))` for a malformed payload, a buffer that
 ///   does not inflate, or a cell that is not UTF-8.
 /// - `InvalidOperation` for a null column, or a whole payload, past the

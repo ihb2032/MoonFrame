@@ -38,8 +38,10 @@ fn deflate_buffer(codec : BodyCodec, bytes : BytesView) -> Bytes? {
     Lz4Frame => @lz4.compress(bytes)
     Zstd => @zstd.compress(bytes)
   }
-  // The stored spelling opens with a four-byte length; the compressed one
-  // does too, so the frame has to be shorter than the bytes alone.
+  // A compressed buffer opens with its eight-byte header — the
+  // uncompressed length as an Int64 — and the stored spelling carries
+  // the same header, so the frame has to be shorter than the bytes
+  // alone.
   if frame.length() < bytes.length() {
     Some(frame)
   } else {

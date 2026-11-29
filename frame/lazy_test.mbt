@@ -1258,3 +1258,39 @@ test "the first pull raises the read the builder never made" {
     _ => fail("both entries were expected to fail")
   }
 }
+
+///|
+test "a stateful rename_with closure runs once per column, whole-frame" {
+  // Two observable hazards ride this shape: the optimizer's risk walk would
+  // call the closure on the temporal column's name, and a per-batch rename
+  // would call it again for each morsel (70_000 rows cross the 65_536-row
+  // cap). Either would advance the counter ahead of collect's own call, so
+  // the schema would disagree with the eager verb. The closure is opaque to
+  // both: exactly one call per column, at collect's whole-frame rename.
+  let n = 70_000
+  let df = DataFrame::DataFrame([
+    Series::from_date_options("ts", Array::makei(n, i => Some(i.to_int64()))),
+    Series::from_ints("v", Array::makei(n, i => i.to_int64())),
+  ])
+  let calls : FixedArray[Int32] = [0]
+  let suffix = () => {
+    let k = calls[0]
+    calls[0] = k + 1
+    "x\{k}"
+  }
+  let collected = LazyFrame::LazyFrame(df)
+    .rename_with(_ => suffix())
+    .filter(@expr.lit_bool(true))
+    .collect()
+  assert_eq(calls[0], 2)
+  let eager_calls : FixedArray[Int32] = [0]
+  let eager_suffix = () => {
+    let k = eager_calls[0]
+    eager_calls[0] = k + 1
+    "x\{k}"
+  }
+  let eager = df.rename_with(_ => eager_suffix()).filter(@expr.lit_bool(true))
+  assert_eq(eager_calls[0], 2)
+  assert_eq(collected.columns(), eager.columns())
+  assert_eq(collected.nrows(), eager.nrows())
+}

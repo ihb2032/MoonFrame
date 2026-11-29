@@ -100,7 +100,13 @@ fn op_span_kind(op : FrameOp) -> VerbSpan {
         Blocking
       }
     WithColumns(exprs) => if all_row_stable(exprs) { Flowing } else { Blocking }
-    Rename(_) | RenameWith(_) | Drop(_) => Flowing
+    // A pair rename is data-independent, but `rename_with` runs a caller
+    // closure — which may be stateful — over the schema's names, so it
+    // blocks: applying it per batch would rename each batch through
+    // different calls, where the eager verb runs it once over the whole
+    // frame. `Drop` is pure either way.
+    Rename(_) | Drop(_) => Flowing
+    RenameWith(_) => Blocking
     DropNulls(_) | FillNull(_) | FillNan(_) => Flowing
     // The positional windows with a running place: a forward-count
     // `head`, a trailing window, a forward `slice`, a stride, a row

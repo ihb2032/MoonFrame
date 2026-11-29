@@ -1,6 +1,6 @@
 // Whitebox coverage pins for the temporal risk walk's accumulator steps
-// over non-empty stage sets — the rename / rename_with / unpivot folds
-// the passes reach only through plans whose trees they happen to cross,
+// over non-empty stage sets — the rename / opaque / unpivot folds the
+// passes reach only through plans whose trees they happen to cross,
 // pinned here directly so every step stays counted.
 
 ///|
@@ -23,9 +23,13 @@ test "the risk accumulators fold non-empty stage sets" {
   let renamed = rename_acc(below, [("ts", "moment")])
   assert_true(renamed.stage.contains("moment"))
   assert_true(renamed.union.contains("ts"))
-  // RenameWith maps through the closure.
-  let closed = rename_with_acc(below, n => n + "_x")
-  assert_true(closed.stage.contains("ts_x"))
+  // An opaque node (a pivot, a rename_with) keeps the child's names as its
+  // stage but raises the flag: no name above it is provably outside the
+  // family, and no caller closure runs at optimize time.
+  let fenced = opaque_names_acc(below)
+  assert_true(fenced.any)
+  assert_true(fenced.stage.contains("ts"))
+  assert_true(fenced.union.contains("ts"))
   // Unpivot keeps the index names beside the value column.
   let unpivoted = unpivot_acc(below, "v")
   assert_true(unpivoted.stage.contains("v"))

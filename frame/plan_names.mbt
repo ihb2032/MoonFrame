@@ -43,6 +43,8 @@
 /// The column names a plan stage outputs, or `None` when they are not
 /// statically knowable — a file source (its header exists only at collect),
 /// a pivot or unpivot (column selection or names come from data), a
+/// rename_with (its closure is the caller's and the optimizer must not run
+/// it), a
 /// whole-frame reduction (its one output column is the eager verb's to
 /// name), a whole-scope aggregation (its non-key column list exists only on
 /// the collected frame), or anything built above one of those. Total, like
@@ -219,18 +221,14 @@ fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? 
         None => None
         Some(names) => sequential_rename(names, pairs)
       }
-    // The closure is total and collect runs it on exactly these column
-    // names, so running it here reads the mapping rather than guessing it
-    // — the same precedent as the temporal walk.
-    RenameWith(f) =>
-      match below {
-        None => None
-        Some(names) => {
-          let renamed = @set.Set([])
-          names.each(name => renamed.add(f(name)))
-          Some(renamed)
-        }
-      }
+    // The closure is the caller's, and the optimizer must not run it: doing
+    // so would call it during optimization as well as at collect, so a
+    // stateful closure would make `collect` differ from the eager verb (the
+    // reason `optimize_simplify` leaves `Map` / `MapBatches` whole). Its
+    // output names are therefore unknowable on the plan, and a join above
+    // one declines to split into it — the walk's give-up direction, never an
+    // over-offered name.
+    RenameWith(_) => None
     WithRowIndex(name, _) =>
       match below {
         None => None

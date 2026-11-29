@@ -197,6 +197,10 @@ pub fn LazyFrame::rename(
 /// Defer `DataFrame::rename_with`: rename every column through `f`
 /// (`new = f(old)`). A collision — two columns `f` maps to the same name —
 /// surfaces as the eager `rename_with`'s `DuplicateColumn` at collect time.
+/// The closure need not be pure: the builder and the optimizer never run it
+/// (a plan stage's output names are simply unknowable through it), and
+/// collect applies it once over the whole frame's schema — the same single
+/// pass, over the same names, the eager verb makes.
 pub fn LazyFrame::rename_with(
   self : LazyFrame,
   f : (String) -> String,

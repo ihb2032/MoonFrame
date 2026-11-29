@@ -164,6 +164,13 @@ pub fn DataFrame::rename(
 /// The identity `f = name => name` is a no-op. Column order, dtypes, the row
 /// count, and each field's declared `nullable` flag are unchanged; only the
 /// names are refreshed, through the same `Field::rename` edit `rename` applies.
+///
+/// The closure need not be pure: the verb runs it once over the schema's
+/// names, in column order, and nothing else consults it. The deferred form
+/// (`LazyFrame::rename_with`) keeps that promise — building and optimizing a
+/// plan name no column through the closure, and collect runs it exactly once
+/// over the whole frame, so a stateful closure answers the same names a
+/// direct call would.
 pub fn DataFrame::rename_with(
   self : DataFrame,
   f : (String) -> String,

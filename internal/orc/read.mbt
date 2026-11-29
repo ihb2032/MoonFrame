@@ -39,8 +39,10 @@
 /// struct. Raises `ParseError`, naming the byte, for bytes that
 /// contradict the layout: a file that is not an ORC file, a PostScript,
 /// Footer or stripe footer cut short, a count, length or offset outside
-/// the file or its stripe, a block that does not decompress, and a stream
-/// that ends inside a value.
+/// the file or its stripe, a type tree deeper than a column's mapping
+/// walks, a block that does not decompress, and a stream that ends
+/// inside a value. Raises `InvalidOperation` for a stripe whose declared
+/// rows name more cells than the budget a single column read accepts.
 pub fn read_orc_frame(
   bytes : Bytes,
   projection? : Array[String],

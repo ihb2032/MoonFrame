@@ -244,10 +244,19 @@ priv struct Layout {
 }
 
 ///|
+/// The deepest type-tree nesting a file may carry — a type, its subtype,
+/// and theirs down to a leaf. `plan` walks the tree recursively to map a
+/// column's dtype, so a tree deeper than the depth the other codecs'
+/// schema readers cap at is a stack a hundred thousand LISTs deep from a
+/// footer of a few hundred kilobytes.
+const MAX_TYPE_DEPTH : Int32 = 64
+
+///|
 /// The type tree, link by link: a struct names as many field names as
 /// subtypes, a list one subtype and a map two, a leaf none, and every
 /// link goes down the tree to a type the Footer carries, the subtypes of
-/// one node in rising order. A tree that does not hold together cannot
+/// one node in rising order, and the whole tree no deeper than the depth
+/// a column's mapping walks. A tree that does not hold together cannot
 /// be walked.
 fn check_tree(
   types : Array[TypeNode],
@@ -306,6 +315,30 @@ fn check_tree(
         raise bad(at, "\{what}'s subtypes do not rise")
       }
     }
+  }
+  // The tree's depth, link by link: every subtype is a later type, so one
+  // reverse pass has each child's depth before its parent asks for it —
+  // and the pass is iterative, unlike the mapping walk it bounds.
+  let depths : Array[Int32] = Array::make(count, 0)
+  let mut deepest = 0
+  for i = count - 1; i >= 0; i = i - 1 {
+    let mut depth = 1
+    for s in types[i].subtypes {
+      let below = depths[s] + 1
+      if below > depth {
+        depth = below
+      }
+    }
+    depths[i] = depth
+    if depth > deepest {
+      deepest = depth
+    }
+  }
+  if deepest > MAX_TYPE_DEPTH {
+    raise bad(
+      at,
+      "the Footer's type tree nests \{deepest} deep, past the \{MAX_TYPE_DEPTH} a column reads",
+    )
   }
 }
 

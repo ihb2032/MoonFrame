@@ -15,6 +15,15 @@ fn values(
   count : Int32,
   path : String,
 ) -> Array[@types.Scalar] raise @types.DataError {
+  // The cell budget every column read shares: a stripe's declared rows
+  // are bounded by the densest encoding its bytes could spell, which for
+  // a boolean column is millions of cells to a kilobyte — and each is a
+  // boxed value, built here or in `present_bits`' all-present spelling.
+  if count < 0 || count > ORC_CELL_BUDGET {
+    raise @types.DataError::InvalidOperation(
+      "orc: column \"\{path}\" is read for \{count} cells, past the \{ORC_CELL_BUDGET}-cell budget a single column read accepts",
+    )
+  }
   if count == 0 {
     return []
   }

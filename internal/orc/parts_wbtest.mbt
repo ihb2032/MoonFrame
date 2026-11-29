@@ -109,3 +109,118 @@ test "a count spells its noun, and a word takes its article" {
   assert_eq(a("STRING"), "a")
   assert_eq(a("list"), "a")
 }
+
+///|
+/// A stripe whose only stream is a PRESENT stream of no bytes, for the
+/// count the caller names: the shape a footer declaring more rows than
+/// its streams spell reaches the boolean decoder with.
+fn present_stream_stripe(rows : Int32) -> Stripe {
+  let src = source(b"", None, 262144L)
+  let layout = Layout::{
+    src,
+    footer_at: 0,
+    body_end: 0,
+    types: [],
+    stripes: [],
+    rows: 0,
+    decimal_as_long: false,
+  }
+  Stripe::{
+    layout,
+    index: 0,
+    at: 0,
+    rows,
+    streams: [{ kind: Present, column: 1, length: 0, at: 0, }],
+    encodings: [],
+    budget: 0L,
+  }
+}
+
+///|
+test "a boolean stream near the Int32 ceiling refuses before it allocates" {
+  // `(count + 7) / 8` wrapped negative at this count, leaving the packed
+  // bytes empty for the bit reads to index past. The count is now
+  // refused against the cell budget before a byte is read — the empty
+  // cursor proves the arithmetic never runs.
+  let bare = Ok(boolean_rle(cursor(b"", 0, "the PRESENT stream"), 2147483647)) catch {
+    e => Err(e)
+  }
+  assert_true(
+    bare is Err(@types.DataError::InvalidOperation(msg)) &&
+    msg.contains("a boolean stream of 2147483647 values") &&
+    msg.contains("past the 134217728-cell budget"),
+  )
+  // The same count through the PRESENT stream a stripe opens: the
+  // declared rows reach the boolean decoder directly.
+  let stripe = present_stream_stripe(2147483647)
+  let present = Ok(present_bits(stripe, 1, stripe.rows)) catch { e => Err(e) }
+  assert_true(
+    present is Err(@types.DataError::InvalidOperation(msg)) &&
+    msg.contains("past the 134217728-cell budget"),
+  )
+  // A byte stream past the budget refuses the same way rather than
+  // growing its output array to the declared count.
+  let bytes : Array[Byte] = []
+  let byte_stream = Ok(
+    byte_rle(cursor(b"", 0, "the DATA stream"), 2147483647, bytes),
+  ) catch {
+    e => Err(e)
+  }
+  assert_true(
+    byte_stream is Err(@types.DataError::InvalidOperation(msg)) &&
+    msg.contains("a byte stream of 2147483647 values"),
+  )
+  // A column entered with the same count refuses naming the column,
+  // before its type is even mapped.
+  let column = Ok(values(stripe, 0, 2147483647, "v")) catch { e => Err(e) }
+  assert_true(
+    column is Err(@types.DataError::InvalidOperation(msg)) &&
+    msg.contains("column \"v\" is read for 2147483647 cells"),
+  )
+}
+
+///|
+/// A type tree of a STRUCT over `lists` nested LISTs over one INT leaf.
+fn type_chain(lists : Int32) -> Array[TypeNode] {
+  let types : Array[TypeNode] = []
+  types.push({
+    kind: 12,
+    subtypes: [1],
+    names: ["a"],
+    precision: 0L,
+    scale: 0L,
+  })
+  for i in 0..<lists {
+    types.push({
+      kind: 10,
+      subtypes: [i + 2],
+      names: [],
+      precision: 0L,
+      scale: 0L,
+    })
+  }
+  types.push({ kind: 4, subtypes: [], names: [], precision: 0L, scale: 0L, })
+  types
+}
+
+///|
+test "a type tree past sixty-four links refuses before a column walk recurses" {
+  // A STRUCT over 62 LISTs over an INT leaf is exactly 64 links deep and
+  // reads; one LIST more refuses, and a hundred thousand — a footer under
+  // a megabyte — refuses in the same iterative pass.
+  assert_true(
+    (Ok(ignore(check_tree(type_chain(62), 0))) catch { e => Err(e) }) is Ok(_),
+  )
+  for lists in [63, 100_000] {
+    let refused = Ok(ignore(check_tree(type_chain(lists), 0))) catch {
+      e => Err(e)
+    }
+    assert_true(
+      refused
+      is Err(
+        @types.DataError::ParseError(@types.ParseErrorDetail::Message(msg)),
+      ) &&
+      msg.contains("past the 64 a column reads"),
+    )
+  }
+}

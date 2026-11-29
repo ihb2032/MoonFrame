@@ -619,8 +619,10 @@ pub fn write_xml(
 ///
 /// Raises `InvalidOperation` for a root, row, or column name that is not
 /// an element name (a letter or `_`, then ASCII letters, digits, `_`, `-`
-/// and `.`), naming it; and `Unsupported` for a `Decimal`, `Duration`,
-/// `List`, or `Struct` column, which would not read back as itself.
+/// and `.`), naming it; for a root and row that share a name, and for a
+/// column named the row element, whose cells a read would take for rows;
+/// and `Unsupported` for a `Decimal`, `Duration`, `List`, or `Struct`
+/// column, which would not read back as itself.
 pub fn format_xml(
   df : @frame.DataFrame,
   root_name~ : String = "data",
@@ -628,9 +630,19 @@ pub fn format_xml(
 ) -> String raise @types.DataError {
   check_xml_name(root_name, "root")
   check_xml_name(row_name, "row")
+  if root_name == row_name {
+    raise @types.DataError::InvalidOperation(
+      "xml: the root element and the row element share the name \"\{root_name}\"; a row would be read as two",
+    )
+  }
   let columns = df.column_series()
   for column in columns {
     check_xml_name(column.name(), "column")
+    if column.name() == row_name {
+      raise @types.DataError::InvalidOperation(
+        "xml: column \"\{column.name()}\" has the row element's name; a written row would be read as two",
+      )
+    }
   }
   let cells = columns.map(column => column.to_scalars())
   let out = StringBuilder()

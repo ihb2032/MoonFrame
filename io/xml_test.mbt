@@ -444,3 +444,31 @@ test "the XML entries raise the errors a caller meets" {
     ),
   )
 }
+
+///|
+test "a column named the row element refuses to write" {
+  let df = @frame.DataFrame::DataFrame([
+    @series.Series::from_ints("row", [1, 2]),
+  ])
+  let outcome : Result[String, @types.DataError] = Ok(@io.format_xml(df)) catch {
+    e => Err(e)
+  }
+  assert_true(
+    outcome is Err(@types.DataError::InvalidOperation(m)) &&
+    m.contains("row element's name"),
+  )
+}
+
+///|
+test "a root and row element sharing a name refuse to write" {
+  let df = @frame.DataFrame::DataFrame([@series.Series::from_ints("a", [1])])
+  let outcome : Result[String, @types.DataError] = Ok(
+    @io.format_xml(df, root_name="x", row_name="x"),
+  ) catch {
+    e => Err(e)
+  }
+  assert_true(
+    outcome is Err(@types.DataError::InvalidOperation(m)) &&
+    m.contains("share the name"),
+  )
+}

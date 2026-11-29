@@ -287,9 +287,8 @@ fn layout_v4(r : Reader) -> Layout raise @types.DataError {
       // each.
       r.skip(6L)
     }
-    match r.address_opt() {
-      Some(found) => address = found
-      None => ()
+    if r.address_opt() is Some(found) {
+      address = found
     }
     (0, 0)
   } else if kind == 3 {

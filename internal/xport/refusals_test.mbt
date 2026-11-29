@@ -550,6 +550,16 @@ test "a Date or Timestamp too far from the epoch, or past what a double holds ex
     invalid_detail(far_stamp, 1),
     "xport: cannot write column \"stamp\": the cell at row 1 holds 9100000000000000000 microseconds, too far from the epoch for a file to count",
   )
+  // Inside the Unix bound, but the count shifted onto the SAS epoch leaves
+  // it.
+  let shifted = 8_999_999_999_999_999_999L
+  let shifted_stamp = [
+    @series.Series::from_timestamp_options("stamp", [Some(shifted)]),
+  ]
+  assert_eq(
+    invalid_detail(shifted_stamp, 1),
+    "xport: cannot write column \"stamp\": the cell at row 1 holds \{shifted} microseconds, too far from the epoch for a file to count",
+  )
 }
 
 ///|

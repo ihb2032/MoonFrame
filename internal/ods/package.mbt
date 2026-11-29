@@ -93,6 +93,60 @@ fn is_spreadsheet_mimetype(kind : BytesView) -> Bool {
 }
 
 ///|
+/// Whether an opened package is an OpenDocument spreadsheet: its mimetype
+/// entry names the spreadsheet document when it has one, and with none,
+/// the root of its content.xml judges it one — a document-content element
+/// that names no other document type. An archive with no content.xml, a
+/// content.xml that does not decode or whose root is another document's,
+/// answers false; a refusal of the package's bytes is not this question's
+/// to raise.
+pub fn ods_recognizes(archive : @zip.Archive) -> Bool {
+  match archive.get(MIMETYPE) {
+    Some(kind) => is_spreadsheet_mimetype(kind)
+    None =>
+      match archive.get(CONTENT) {
+        None => false
+        Some(content) => {
+          let decoded : Result[Document, @types.DataError] = Ok(
+            decode_content(content),
+          ) catch {
+            e => Err(e)
+          }
+          let document = match decoded {
+            Ok(document) => document
+            Err(_) => return false
+          }
+          let reader = @xml.NamespaceReader::from_string(document.text)
+          // The root is the first start tag, past the declaration and
+          // whatever stands before it.
+          let mut answer = false
+          let mut done = false
+          while !done {
+            let read : Result[@xml.NamespaceEvent, @xml.XmlError] = Ok(
+              reader.read_event(),
+            ) catch {
+              e => Err(e)
+            }
+            match read {
+              Err(_) => done = true
+              Ok(event) =>
+                match event.kind {
+                  Start(element) | Empty(element) => {
+                    answer = root_is_spreadsheet(element)
+                    done = true
+                  }
+                  Eof => done = true
+                  _ => ()
+                }
+            }
+          }
+          answer
+        }
+      }
+  }
+}
+
+///|
 /// The content.xml entry. A package that holds none is refused by what it
 /// is: an Office Open XML package when it carries that format's
 /// [Content_Types].xml, a package of neither kind when it carries neither

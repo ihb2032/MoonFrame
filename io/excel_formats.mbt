@@ -1,21 +1,19 @@
 // The workbook layouts behind the Excel entries: the workbook library's
 // (.xlsx and its macro-enabled twin), an OpenDocument spreadsheet (.ods)
 // over the codec in `internal/ods`, and an Excel 97–2003 workbook (.xls)
-// over the codec in `internal/xls`. The file's bytes tell them apart — an
-// OpenDocument package by its `mimetype` entry, an Excel 97–2003 workbook by
-// the compound file's signature, everything else the workbook library's to
-// open or refuse. Each layout's cells become the grid the frame builder
-// reads, so the header, the column names and the column typing are one code
-// for the three.
+// over the codec in `internal/xls`. The file's bytes tell them apart — a
+// compound file by its signature, everything else a ZIP the OpenDocument
+// codec judges: its `mimetype` entry names the spreadsheet type or, with
+// no such entry, the root of its content.xml does. A ZIP the codec does
+// not judge a spreadsheet is the workbook library's to open or refuse.
+// Each layout's cells become the grid the frame builder reads, so the
+// header, the column names and the column typing are one code for the
+// three.
 
 ///|
 /// The compound file's signature, which an Excel 97–2003 workbook opens
 /// with.
 const COMPOUND_SIGNATURE : Bytes = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"
-
-///|
-/// The `mimetype` an OpenDocument spreadsheet package names.
-const SPREADSHEET_MIME : String = "application/vnd.oasis.opendocument.spreadsheet"
 
 ///|
 /// Whether `bytes` open with the compound file's signature.
@@ -27,20 +25,18 @@ fn opens_compound(bytes : Bytes) -> Bool {
 }
 
 ///|
-/// Whether `bytes` are an OpenDocument spreadsheet package: a ZIP whose
-/// `mimetype` entry names the spreadsheet document. A package that is not
-/// a ZIP answers false — the workbook library names the refusal.
+/// Whether `bytes` are an OpenDocument spreadsheet package, as the codec
+/// judges one: a ZIP whose `mimetype` entry names the spreadsheet
+/// document or, with none, whose content.xml root says so. Bytes that are
+/// not a ZIP, and a ZIP the codec does not judge a spreadsheet, answer
+/// false — the workbook library names the refusal.
 fn opens_spreadsheet_package(bytes : Bytes) -> Bool {
   let opened : Result[@zip.Archive, @zip.ZipError] = Ok(@zip.read(bytes)) catch {
     e => Err(e)
   }
-  let archive = match opened {
-    Ok(archive) => archive
-    Err(_) => return false
-  }
-  match archive.get("mimetype") {
-    Some(mime) => (@utf8.decode(mime) catch { _ => "" }) == SPREADSHEET_MIME
-    None => false
+  match opened {
+    Ok(archive) => @ods.ods_recognizes(archive)
+    Err(_) => false
   }
 }
 

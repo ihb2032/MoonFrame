@@ -188,6 +188,20 @@ fn take_count(attr : Attr) -> Int64 raise @types.DataError {
 
 ///|
 /// An element's attribute in one of the three namespaces, by its part
+/// name: the index of the attribute, or nothing.
+fn find_attribute(
+  element : @xml.NamespaceElement,
+  space : Space,
+  part : String,
+) -> Int32? {
+  let uri = space.uri()
+  element.attributes.search_by(found => {
+    found.name.namespace_uri == Some(uri) && found.name.local_name == part
+  })
+}
+
+///|
+/// An element's attribute in one of the three namespaces, by its part
 /// name.
 fn Book::attribute(
   self : Book,
@@ -195,11 +209,7 @@ fn Book::attribute(
   space : Space,
   part : String,
 ) -> Attr? {
-  let uri = space.uri()
-  let found = element.attributes.search_by(found => {
-    found.name.namespace_uri == Some(uri) && found.name.local_name == part
-  })
-  match found {
+  match find_attribute(element, space, part) {
     Some(index) => {
       let found = element.attributes[index]
       Some(Attr::{
@@ -394,6 +404,21 @@ fn Book::judge_root(
         "ods: content.xml's office:mimetype is \"\{cut(kind.value, 64)}\", not an OpenDocument spreadsheet's",
       )
     }
+  }
+}
+
+///|
+/// Whether the root of content.xml judges the package a spreadsheet: the
+/// document-content element, with no office:mimetype of another kind.
+fn root_is_spreadsheet(root : @xml.NamespaceElement) -> Bool {
+  let content = space_of(root.name) is Some(Office) &&
+    root.name.local_name == "document-content"
+  if !content {
+    return false
+  }
+  match find_attribute(root, Office, "mimetype") {
+    Some(index) => root.attributes[index].value == SPREADSHEET
+    None => true
   }
 }
 

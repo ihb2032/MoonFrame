@@ -1,0 +1,7 @@
+{
+ "dir": "binnonutf",
+ "codec": "refuses",
+ "variant": "ParseError",
+ "message": "lance: column \"c\": a cell that is not UTF-8; a binary column reads only when its bytes are text",
+ "reference": "reads"
+}

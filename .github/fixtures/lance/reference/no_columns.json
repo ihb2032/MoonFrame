@@ -1,0 +1,7 @@
+{
+ "dir": "no_columns",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 0,
+ "columns": []
+}

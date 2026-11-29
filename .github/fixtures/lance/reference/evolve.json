@@ -1,0 +1,38 @@
+{
+ "dir": "evolve",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 3,
+ "columns": [
+  {
+   "name": "b",
+   "arrow": "string",
+   "dtype": "String",
+   "cells": [
+    "String \"x\"",
+    "String \"y\"",
+    "String \"z\""
+   ]
+  },
+  {
+   "name": "c",
+   "arrow": "int64",
+   "dtype": "Int",
+   "cells": [
+    "Int 2",
+    "Int 3",
+    "Int 4"
+   ]
+  },
+  {
+   "name": "d",
+   "arrow": "int64",
+   "dtype": "Int",
+   "cells": [
+    "Int 3",
+    "Int 4",
+    "Int 5"
+   ]
+  }
+ ]
+}

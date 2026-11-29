@@ -1,0 +1,30 @@
+{
+ "dir": "hint_junk",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 4,
+ "columns": [
+  {
+   "name": "name",
+   "arrow": "string",
+   "dtype": "String",
+   "cells": [
+    "String \"alpha\"",
+    "Null",
+    "String \"北京 Å\"",
+    "String \"\""
+   ]
+  },
+  {
+   "name": "count",
+   "arrow": "int64",
+   "dtype": "Int",
+   "cells": [
+    "Int 1",
+    "Null",
+    "Int -3",
+    "Int 4"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,155 @@
+///|
+/// The cookie of a serialized bitmap without run containers; the count of
+/// containers follows it.
+const ROARING_NO_RUNS : UInt64 = 12346UL
+
+///|
+/// The cookie of a serialized bitmap with run containers, in the low half
+/// of the first word; the count of containers less one follows it in the
+/// high half.
+const ROARING_RUNS : UInt64 = 12347UL
+
+///|
+/// From this many containers up, a bitmap with run containers carries an
+/// offset table; one without always does.
+const ROARING_OFFSETS_FROM : Int32 = 4
+
+///|
+/// The most values an array container holds; past it a container is a
+/// bitmap.
+const ARRAY_MAX : Int32 = 4096
+
+///|
+/// The members of a Roaring bitmap of 32-bit integers, in increasing
+/// order — the portable serialization: a cookie; for each container a key,
+/// the high 16 bits of its values, beside its cardinality less one; an
+/// offset table, which is stepped over; then the containers, each its
+/// sorted 16-bit values, an 8,192-byte bitmap, or runs. A cookie of
+/// another kind, a count the bytes cannot hold, keys out of order and a
+/// container that does not hold together are refused.
+fn roaring_members(
+  bytes : Bytes,
+  path : String,
+) -> Array[Int64] raise @types.DataError {
+  let size = bytes.length()
+  if size < 8 {
+    raise malformed(
+      "the deletion file \"\{path}\": \{size} bytes, shorter than a bitmap's header",
+    )
+  }
+  let cookie = uint_at(bytes, 0, 4)
+  let runs = cookie != ROARING_NO_RUNS && (cookie & 0xFFFFUL) == ROARING_RUNS
+  let (count, at, offsets) = if cookie == ROARING_NO_RUNS {
+    let count = uint_at(bytes, 4, 4)
+    if count > 65536UL {
+      raise malformed(
+        "the deletion file \"\{path}\": a bitmap of \{count} containers",
+      )
+    }
+    (count.to_int(), 8, true)
+  } else if runs {
+    let count = ((cookie >> 16) + 1UL).to_int()
+    (count, 8 + (count + 7) / 8, count >= ROARING_OFFSETS_FROM)
+  } else {
+    raise malformed(
+      "the deletion file \"\{path}\": a bitmap whose cookie is \{cookie}",
+    )
+  }
+  // Every container takes its four bytes of description and at least two
+  // of values.
+  if at > size || count > (size - at) / 6 {
+    raise malformed(
+      "the deletion file \"\{path}\": a bitmap of \{count} containers in \{size} bytes",
+    )
+  }
+  let out : Array[Int64] = []
+  let mut cursor = at + 4 * count + (if offsets { 4 * count } else { 0 })
+  let mut last_key = -1L
+  for i = 0; i < count; i = i + 1 {
+    let described = at + 4 * i
+    let key = uint_at(bytes, described, 2).reinterpret_as_int64()
+    if key <= last_key {
+      raise malformed(
+        "the deletion file \"\{path}\": container keys out of order",
+      )
+    }
+    last_key = key
+    let card = uint_at(bytes, described + 2, 2).to_int() + 1
+    let base = key << 16
+    let run = runs && bit_at(bytes, (8 + i / 8) * 8 + i % 8)
+    if run {
+      let run_count = uint_at(bytes, cursor, 2)
+      cursor = cursor + 2
+      if run_count == 0UL {
+        raise malformed(
+          "the deletion file \"\{path}\": a run container with no run",
+        )
+      }
+      if run_count.to_int() * 4 > size - cursor {
+        raise malformed(
+          "the deletion file \"\{path}\": a run container that runs past its bytes",
+        )
+      }
+      let mut last_end = -1L
+      let mut first = true
+      for r = 0; r < run_count.to_int(); r = r + 1 {
+        let start = uint_at(bytes, cursor, 2)
+        let length = uint_at(bytes, cursor + 2, 2)
+        cursor = cursor + 4
+        let end = start + length
+        if end > 0xFFFFUL ||
+          (!first && start.reinterpret_as_int64() <= last_end + 1) {
+          raise malformed(
+            "the deletion file \"\{path}\": a run that runs past its container or into the one before it",
+          )
+        }
+        first = false
+        last_end = end.reinterpret_as_int64()
+        for k = 0; k < length.to_int(); k = k + 1 {
+          out.push(base + start.reinterpret_as_int64() + k.to_int64())
+        }
+      }
+    } else if card <= ARRAY_MAX {
+      if card * 2 > size - cursor {
+        raise malformed(
+          "the deletion file \"\{path}\": an array container that runs past its bytes",
+        )
+      }
+      let mut previous = -1L
+      for k = 0; k < card; k = k + 1 {
+        let value = uint_at(bytes, cursor + 2 * k, 2).reinterpret_as_int64()
+        if value <= previous {
+          raise malformed(
+            "the deletion file \"\{path}\": an array container whose values do not increase",
+          )
+        }
+        previous = value
+        out.push(base + value)
+      }
+      cursor = cursor + card * 2
+    } else {
+      if size - cursor < 8192 {
+        raise malformed(
+          "the deletion file \"\{path}\": a bitmap container that runs past its bytes",
+        )
+      }
+      let mut seen = 0
+      for word = 0; word < 1024; word = word + 1 {
+        let bits = uint_at(bytes, cursor + 8 * word, 8)
+        for bit = 0; bit < 64; bit = bit + 1 {
+          if ((bits >> bit) & 1UL) == 1UL {
+            seen = seen + 1
+            out.push(base + (word * 64 + bit).to_int64())
+          }
+        }
+      }
+      if seen != card {
+        raise malformed(
+          "the deletion file \"\{path}\": a bitmap container of \{seen} values where its description names \{card}",
+        )
+      }
+      cursor = cursor + 8192
+    }
+  }
+  out
+}

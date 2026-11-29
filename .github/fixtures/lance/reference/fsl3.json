@@ -1,0 +1,19 @@
+{
+ "dir": "fsl3",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 4,
+ "columns": [
+  {
+   "name": "c",
+   "arrow": "fixed_size_list<item: struct<x: double>>[3]",
+   "dtype": "List(Struct({\"x\": Float}))",
+   "cells": [
+    "List [Struct {\"x\": Float 3ff0000000000000}, Null, Struct {\"x\": Float 4008000000000000}]",
+    "Null",
+    "List [Null, Null, Null]",
+    "List [Struct {\"x\": Float 4010000000000000}, Struct {\"x\": Float 4014000000000000}, Struct {\"x\": Float 4018000000000000}]"
+   ]
+  }
+ ]
+}

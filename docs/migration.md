@@ -50,6 +50,8 @@ Source-level note:
   packages the module already depends on. No existing call changes.
 - HDF5 files join the facade: `read_hdf` / `hdf_keys`, read only, over
   packages the module already depends on. No existing call changes.
+- Lance datasets join the facade: `read_lance`, read only, over packages
+  the module already depends on. No existing call changes.
 - MoonFrame depends on `gaato/lz4`, `gaato/zstd`, `gaato/snappy`,
   `gaato/crc`, `moonbit-community/flate`, and `Milky2018/xml`: the LZ4 /
   Zstandard / snappy codecs, the CRC-32 behind a snappy block's checksum,
@@ -279,6 +281,22 @@ What changed on `main` since 0.9.0:
   time zone, an encoding other than UTF-8, a filter other than those
   three, a dense link or attribute storage and an external link refuse by
   name. `read_hdf`'s docstring states the rules and the refusals.
+- Lance datasets read over a codec inside the module (`internal/lance`);
+  nothing is written and no catalog is involved — the path names the
+  dataset's directory. `read_lance` reads the current snapshot: the
+  manifest of the greatest version under `_versions/`, under either of the
+  format's naming schemes, with the schema it names, every live data file
+  in its fragment's order (file formats 2.1 and 2.2) and the rows a
+  deletion file marks dropped. A column reads as the manifest's logical
+  type: an integer as `Int`, a float as `Float`, text and binary as
+  `String` when UTF-8, a date as `Date`, a timestamp as `Timestamp`, a
+  duration as `Duration` in microseconds, a decimal as `Decimal`, and a
+  list, fixed-size list, struct or map as the `List` / `Struct` dtypes.
+  A `projection` keeps the fields it names in the manifest's order. Data
+  file formats 2.0 and 2.3, a time of day, intervals, unions, a packed
+  struct, a blob, an encoding this reader does not carry, and a dataset
+  feature flag that changes what the manifest means refuse by name.
+  `read_lance`'s docstring states the rules and the refusals.
 - Fixed-width files join the facade: `read_fwf` / `parse_fwf` over
   `FwfReadOptions` — a layout inferred from the first lines or named by
   `widths` / `colspecs`, a header under `has_header`, `names` in place

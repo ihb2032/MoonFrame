@@ -1,0 +1,14 @@
+{
+ "dir": "empty_null",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 0,
+ "columns": [
+  {
+   "name": "c",
+   "arrow": "null",
+   "dtype": "String",
+   "cells": []
+  }
+ ]
+}

@@ -146,3 +146,6 @@ internal/delta/schema.mbt primitive_type the scrutinee is the type's spelling, a
 io/delta.mbt delta_partition_value the scrutinee is the value's spelling, a string; the wildcard is the loud ParseError — a spelling the Bool dtype takes no reading of
 io/delta.mbt delta_partition_value the wildcard is the loud Unsupported raise — a dtype a partition value is not typed from
 internal/hdf5/table.mbt cell the scrutinee is the block's sentinel text, not a dtype enum — the wildcard is the cell a value other than the sentinel spells
+internal/lance/assemble.mbt leaf_cell the scrutinee is the page's values, not a dtype enum; the wildcard is the loud malformed raise — a page that holds no fixed-size list
+internal/lance/assemble.mbt take the scrutinee is the node's logical type; the wildcard is the fixed-size count of a map, which the outer arm treats as a list of its entries
+internal/lance/values.mbt cell_of the scrutinee is the page's values, not a dtype enum; the wildcard is the loud malformed raise — boolean values of another shape

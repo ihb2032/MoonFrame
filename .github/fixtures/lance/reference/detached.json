@@ -1,0 +1,36 @@
+{
+ "dir": "detached",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 7,
+ "columns": [
+  {
+   "name": "name",
+   "arrow": "string",
+   "dtype": "String",
+   "cells": [
+    "String \"alpha\"",
+    "Null",
+    "String \"北京 Å\"",
+    "String \"\"",
+    "String \"n10\"",
+    "String \"n11\"",
+    "String \"n12\""
+   ]
+  },
+  {
+   "name": "count",
+   "arrow": "int64",
+   "dtype": "Int",
+   "cells": [
+    "Int 1",
+    "Null",
+    "Int -3",
+    "Int 4",
+    "Int 10",
+    "Int 11",
+    "Int 12"
+   ]
+  }
+ ]
+}

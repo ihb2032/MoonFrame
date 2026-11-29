@@ -1,0 +1,492 @@
+{
+ "dir": "types",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 4,
+ "columns": [
+  {
+   "name": "bool",
+   "arrow": "bool",
+   "dtype": "Bool",
+   "cells": [
+    "Bool true",
+    "Null",
+    "Bool false",
+    "Bool true"
+   ]
+  },
+  {
+   "name": "i8",
+   "arrow": "int8",
+   "dtype": "Int",
+   "cells": [
+    "Int -1",
+    "Null",
+    "Int 127",
+    "Int -128"
+   ]
+  },
+  {
+   "name": "u8",
+   "arrow": "uint8",
+   "dtype": "Int",
+   "cells": [
+    "Int 1",
+    "Null",
+    "Int 255",
+    "Int 0"
+   ]
+  },
+  {
+   "name": "i16",
+   "arrow": "int16",
+   "dtype": "Int",
+   "cells": [
+    "Int -1",
+    "Null",
+    "Int 32767",
+    "Int -32768"
+   ]
+  },
+  {
+   "name": "u16",
+   "arrow": "uint16",
+   "dtype": "Int",
+   "cells": [
+    "Int 1",
+    "Null",
+    "Int 65535",
+    "Int 0"
+   ]
+  },
+  {
+   "name": "i32",
+   "arrow": "int32",
+   "dtype": "Int",
+   "cells": [
+    "Int -1",
+    "Null",
+    "Int 2147483647",
+    "Int -2147483648"
+   ]
+  },
+  {
+   "name": "u32",
+   "arrow": "uint32",
+   "dtype": "Int",
+   "cells": [
+    "Int 1",
+    "Null",
+    "Int 4294967295",
+    "Int 0"
+   ]
+  },
+  {
+   "name": "i64",
+   "arrow": "int64",
+   "dtype": "Int",
+   "cells": [
+    "Int -1",
+    "Null",
+    "Int 9223372036854775807",
+    "Int -9223372036854775808"
+   ]
+  },
+  {
+   "name": "u64",
+   "arrow": "uint64",
+   "dtype": "Int",
+   "cells": [
+    "Int 1",
+    "Null",
+    "Int 9223372036854775807",
+    "Int 5"
+   ]
+  },
+  {
+   "name": "f16",
+   "arrow": "halffloat",
+   "dtype": "Float",
+   "cells": [
+    "Float 3ff8000000000000",
+    "Null",
+    "FloatNaN",
+    "Float 7ff0000000000000"
+   ]
+  },
+  {
+   "name": "f32",
+   "arrow": "float",
+   "dtype": "Float",
+   "cells": [
+    "Float 3ff8000000000000",
+    "Null",
+    "FloatNaN",
+    "Float fff0000000000000"
+   ]
+  },
+  {
+   "name": "f64",
+   "arrow": "double",
+   "dtype": "Float",
+   "cells": [
+    "Float 3ff8000000000000",
+    "Null",
+    "Float fff0000000000000",
+    "Float 8000000000000000"
+   ]
+  },
+  {
+   "name": "str",
+   "arrow": "string",
+   "dtype": "String",
+   "cells": [
+    "String \"alpha\"",
+    "Null",
+    "String \"北京 Å\"",
+    "String \"\""
+   ]
+  },
+  {
+   "name": "lstr",
+   "arrow": "large_string",
+   "dtype": "String",
+   "cells": [
+    "String \"alpha\"",
+    "Null",
+    "String \"🙂𝄞\"",
+    "String \"\""
+   ]
+  },
+  {
+   "name": "strview",
+   "arrow": "string",
+   "dtype": "String",
+   "cells": [
+    "String \"alpha\"",
+    "Null",
+    "String \"é\"",
+    "String \"\""
+   ]
+  },
+  {
+   "name": "bin",
+   "arrow": "binary",
+   "dtype": "String",
+   "cells": [
+    "String \"\\u0000\\u0001\"",
+    "Null",
+    "String \"xy\"",
+    "String \"\""
+   ]
+  },
+  {
+   "name": "lbin",
+   "arrow": "large_binary",
+   "dtype": "String",
+   "cells": [
+    "String \"ab\"",
+    "Null",
+    "String \"cd\"",
+    "String \"\""
+   ]
+  },
+  {
+   "name": "binview",
+   "arrow": "binary",
+   "dtype": "String",
+   "cells": [
+    "String \"a\\u0000b\"",
+    "Null",
+    "String \"﻿\"",
+    "String \"\""
+   ]
+  },
+  {
+   "name": "fbin",
+   "arrow": "fixed_size_binary[3]",
+   "dtype": "String",
+   "cells": [
+    "String \"abc\"",
+    "Null",
+    "String \"xyz\"",
+    "String \"\\u0000\\u0001\\u0002\""
+   ]
+  },
+  {
+   "name": "date32",
+   "arrow": "date32[day]",
+   "dtype": "Date",
+   "cells": [
+    "Date 0",
+    "Null",
+    "Date -1",
+    "Date 19000"
+   ]
+  },
+  {
+   "name": "date64",
+   "arrow": "date64[ms]",
+   "dtype": "Timestamp",
+   "cells": [
+    "Timestamp 0",
+    "Null",
+    "Timestamp -86400000000",
+    "Timestamp 1641600000000000"
+   ]
+  },
+  {
+   "name": "ts_s",
+   "arrow": "timestamp[s]",
+   "dtype": "Timestamp",
+   "cells": [
+    "Timestamp 0",
+    "Null",
+    "Timestamp -1000000",
+    "Timestamp 1900830925000000"
+   ]
+  },
+  {
+   "name": "ts_ms",
+   "arrow": "timestamp[ms]",
+   "dtype": "Timestamp",
+   "cells": [
+    "Timestamp 0",
+    "Null",
+    "Timestamp -1000",
+    "Timestamp 1900830925000000"
+   ]
+  },
+  {
+   "name": "ts_us",
+   "arrow": "timestamp[us]",
+   "dtype": "Timestamp",
+   "cells": [
+    "Timestamp 0",
+    "Null",
+    "Timestamp -1",
+    "Timestamp 1900830925000000"
+   ]
+  },
+  {
+   "name": "ts_ns",
+   "arrow": "timestamp[ns]",
+   "dtype": "Timestamp",
+   "cells": [
+    "Timestamp 0",
+    "Null",
+    "Timestamp -1",
+    "Timestamp 1900830925000000"
+   ]
+  },
+  {
+   "name": "ts_utc",
+   "arrow": "timestamp[s, tz=UTC]",
+   "dtype": "Timestamp",
+   "cells": [
+    "Timestamp 0",
+    "Null",
+    "Timestamp -1000000",
+    "Timestamp 1900830925000000"
+   ]
+  },
+  {
+   "name": "ts_tz",
+   "arrow": "timestamp[s, tz=America/New_York]",
+   "dtype": "Timestamp",
+   "cells": [
+    "Timestamp 0",
+    "Null",
+    "Timestamp -1000000",
+    "Timestamp 1900830925000000"
+   ]
+  },
+  {
+   "name": "dur_s",
+   "arrow": "duration[s]",
+   "dtype": "Duration",
+   "cells": [
+    "Duration 0",
+    "Null",
+    "Duration -1000000",
+    "Duration 5000000"
+   ]
+  },
+  {
+   "name": "dur_ms",
+   "arrow": "duration[ms]",
+   "dtype": "Duration",
+   "cells": [
+    "Duration 0",
+    "Null",
+    "Duration -1000",
+    "Duration 5000"
+   ]
+  },
+  {
+   "name": "dur_us",
+   "arrow": "duration[us]",
+   "dtype": "Duration",
+   "cells": [
+    "Duration 0",
+    "Null",
+    "Duration -1",
+    "Duration 5"
+   ]
+  },
+  {
+   "name": "dur_ns",
+   "arrow": "duration[ns]",
+   "dtype": "Duration",
+   "cells": [
+    "Duration 0",
+    "Null",
+    "Duration -1",
+    "Duration 5"
+   ]
+  },
+  {
+   "name": "dec9_2",
+   "arrow": "decimal128(9, 2)",
+   "dtype": "Decimal",
+   "cells": [
+    "Decimal 1.25",
+    "Null",
+    "Decimal -999.99",
+    "Decimal 0.05"
+   ]
+  },
+  {
+   "name": "dec38_0",
+   "arrow": "decimal128(38, 0)",
+   "dtype": "Decimal",
+   "cells": [
+    "Decimal 1234567890123456789012345678901234",
+    "Null",
+    "Decimal -1",
+    "Decimal 0"
+   ]
+  },
+  {
+   "name": "dec40_5",
+   "arrow": "decimal256(40, 5)",
+   "dtype": "Decimal",
+   "cells": [
+    "Decimal 1.25000",
+    "Null",
+    "Decimal -1.00005",
+    "Decimal 0.05000"
+   ]
+  },
+  {
+   "name": "decneg",
+   "arrow": "decimal128(6, -2)",
+   "dtype": "Decimal",
+   "cells": [
+    "Decimal 1200",
+    "Null",
+    "Decimal -3400",
+    "Decimal 500"
+   ]
+  },
+  {
+   "name": "nullcol",
+   "arrow": "null",
+   "dtype": "String",
+   "cells": [
+    "Null",
+    "Null",
+    "Null",
+    "Null"
+   ]
+  },
+  {
+   "name": "list_i32",
+   "arrow": "list<item: int32>",
+   "dtype": "List(Int)",
+   "cells": [
+    "List [Int 1, Null]",
+    "Null",
+    "List []",
+    "List [Int 3]"
+   ]
+  },
+  {
+   "name": "llist_i32",
+   "arrow": "large_list<item: int32>",
+   "dtype": "List(Int)",
+   "cells": [
+    "List [Int 1, Null]",
+    "Null",
+    "List []",
+    "List [Int 3]"
+   ]
+  },
+  {
+   "name": "list_list",
+   "arrow": "list<item: list<item: int32>>",
+   "dtype": "List(List(Int))",
+   "cells": [
+    "List [List [Int 1], List []]",
+    "Null",
+    "List [List [Null]]",
+    "List []"
+   ]
+  },
+  {
+   "name": "fsl_f32",
+   "arrow": "fixed_size_list<item: float>[3]",
+   "dtype": "List(Float)",
+   "cells": [
+    "List [Float 3ff0000000000000, Float 4000000000000000, Float 4008000000000000]",
+    "Null",
+    "List [Null, Float 4014000000000000, Float 4018000000000000]",
+    "List [Float 401c000000000000, Float 4020000000000000, Float 4022000000000000]"
+   ]
+  },
+  {
+   "name": "fsl_struct",
+   "arrow": "fixed_size_list<item: struct<x: double, y: double>>[1]",
+   "dtype": "List(Struct({\"x\": Float, \"y\": Float}))",
+   "cells": [
+    "List [Struct {\"x\": Float 3ff0000000000000, \"y\": Float 4000000000000000}]",
+    "Null",
+    "List [Struct {\"x\": Null, \"y\": Float 4008000000000000}]",
+    "List [Struct {\"x\": Float 4010000000000000, \"y\": Float 4014000000000000}]"
+   ]
+  },
+  {
+   "name": "struct",
+   "arrow": "struct<a: int32, b: string>",
+   "dtype": "Struct({\"a\": Int, \"b\": String})",
+   "cells": [
+    "Struct {\"a\": Int 1, \"b\": String \"x\"}",
+    "Null",
+    "Struct {\"a\": Null, \"b\": Null}",
+    "Struct {\"a\": Int 4, \"b\": String \"z\"}"
+   ]
+  },
+  {
+   "name": "struct_nested",
+   "arrow": "struct<a: struct<c: int64>, b: list<item: int16>>",
+   "dtype": "Struct({\"a\": Struct({\"c\": Int}), \"b\": List(Int)})",
+   "cells": [
+    "Struct {\"a\": Struct {\"c\": Int 1}, \"b\": List [Int 1, Int 2]}",
+    "Null",
+    "Struct {\"a\": Null, \"b\": List []}",
+    "Struct {\"a\": Struct {\"c\": Null}, \"b\": List [Null]}"
+   ]
+  },
+  {
+   "name": "map",
+   "arrow": "map<string, int32>",
+   "dtype": "List(Struct({\"key\": String, \"value\": Int}))",
+   "cells": [
+    "List [Struct {\"key\": String \"k\", \"value\": Int 1}]",
+    "Null",
+    "List []",
+    "List [Struct {\"key\": String \"k\", \"value\": Null}, Struct {\"key\": String \"j\", \"value\": Int 2}]"
+   ]
+  }
+ ]
+}

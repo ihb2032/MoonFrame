@@ -1,0 +1,7 @@
+{
+ "dir": "tsoverflow",
+ "codec": "refuses",
+ "variant": "Unsupported",
+ "message": "lance: column \"c\": a timestamp or a span past the range a microsecond count reaches",
+ "reference": "reads"
+}

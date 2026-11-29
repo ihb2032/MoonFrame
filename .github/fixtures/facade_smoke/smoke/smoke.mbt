@@ -469,3 +469,12 @@ test "hdf5 read" {
   assert_eq(table.shape(), (3, 6))
   assert_eq(table.columns(), ["i", "s", "b", "d", "t", "f"])
 }
+
+///|
+/// The Lance entry, named through the facade: a dataset of the reference
+/// corpus read from its directory, its current snapshot's rows.
+test "lance read" {
+  let table = @moonframe.read_lance("../lance/reference/one")
+  assert_eq(table.shape(), (4, 2))
+  assert_eq(table.columns(), ["name", "count"])
+}

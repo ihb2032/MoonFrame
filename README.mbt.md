@@ -15,8 +15,8 @@ read_csv("sales.csv")
 ```
 
 It covers CSV / JSON / NDJSON / Parquet / Arrow IPC / Avro / Excel / Stata /
-XML / HTML / SAS / SPSS / ORC / Iceberg / Delta Lake / HDF5 I/O and SQL
-through the moondb contract, filtering, sorting, null handling, group-by, joins,
+XML / HTML / SAS / SPSS / ORC / Iceberg / Delta Lake / HDF5 / Lance I/O and
+SQL through the moondb contract, filtering, sorting, null handling, group-by, joins,
 summary statistics, a composable expression engine, and a lazy query
 layer, and exports to Markdown, HTML, LaTeX, JSON, NDJSON, and Vega-Lite
 charts — a focused foundation for everyday tabular work, not a full
@@ -234,6 +234,19 @@ same way.
   a categorical, a multi-level index, a time zone and the container
   structures the reader does not carry refuse by name. Nothing is
   written. `read_hdf`'s docstring states the rules and the refusals.
+- **Read a Lance dataset** — `read_lance` reads a dataset directory's
+  current snapshot as a frame over a codec inside the module: the
+  manifest of the greatest version under `_versions/`, under either of the
+  format's naming schemes, with the schema it names, every live data file
+  in its fragment's order (file formats 2.1 and 2.2) and the rows a
+  deletion file marks dropped. A column reads as the logical type the
+  manifest names — integers as `Int`, floats as `Float`, text and binary
+  as `String` when UTF-8, dates as `Date`, timestamps as `Timestamp`,
+  durations as `Duration`, decimals as `Decimal`, lists and structs as the
+  `List` / `Struct` dtypes — and a `projection` keeps the fields it names
+  in the manifest's order. Nothing is written and no catalog is involved:
+  the path names the dataset's directory. `read_lance`'s docstring states
+  the rules and the refusals.
 - **Read and write a database** — `read_sql(driver, sql, params~)` runs a
   query through any moondb driver and answers a frame, `read_sql_table`
   reads one table whole, `write_sql(df, driver, table, if_exists~)`
@@ -465,10 +478,11 @@ internal/xls/      the native Excel 97–2003 codec — the compound file's sect
 internal/iceberg/ the native Iceberg metadata reader — the table's metadata JSON, the snapshot's manifest list and its manifests as Avro containers resolved by field id, answering the snapshot's data and delete files; the data files are Parquet, read by io's read_iceberg
 internal/delta/    the native Delta Lake log reader — the JSON commit files replayed once into a snapshot's plan: the schema with its name mapping and field ids, the partition columns, the live files with their deletion-vector descriptors, and the vectors' bitmaps; the data files are Parquet, read by io's read_delta
 internal/hdf5/     the native HDF5 container reader — the superblock, object headers, groups, datasets, attributes and filter pipelines, and on top of them the appendable table layout pandas' HDFStore writes; read by io's read_hdf / hdf_keys
+internal/lance/    the native Lance dataset reader — the manifest of the current version, its schema and fragment list, each data file's footer, pages and encodings (mini-block, full zip, constant; flat, variable, bit-packed, run-length, FSST, dictionary, general LZ4 / zstandard), and the Arrow and Roaring deletion files; read by io's read_lance
 series/     Series + column-level stats + the shared reduction / rebuild / key-cell kernels
 expr/       opaque Expr handle — constructors, operators, when/then/otherwise builders, to_string rendering
 frame/      DataFrame + the operators (usually one per file) + group_by + join + the expression evaluator (with_columns / select / filter / agg) + to_markdown / to_html + the deferred query plan (LazyFrame builders, collect / explain, predicate + projection pushdown)
-io/         CSV (NyaCSV-backed), fixed-width, JSON, NDJSON, Parquet, Arrow IPC, Avro, Excel (.xlsx read / write, .xlsm / .ods / .xls read), Stata read / write, XML read / write, HTML read, SAS transport read / write, SAS data-set read, SPSS read, ORC read / scan, Iceberg read, Delta Lake read, HDF5 read + SQL over the moondb contract (read, write, scan) + their options types + the lazy scan sources (scan_csv / scan_ndjson / scan_json / scan_parquet / scan_ipc / scan_sql)
+io/         CSV (NyaCSV-backed), fixed-width, JSON, NDJSON, Parquet, Arrow IPC, Avro, Excel (.xlsx read / write, .xlsm / .ods / .xls read), Stata read / write, XML read / write, HTML read, SAS transport read / write, SAS data-set read, SPSS read, ORC read / scan, Iceberg read, Delta Lake read, HDF5 read, Lance read + SQL over the moondb contract (read, write, scan) + their options types + the lazy scan sources (scan_csv / scan_ndjson / scan_json / scan_parquet / scan_ipc / scan_sql)
 chart/      Vega-Lite v6 typed mirror — the plot(df) fluent chain over plain column names, ChartSpec mark-named builders over VegaChannel (field / constant / datum), the Chart composition layer, the guide trees (scale / axis / legend / header / projection / title), transforms, parameters, and the VegaConfig theme, format_vega_lite / write_vega_lite, a golden corpus schema-walked in CI (shares io's JSON cell conventions)
 moonframe.mbt   the root package — facade over the public API (fluent-chain intermediates stay in their sub-packages)
 ```

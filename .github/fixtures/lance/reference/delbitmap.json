@@ -1,0 +1,20 @@
+{
+ "dir": "delbitmap",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 5,
+ "columns": [
+  {
+   "name": "count",
+   "arrow": "int32",
+   "dtype": "Int",
+   "cells": [
+    "Int 5000",
+    "Int 5001",
+    "Int 5002",
+    "Int 5003",
+    "Int 5004"
+   ]
+  }
+ ]
+}

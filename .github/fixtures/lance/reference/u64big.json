@@ -1,0 +1,7 @@
+{
+ "dir": "u64big",
+ "codec": "refuses",
+ "variant": "Unsupported",
+ "message": "lance: column \"c\": a UInt64 cell past Int64's range",
+ "reference": "reads"
+}

@@ -1,0 +1,35 @@
+{
+ "dir": "odd_names",
+ "codec": "reads",
+ "reference": "reads",
+ "rows": 2,
+ "columns": [
+  {
+   "name": "with space",
+   "arrow": "int64",
+   "dtype": "Int",
+   "cells": [
+    "Int 1",
+    "Int 2"
+   ]
+  },
+  {
+   "name": "ünïcode_列",
+   "arrow": "double",
+   "dtype": "Float",
+   "cells": [
+    "Float 3ff8000000000000",
+    "Null"
+   ]
+  },
+  {
+   "name": "123",
+   "arrow": "bool",
+   "dtype": "Bool",
+   "cells": [
+    "Bool true",
+    "Bool false"
+   ]
+  }
+ ]
+}

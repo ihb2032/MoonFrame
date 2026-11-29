@@ -189,6 +189,22 @@ fn data_file_bytes(
   global_count : Int32,
   column_count : Int32,
 ) -> Bytes {
+  data_file_regions(
+    body, meta_start, meta_start, gbo_start, global_count, column_count,
+  )
+}
+
+///|
+/// A data file's bytes with each of the footer's three region starts
+/// where the arguments put it.
+fn data_file_regions(
+  body : Bytes,
+  meta_start : Int32,
+  cmo_start : Int32,
+  gbo_start : Int32,
+  global_count : Int32,
+  column_count : Int32,
+) -> Bytes {
   let units : Array[Int32] = []
   for i = 0; i < body.length(); i = i + 1 {
     units.push(body[i].to_int())
@@ -199,7 +215,7 @@ fn data_file_bytes(
   for unit in le_word(meta_start) {
     units.push(unit)
   }
-  for unit in le_word(meta_start) {
+  for unit in le_word(cmo_start) {
     units.push(unit)
   }
   for unit in le_word(gbo_start) {
@@ -251,6 +267,39 @@ test "a data file with no global buffer is refused" {
       @test.assert_eq(
         error.message(),
         "Parse error: lance: the data file \"d\": no global buffer holds its schema",
+      )
+  }
+}
+
+///|
+test "a column-metadata table that does not fit before the global table is refused" {
+  // Three region starts 68, 72 and 88 bytes into a 128-byte file: the
+  // column table says four columns (64 bytes at byte 68) where only the
+  // four bytes up to the global table hold it, and the table runs past the
+  // file's end. The distance from the metadata start to the column table's
+  // is 68 bytes, enough for the four descriptions, so only the gap to the
+  // global table tells the layout does not hold.
+  let bytes = data_file_regions(Bytes::make(72, b'\x00'), 0, 68, 72, 1, 4)
+  @test.assert_eq(bytes.length(), 128)
+  let def = DataFileDef::{
+    path: "f",
+    field_ids: [],
+    columns: [],
+    major: 2,
+    minor: 2,
+    base_id: None,
+  }
+  let outcome : Result[DataFile, @types.DataError] = Ok(
+    read_data_file(bytes, "d", def, []),
+  ) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(_) => fail("a column table past its global table answered")
+    Err(error) =>
+      @test.assert_eq(
+        error.message(),
+        "Parse error: lance: the data file \"d\": a footer naming regions that do not fit its bytes in order",
       )
   }
 }

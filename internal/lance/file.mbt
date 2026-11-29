@@ -82,7 +82,8 @@ fn read_footer(bytes : Bytes, path : String) -> Footer raise @types.DataError {
 
 ///|
 /// A footer's regions: not too many, and in order, each where the bytes
-/// of the file hold it.
+/// of the file hold it — the column-metadata table between its start and
+/// the global table's, the global one between its start and the footer.
 fn check_regions(
   footer : Footer,
   size : Int32,
@@ -103,7 +104,7 @@ fn check_regions(
   if meta_start > cmo_start ||
     cmo_start > gbo_start ||
     gbo_start > limit ||
-    cmo_start - meta_start < column_count * 16UL ||
+    gbo_start - cmo_start < column_count * 16UL ||
     limit - gbo_start != global_count * 16UL {
     raise malformed(
       "the data file \"\{path}\": a footer naming regions that do not fit its bytes in order",

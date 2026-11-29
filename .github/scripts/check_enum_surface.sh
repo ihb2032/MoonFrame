@@ -66,27 +66,22 @@ current=$(extract)
 
 count() { printf '%s\n' "$1" | grep -c '|' || true; }
 
-if [ "$write" -eq 1 ]; then
-  printf '%s\n' "$current" >"$snapshot"
-  printf 'enum surface: wrote %s (%s variants)\n' "$snapshot" "$(count "$current")"
-  exit 0
-fi
-
-if [ ! -f "$snapshot" ]; then
-  printf 'enum surface: snapshot %s missing — run with --write to create it\n' \
-    "$snapshot"
-  exit 1
-fi
-
-if ! diff_out=$(printf '%s\n' "$current" | diff -u "$snapshot" - 2>&1); then
-  printf 'enum surface: the public matchable-enum surface changed.\n'
-  printf '  A pub(all) enum / suberror variant was added, removed, or renamed.\n'
-  printf '  Adding a variant is source-breaking under exhaustive match, so the\n'
-  printf '  change rides the minor version (README, "Compatibility"). If it is intended,
+if [ "$write" -eq 0 ]; then
+  if [ ! -f "$snapshot" ]; then
+    printf 'enum surface: snapshot %s missing — run with --write to create it\n' \
+      "$snapshot"
+    exit 1
+  fi
+  if ! diff_out=$(printf '%s\n' "$current" | diff -u "$snapshot" - 2>&1); then
+    printf 'enum surface: the public matchable-enum surface changed.\n'
+    printf '  A pub(all) enum / suberror variant was added, removed, or renamed.\n'
+    printf '  Adding a variant is source-breaking under exhaustive match, so the\n'
+    printf '  change rides the minor version (README, "Compatibility"). If it is intended,
 '
-  printf '  regenerate: sh .github/scripts/check_enum_surface.sh --write\n'
-  printf '%s\n' "$diff_out" | sed 's/^/    /'
-  exit 1
+    printf '  regenerate: sh .github/scripts/check_enum_surface.sh --write\n'
+    printf '%s\n' "$diff_out" | sed 's/^/    /'
+    exit 1
+  fi
 fi
 
 # A variant payload is a public field in every way that matters: a caller
@@ -130,6 +125,12 @@ if [ -n "$unlisted" ] || [ -n "$stale" ]; then
   printf '  Make the payload own its data, or list it in %s with a reason.\n' \
     "$allowlist"
   exit 1
+fi
+
+if [ "$write" -eq 1 ]; then
+  printf '%s\n' "$current" >"$snapshot"
+  printf 'enum surface: wrote %s (%s variants)\n' "$snapshot" "$(count "$current")"
+  exit 0
 fi
 
 printf 'enum surface: %s variants match the snapshot (%s array payload(s) allowlisted)\n' \

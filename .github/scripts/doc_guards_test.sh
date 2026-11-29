@@ -399,6 +399,21 @@ mkenum "$work/e_array_unlisted" types/pkg.generated.mbti 'pub(all) enum Bag {
 expect_out 1 'mutable container' 'enum: an unlisted array payload fails' \
   sh "$scripts/check_enum_surface.sh" "$work/e_array_unlisted"
 
+# The rule runs before the snapshot is written: --write cannot legalize an
+# unlisted array payload, and a clean fixture still regenerates.
+mkenum "$work/e_array_write" types/pkg.generated.mbti 'pub(all) enum Bag {
+  Values(Array[Int])
+}' --
+expect_out 1 'mutable container' \
+  'enum: --write still refuses an unlisted array payload' \
+  sh "$scripts/check_enum_surface.sh" --write "$work/e_array_write"
+
+mkenum "$work/e_write_ok" types/pkg.generated.mbti "$enum_mbti" --
+expect 0 'enum: --write regenerates a clean surface' \
+  sh "$scripts/check_enum_surface.sh" --write "$work/e_write_ok"
+expect 0 'enum: a written snapshot then matches' \
+  sh "$scripts/check_enum_surface.sh" "$work/e_write_ok"
+
 mkenum "$work/e_array_stale" types/pkg.generated.mbti 'pub(all) enum Bag {
   Plain
 }' 'Bag | enum | Plain'
@@ -1572,8 +1587,18 @@ pub fn BuiltinColumn::placeholders_normalized(self : BuiltinColumn) -> Bool {
 
 mksurface "$work/is_unreachable" "$is_source"
 expect_out 1 'nothing outside its package calls' \
-  'internal surface: a pub nothing outside the package calls' \
+  'internal surface: a pub nothing outside its package calls' \
   sh "$scripts/check_internal_surface.sh" "$work/is_unreachable"
+
+# The module that owns the guard must carry its generated snapshot; the
+# synthetic fixture trees have no moon.mod and are exempt (their interfaces
+# cannot be regenerated without running the audit itself).
+mksurface "$work/is_missing_snapshot" "$is_source"
+printf 'name = "ihb2032/MoonFrame"\n' >"$work/is_missing_snapshot/moon.mod"
+(cd "$work/is_missing_snapshot" && git add -A && git commit -qm moon)
+expect_out 1 'internal_generated.snapshot is missing' \
+  'internal surface: the module without its generated snapshot' \
+  sh "$scripts/check_internal_surface.sh" "$work/is_missing_snapshot"
 
 # An empty tree is not a clean audit.
 mkdir -p "$work/is_empty"

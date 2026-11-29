@@ -109,6 +109,18 @@ if [ -z "$production_files" ]; then
   exit 1
 fi
 
+# The real module must carry its generated/impl snapshot: deleting it would
+# otherwise silently disable the derived-surface lock. Fixture trees built by
+# the guard's own self-test are synthetic modules with no `moon.mod`; their
+# interfaces cannot be regenerated without running the audit itself, so the
+# check is scoped to the module that owns this file.
+generated_snapshot=".github/scripts/internal_generated.snapshot"
+if [ -f moon.mod ] && [ "$write" -eq 0 ] && [ ! -f "$generated_snapshot" ]; then
+  printf 'internal surface: %s is missing — run with --write to create it\n' \
+    "$generated_snapshot"
+  exit 1
+fi
+
 # `<pkg> <dep>` per production import, so only a package that can actually name
 # a symbol is searched for calls to it. The reader (lib_moon_pkg.sh) refuses a
 # dependency block it cannot parse: an audit over an under-read graph searched
@@ -643,7 +655,6 @@ for mbti in $(git ls-files -- internal | grep 'pkg\.generated\.mbti$'); do
 "
 done
 
-generated_snapshot=".github/scripts/internal_generated.snapshot"
 generated_now=$(printf '%s' "$generated_list" | grep . | LC_ALL=C sort -u)
 if [ "$write" -eq 1 ]; then
   if [ -n "$generated_now" ]; then

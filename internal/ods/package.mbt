@@ -121,7 +121,12 @@ pub fn ods_recognizes(archive : @zip.Archive) -> Bool {
           // whatever stands before it.
           let mut answer = false
           let mut done = false
-          while !done {
+          let mut events = 0
+          // A root sits in the first few events; a reader that keeps
+          // answering EOF leaves at the cap, and a document with no root is
+          // no spreadsheet.
+          while !done && events < 4096 {
+            events = events + 1
             let read : Result[@xml.NamespaceEvent, @xml.XmlError] = Ok(
               reader.read_event(),
             ) catch {
@@ -135,7 +140,6 @@ pub fn ods_recognizes(archive : @zip.Archive) -> Bool {
                     answer = root_is_spreadsheet(element)
                     done = true
                   }
-                  Eof => done = true
                   _ => ()
                 }
             }

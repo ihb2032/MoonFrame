@@ -65,6 +65,10 @@ test "a package is a spreadsheet by its mimetype, or by its root when it names n
     false,
   )
   assert_eq(recognized(unmimetyped([("content.xml", b"")])), false)
+  assert_eq(
+    recognized(unmimetyped([("content.xml", @utf8.encode("<!-- c -->"))])),
+    false,
+  )
   // Another document type, named by the mimetype or by the root.
   assert_eq(
     recognized(

@@ -230,17 +230,18 @@ pub fn Series::from_string_options(
 ///|
 /// The one public nullable constructor, spelled for a statically-typed
 /// language: the cells carry their own nullness as `Scalar`, and the
-/// column's dtype is `dtype~` when given, or the dtype of the first
-/// non-null cell when not. The null-free `from_ints` /
-/// `from_floats` / `from_bools` / `from_strings` constructors stay the typed
-/// fast path; this is the door for cells that may be null — including
-/// `Scalar::Date`, which has no other public constructor.
+/// column's dtype is `dtype~` when given, or the dtype of the first cell
+/// that *names* one (`Scalar::named_dtype`) when not. The null-free
+/// `from_ints` / `from_floats` / `from_bools` / `from_strings` constructors
+/// stay the typed fast path; this is the door for cells that may be null —
+/// including `Scalar::Date`, which has no other public constructor.
 ///
 /// Every non-null cell must carry the target dtype exactly — an `Int` cell in
 /// a `Float` column is a `cast`, not a construction, so it `raise`s
 /// `TypeMismatch(Expected(target, got, name))` here (on the first offending
 /// cell, in cell order). Two targets cannot be inferred and `raise` instead:
-/// an all-null `cells` without `dtype~` has nothing to decide from
+/// a cell list whose every cell is null or names no dtype (an empty list, a
+/// struct with a null field) without `dtype~` has nothing to decide from
 /// (`InvalidOperation`), and `dtype~ = Null` names no physical column
 /// (`Unsupported`). A nullable series lands on the general-purpose `Builtin`
 /// backend, like every `from_*_options` build.
@@ -254,12 +255,17 @@ pub fn Series::from_scalars(
     None => {
       let mut found : @types.DataType? = None
       for cell in cells {
-        // A nested cell whose dtype names no type (an empty list, a
-        // struct of nulls) is passed over: it fits any dtype of its
-        // shape, so it is the first cell that *names* one that decides.
-        if !(cell is @types.Scalar::Null) && cell.dtype().names_types() {
-          found = Some(cell.dtype())
-          break
+        // The inference reads the same naming rule the build enforces
+        // (`Scalar::named_dtype`): a cell whose dtype names no type — an
+        // empty list, a struct with a null field — is passed over, since
+        // it fits any dtype of its shape, and a struct names one only
+        // when *every* field does (a struct's dtype spells each field).
+        match cell.named_dtype() {
+          Some(d) => {
+            found = Some(d)
+            break
+          }
+          None => ()
         }
       }
       match found {

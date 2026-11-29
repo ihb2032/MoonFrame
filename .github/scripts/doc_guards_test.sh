@@ -1687,6 +1687,7 @@ mkmbti() {
     >"$1/series/moon.pkg"
   printf '///|\nfn read(b : Bitmap) -> Int {\n  ignore(b)\n  0\n}\n' \
     >"$1/series/series.mbt"
+  : >"$1/.github/scripts/internal_generated.snapshot"
   (cd "$1" && git add -A && git commit -qm f)
 }
 

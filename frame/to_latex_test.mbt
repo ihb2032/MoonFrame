@@ -361,3 +361,37 @@ test "LatexOptions: the columns are a copy at both ends" {
   // Omitted, the options carry no selection.
   assert_eq(LatexOptions::LatexOptions().columns(), None)
 }
+
+///|
+test "to_latex: a nested cell's text is escaped as a whole" {
+  // The nested renderings (`["a&b", "50%"]`, `{"k": "x_y"}`) are LaTeX
+  // text, so every reserved character inside them is escaped — a raw `&`
+  // or `%` would break the tabular row.
+  let listed = DataFrame::DataFrame([
+    Series::from_scalars("tags", [
+      @types.Scalar::List(
+        @types.ListValue::ListValue([
+          @types.Scalar::String("a&b"),
+          @types.Scalar::String("50%"),
+        ]),
+      ),
+    ]),
+  ])
+  assert_eq(
+    listed.to_latex(),
+    "\\begin{tabular}{ll}\n\\toprule\n & tags \\\\\n\\midrule\n0 & [\"a\\&b\", \"50\\%\"] \\\\\n\\bottomrule\n\\end{tabular}\n",
+  )
+  let structed = DataFrame::DataFrame([
+    Series::from_scalars("obj", [
+      @types.Scalar::Struct(
+        @types.StructValue::StructValue([
+          @types.FieldValue::FieldValue("k", @types.Scalar::String("x_y")),
+        ]),
+      ),
+    ]),
+  ])
+  assert_eq(
+    structed.to_latex(),
+    "\\begin{tabular}{ll}\n\\toprule\n & obj \\\\\n\\midrule\n0 & \\{\"k\": \"x\\_y\"\\} \\\\\n\\bottomrule\n\\end{tabular}\n",
+  )
+}

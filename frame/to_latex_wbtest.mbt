@@ -15,14 +15,6 @@ test "a date, a timestamp, a duration, a list and a struct keep their scalar spe
       @types.Scalar::Date(0L),
       @types.Scalar::Timestamp(61500000L),
       @types.Scalar::Duration(86400000000L),
-      @types.Scalar::List(
-        @types.ListValue::ListValue([@types.Scalar::Int(1), @types.Scalar::Null]),
-      ),
-      @types.Scalar::Struct(
-        @types.StructValue::StructValue([
-          @types.FieldValue::FieldValue("x", @types.Scalar::Int(1)),
-        ]),
-      ),
     ] {
     // The decimal separator touches a float and a decimal alone.
     assert_eq(latex_cell(cell, options), cell.to_string())
@@ -31,6 +23,27 @@ test "a date, a timestamp, a duration, a list and a struct keep their scalar spe
       cell.to_string(),
     )
   }
+  // A nested cell's rendered text goes through the same escaping as a
+  // string cell — as a whole, so a brace or `&` inside it cannot break the
+  // tabular — while `escape=false` passes the rendering through verbatim.
+  let listed = @types.Scalar::List(
+    @types.ListValue::ListValue([@types.Scalar::Int(1), @types.Scalar::Null]),
+  )
+  assert_eq(latex_cell(listed, options), "[1, null]")
+  assert_eq(
+    latex_cell(listed, LatexOptions::LatexOptions(escape=false)),
+    listed.to_string(),
+  )
+  let structed = @types.Scalar::Struct(
+    @types.StructValue::StructValue([
+      @types.FieldValue::FieldValue("x", @types.Scalar::Int(1)),
+    ]),
+  )
+  assert_eq(latex_cell(structed, options), "\\{\"x\": 1\\}")
+  assert_eq(
+    latex_cell(structed, LatexOptions::LatexOptions(escape=false)),
+    structed.to_string(),
+  )
 }
 
 ///|

@@ -1229,16 +1229,17 @@ fn dictionary_capacity_budget(cap : Int32) -> Int32 {
 /// two's complement, the value they spell lifted at the annotation's
 /// scale. The bytes fold into a 128-bit (hi, lo) pair (the widest legal
 /// payload is 16 bytes), the negative side negates over the pair
-/// (wrapping arithmetic), and the magnitude's decimal digits come off
-/// as the remainders of dividing the pair by ten until it empties —
-/// the digit string plus its scale exponent then parses back exactly,
-/// whatever the width.
+/// (wrapping arithmetic), and the magnitude and scale go to the shared
+/// unscaled reader every interchange codec uses — exact digit for digit,
+/// refusing the one shape a decimal cannot hold, an integer needing more
+/// than 34 significant digits counted without its trailing zeros.
 fn flba_decimal_scalar(
   bytes : Bytes,
   at : Int32,
   width : Int32,
   scale : Int32,
-) -> @types.Dec128 {
+  column : String,
+) -> @types.Dec128 raise @types.DataError {
   // The sign rides the payload's own top bit — the first byte's, at
   // any width (the 128-bit pair's top bit names it only when the
   // width is the full sixteen).
@@ -1271,39 +1272,13 @@ fn flba_decimal_scalar(
     hi = 0UL - hi - borrow
     lo = flipped_lo
   }
-  // Long division by ten over four little-endian 32-bit limbs — the
-  // remainder of each pass one digit, least significant first.
-  let limbs : FixedArray[UInt64] = [
-    lo & 0xFFFF_FFFFUL,
-    lo >> 32,
-    hi & 0xFFFF_FFFFUL,
-    hi >> 32,
-  ]
-  let digits : Array[Char] = []
-  let mut more = true
-  while more {
-    more = false
-    let mut rem = 0UL
-    for k = 3; k >= 0; k = k - 1 {
-      let cur = (rem << 32) | limbs[k]
-      limbs[k] = cur / 10UL
-      rem = cur % 10UL
-      if limbs[k] != 0UL {
-        more = true
-      }
-    }
-    digits.push((48 + rem.to_int()).unsafe_to_char())
+  match @types.Dec128::of_unscaled(lo, hi, negative=neg, scale~) {
+    Some(value) => value
+    None =>
+      raise @types.DataError::Unsupported(
+        "column \"\{column}\" carries a decimal cell whose magnitude needs more than 34 significant digits, which the library's decimal cannot hold exactly",
+      )
   }
-  // The digit run at most 39 long, so plain concatenation from the
-  // most significant end is plenty.
-  let mut text = if neg { "-" } else { "" }
-  for i = digits.length() - 1; i >= 0; i = i - 1 {
-    text = "\{text}\{digits[i]}"
-  }
-  if scale > 0 {
-    text = "\{text}E-\{scale}"
-  }
-  @types.Dec128::parse_opt(text).unwrap_or(@types.Dec128::zero())
 }
 
 ///|
@@ -1318,7 +1293,8 @@ fn binary_decimal_scalar(
   at : Int32,
   len : Int32,
   scale : Int32,
-) -> @types.Dec128? {
+  column : String,
+) -> @types.Dec128? raise @types.DataError {
   if len <= 0 {
     return None
   }
@@ -1338,7 +1314,7 @@ fn binary_decimal_scalar(
   if width > 16 {
     return None
   }
-  Some(flba_decimal_scalar(bytes, start, width, scale))
+  Some(flba_decimal_scalar(bytes, start, width, scale, column))
 }
 
 ///|
@@ -1394,7 +1370,7 @@ fn decode_plain_values(
         if !fits(bytes, at, width) {
           raise bad("column \"\{name}\" PLAIN values end early")
         }
-        let v = flba_decimal_scalar(bytes, at, width, map.decimal_scale)
+        let v = flba_decimal_scalar(bytes, at, width, map.decimal_scale, name)
         at = at + width
         out.push(@types.Scalar::Decimal(v))
       }
@@ -1408,6 +1384,7 @@ fn decode_plain_values(
                 start,
                 len,
                 map.decimal_scale,
+                name,
               )
               match decoded {
                 Some(v) => out.push(@types.Scalar::Decimal(v))

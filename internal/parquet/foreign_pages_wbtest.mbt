@@ -1103,6 +1103,24 @@ test "a foreign FIXED_LEN_BYTE_ARRAY decimal column reads its cells" {
 }
 
 ///|
+test "a foreign DECIMAL(38, 0) cell of thirty-five significant digits refuses" {
+  // 12345678901234567890123456789012345 is a legal 16-byte two's-
+  // complement payload under DECIMAL(38, 0), but its magnitude needs 35
+  // significant digits — one past the 34 a decimal holds. The cell
+  // refuses, exactly as the other interchange codecs refuse it, rather
+  // than rounding a digit away.
+  let cell = b"\x00\x02\x60\xB0\x5F\xFB\xE7\xFC\xB1\x17\xA0\x24\xF1\xE2\xDF\x79".to_array()
+  let file = flba_decimal_file([cell], 0)
+  let result = Ok(ignore(read_parquet_columns(file, None))) catch {
+    e => Err(e)
+  }
+  assert_true(
+    result is Err(@types.DataError::Unsupported(msg)) &&
+    msg.contains("more than 34 significant digits"),
+  )
+}
+
+///|
 test "a foreign dictionary FLBA decimal reads through its value set" {
   // The dictionary page: two 16-byte values (64 → 0.64, -1). The data
   // page: def levels for three present cells, then the index stream —

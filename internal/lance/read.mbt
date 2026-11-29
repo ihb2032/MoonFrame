@@ -341,11 +341,6 @@ fn deleted_rows(
     deleted.push(false)
   }
   for row in rows {
-    if row < 0L || row >= fragment.rows {
-      raise malformed(
-        "the deletion file \"\{path}\": row \{row} of a fragment of \{fragment.rows} rows",
-      )
-    }
     deleted[row.to_int()] = true
   }
   deleted

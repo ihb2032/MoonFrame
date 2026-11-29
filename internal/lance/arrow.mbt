@@ -386,7 +386,13 @@ fn deletion_batch(
   }
   let out : Array[Int64] = []
   for i = 0; i < rows.to_int(); i = i + 1 {
-    out.push(uint_at(values, i * 4, 4).reinterpret_as_int64())
+    let value = uint_at(values, i * 4, 4).reinterpret_as_int64()
+    if value >= max_rows {
+      raise malformed(
+        "the deletion file \"\{path}\": row \{value} of a fragment of \{max_rows} rows",
+      )
+    }
+    out.push(value)
   }
   out
 }

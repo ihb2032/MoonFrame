@@ -520,6 +520,56 @@ test "a deletion batch of fewer value bytes than its rows is refused" {
 }
 
 ///|
+test "a deletion batch's value past its fragment is refused" {
+  let (head, pos) = fb_table([(0, fb_u64(1L)), (1, fb_u32(0)), (2, fb_u32(0))])
+  let node_at = head.length()
+  let node : Array[Int32] = [1, 0, 0, 0]
+  for _ in 0..<16 {
+    node.push(0)
+  }
+  let buffers_at = node_at + node.length()
+  let buffers : Array[Int32] = [2, 0, 0, 0]
+  for _ in 0..<32 {
+    buffers.push(0)
+  }
+  // The second buffer is the values: one four-byte row; the body spells 5.
+  buffers[28] = 4
+  let whole : Array[Int32] = []
+  for i = 0; i < head.length(); i = i + 1 {
+    whole.push(head[i].to_int())
+  }
+  let node_field = pos + 4 + 8
+  let buffer_field = node_field + 4
+  for i = 0; i < node.length(); i = i + 1 {
+    whole.push(node[i])
+  }
+  for i = 0; i < buffers.length(); i = i + 1 {
+    whole.push(buffers[i])
+  }
+  let bytes = bytes_of(whole)
+  let bytes = patched(bytes, node_field, 4, (node_at - node_field).to_int64())
+  let bytes = patched(
+    bytes,
+    buffer_field,
+    4,
+    (buffers_at - buffer_field).to_int64(),
+  )
+  let outcome : Result[Array[Int64], @types.DataError] = Ok(
+    deletion_batch(fb_table_header(bytes, pos), b"\x05\x00\x00\x00", "d", 2L),
+  ) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(_) => fail("a deletion value past its fragment answered")
+    Err(error) =>
+      @test.assert_eq(
+        error.message(),
+        "Parse error: lance: the deletion file \"d\": row 5 of a fragment of 2 rows",
+      )
+  }
+}
+
+///|
 test "a deletion batch whose second buffer lies outside its message is refused" {
   let (head, pos) = fb_table([(0, fb_u64(1L)), (1, fb_u32(0)), (2, fb_u32(0))])
   // The field values sit after the table's four-byte header, in id order.

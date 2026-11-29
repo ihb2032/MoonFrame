@@ -466,7 +466,7 @@ fn decode_vector(
     }
     cursor.end = start + 4 + size.to_int()
     let stored = big_endian_word(bytes, cursor.end)
-    let computed = crc32(bytes, start=magic_at, end=cursor.end)
+    let computed = @checksum.crc32(bytes[magic_at:cursor.end])
     if stored != computed {
       raise bad_byte(
         cursor.end,

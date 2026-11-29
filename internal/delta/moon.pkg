@@ -5,6 +5,7 @@ import {
   "ihb2032/MoonFrame/types",
   "moonbitlang/core/json",
   "moonbitlang/core/encoding/utf8",
+  "moonbit-community/flate/checksum",
 }
 
 import {
@@ -16,4 +17,5 @@ import {
 import {
   "moonbitlang/core/json",
   "moonbitlang/core/test",
+  "moonbit-community/flate/checksum",
 } for "wbtest"

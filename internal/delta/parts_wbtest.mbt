@@ -125,10 +125,10 @@ test "the depth of a line is counted outside its strings" {
 
 ///|
 test "the checksum is CRC-32" {
-  assert_eq(crc32(b"123456789", start=0, end=9), 0xCBF43926U)
-  assert_eq(crc32(b"", start=0, end=0), 0U)
-  assert_eq(crc32(b"123456789", start=3, end=3), 0U)
-  assert_eq(crc32(b"456", start=0, end=3), crc32(b"123456789", start=3, end=6))
+  assert_eq(@checksum.crc32(b"123456789"), 0xCBF43926U)
+  assert_eq(@checksum.crc32(b""), 0U)
+  assert_eq(@checksum.crc32(b"123456789"[3:3]), 0U)
+  assert_eq(@checksum.crc32(b"456"), @checksum.crc32(b"123456789"[3:6]))
 }
 
 ///|

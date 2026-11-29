@@ -22,8 +22,9 @@ priv struct Meta {
 
 ///|
 /// What a null partition value answers as: the name the format gives a null
-/// partition's directory.
-const NULL_PARTITION : String = "__HIVE_DEFAULT_PARTITION__"
+/// partition's directory. A present value that spells the same text is
+/// written with its first `_` as `%5F` by the partitioned sink.
+pub const NULL_PARTITION : String = "__HIVE_DEFAULT_PARTITION__"
 
 ///|
 /// The table property that names the column mapping's mode.

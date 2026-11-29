@@ -250,7 +250,7 @@ fn delta_partition_column(
   let name = field.name()
   let mut value : @types.Scalar = @types.Scalar::Null
   for (column, spelled) in file.partition_values() {
-    if column == name && spelled != "__HIVE_DEFAULT_PARTITION__" {
+    if column == name && spelled != @delta.NULL_PARTITION {
       value = delta_partition_value(spelled, field)
     }
   }

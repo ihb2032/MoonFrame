@@ -351,6 +351,12 @@ test "a path under a POSIX location is answered relative to it, and one elsewher
     relative_to("/wh/ns/t/data/f.parquet", "/wh/ns/t/", "the file"),
     "data/f.parquet",
   )
+  // A relative path may start with a digit; only a drive letter and colon
+  // make the remainder absolute.
+  @test.assert_eq(
+    relative_to("/wh/ns/t/1/f.parquet", "/wh/ns/t", "the file"),
+    "1/f.parquet",
+  )
   let outside : Result[String, @types.DataError] = Ok(
     relative_to("/wh/other/f.parquet", "/wh/ns/t", "the file"),
   ) catch {
@@ -377,6 +383,39 @@ test "a path under a POSIX location is answered relative to it, and one elsewher
         text, "iceberg: the file s3://bucket/f.parquet lies under the scheme s3, not under the table location /wh/ns/t, which lies under no scheme",
       )
     Err(_) => fail("a variant the codec does not raise")
+  }
+}
+
+///|
+test "a path that climbs out of the location, or names an absolute one, is refused" {
+  for
+    path in [
+      "/wh/ns/t/../other/f.parquet", "/wh/ns/t/a/../../other/f.parquet", "/wh/ns/t/..\\other\\f.parquet",
+      "/wh/ns/t//etc/passwd", "/wh/ns/t/C:/windows/f.parquet",
+    ] {
+    let outcome : Result[String, @types.DataError] = Ok(
+      relative_to(path, "/wh/ns/t", "the file"),
+    ) catch {
+      error => Err(error)
+    }
+    match outcome {
+      Ok(relative) => fail("a path outside the table read back as \{relative}")
+      Err(Unsupported(_)) => ()
+      Err(_) => fail("a variant the codec does not raise")
+    }
+  }
+  // The location itself names no file; a NUL cannot name one either.
+  for path in ["/wh/ns/t/", "/wh/ns/t/a\u{0}b"] {
+    let outcome : Result[String, @types.DataError] = Ok(
+      relative_to(path, "/wh/ns/t", "the file"),
+    ) catch {
+      error => Err(error)
+    }
+    match outcome {
+      Ok(_) => fail("a path that names no file read back")
+      Err(@types.DataError::ParseError(_)) => ()
+      Err(_) => fail("a variant the codec does not raise")
+    }
   }
 }
 

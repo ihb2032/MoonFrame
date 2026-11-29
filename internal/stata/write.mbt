@@ -12,6 +12,11 @@ const EPOCH_DAYS : Int64 = 3653L
 const EPOCH_MILLIS : Int64 = 315_619_200_000L
 
 ///|
+/// The widest magnitude a reader converts a `%tc` cell from: past 2^53 a
+/// double no longer spells every whole number, so the reader stops there.
+const EXACT_MILLIS : Int64 = 9007199254740992L
+
+///|
 /// The smallest value a `long` cell holds. The 27 missing codes occupy
 /// what lies above the largest, and the minimum of the machine type lies
 /// below the smallest.
@@ -395,9 +400,11 @@ fn plan_timestamp(
         )
       }
       // A microsecond count is at most 2^63, so its milliseconds, and
-      // their shift, both fit.
+      // their shift, both fit. The reader converts a `%tc` cell only while
+      // its milliseconds lie within 2^53, where every whole number is a
+      // double; past that the same cell would read back as `Float`.
       let shifted = micros / 1000L + EPOCH_MILLIS
-      if shifted.to_double().to_int64() != shifted {
+      if shifted < -EXACT_MILLIS || shifted > EXACT_MILLIS {
         raise @types.DataError::InvalidOperation(
           "cannot write column \"\{name}\": the Timestamp cell at row \{row + 1} (\{micros} microseconds since 1970-01-01) is too far from the epoch for the double storage to hold its milliseconds exactly",
         )
@@ -619,8 +626,7 @@ pub fn write_stata_bytes(
     plans.push(plan_column(name, i, columns[i]))
   }
   // The header: the release, the byte order, the counts, an empty label
-  // and the constant timestamp, which opens with the control byte the
-  // format's own files carry.
+  // and the constant timestamp.
   let out : Array[Byte] = []
   push_bytes(
     out, b"<stata_dta><header><release>118</release><byteorder>LSF</byteorder><K>",
@@ -631,8 +637,9 @@ pub fn write_stata_bytes(
   push_bytes(out, b"</N><label>")
   push_le(out, 0UL, 2)
   push_bytes(out, b"</label><timestamp>")
-  push_le(out, 18UL, 1)
-  push_bytes(out, b"\x11")
+  // The length is seventeen — the format's own files spell it `0x11` — or
+  // zero for no timestamp, and the text follows it with no control byte.
+  push_le(out, 17UL, 1)
   push_text(out, "01 Jan 1970 00:00")
   push_bytes(out, b"</timestamp></header>")
   // The map: fourteen positions, each where a section's opening tag

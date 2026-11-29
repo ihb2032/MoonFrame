@@ -14,3 +14,8 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/test",
 } for "test"
+
+// The whitebox tests read the reference files too.
+import {
+  "moonbitlang/x/fs",
+} for "wbtest"

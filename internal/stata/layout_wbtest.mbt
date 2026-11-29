@@ -139,21 +139,39 @@ test "the header names release 118, the little-endian byte order, and the counts
   let label = at(bytes, b"</N><label>") + 11
   assert_eq(label, 98)
   assert_eq(le16(bytes, label), 0)
-  // The timestamp: a one-byte length, the control byte the format's own
-  // files open it with, and `dd Mon yyyy hh:mm`.
+  // The timestamp: a one-byte length of seventeen and `dd Mon yyyy hh:mm`.
   let stamp = at(bytes, b"</label><timestamp>") + 19
   assert_eq(stamp, 119)
-  assert_eq(bytes[stamp].to_int(), 18)
-  assert_eq(bytes[stamp + 1].to_int(), 0x11)
-  assert_eq(cut(bytes, stamp + 2, 17), b"01 Jan 1970 00:00")
-  assert_eq(at(bytes, b"</timestamp></header>"), 138)
+  assert_eq(bytes[stamp].to_int(), 17)
+  assert_eq(cut(bytes, stamp + 1, 17), b"01 Jan 1970 00:00")
+  assert_eq(at(bytes, b"</timestamp></header>"), 137)
+}
+
+///|
+test "the timestamp section has the shape the reference files spell" {
+  let ours = pinned()
+  // A reference file the format's own writer left behind.
+  let reference = @fs.read_file_to_bytes(
+    ".github/fixtures/stata/reference/codes_pyreadstat_v118.dta",
+  ) catch {
+    _ => fail("the reference file is missing")
+  }
+  let ours_at = at(ours, b"<timestamp>") + 11
+  let reference_at = at(reference, b"<timestamp>") + 11
+  // Both spell the length seventeen, then the seventeen characters, then
+  // the closing tag: no control byte between the length and the text.
+  assert_eq(reference[reference_at].to_int(), 17)
+  assert_eq(ours[ours_at].to_int(), 17)
+  assert_eq(cut(ours, ours_at + 1, 17), b"01 Jan 1970 00:00")
+  assert_eq(at(ours, b"</timestamp>"), ours_at + 18)
+  assert_eq(at(reference, b"</timestamp>"), reference_at + 18)
 }
 
 ///|
 test "the map places every section where the section begins" {
   let bytes = pinned()
   let map = at(bytes, b"<map>")
-  assert_eq(map, 159)
+  assert_eq(map, 158)
   let entries_at = map + 5
   let places : Array[Int32] = [
     0,

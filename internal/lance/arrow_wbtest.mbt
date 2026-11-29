@@ -116,12 +116,31 @@ test "a field past its table's vtable, at distance zero, or outside the message 
   let zero = bytes_of([8, 0, 8, 0, 0, 0, 0, 0, 4, 0, 0, 0])
   let fb = Fb::{ bytes: zero, pos: 8, }
   @test.assert_eq(fb.boolean(0), None)
-  // A distance past the message.
-  let far = bytes_of([8, 0, 8, 0, 40, 0, 0, 0, 4, 0, 0, 0])
+  // A distance past the message, from a vtable that fits it.
+  let far = bytes_of([8, 0, 8, 0, 40, 0, 0, 0, 8, 0, 0, 0])
   let fb = Fb::{ bytes: far, pos: 8, }
   @test.assert_eq(
     fb_text(() => ignore(fb.field(0))),
     "Parse error: lance: a flatbuffer field that lies outside its message",
+  )
+}
+
+///|
+test "a vtable whose size, or whose field slot, runs past its message is refused" {
+  // A vtable naming forty bytes of itself in a twelve-byte message.
+  let wide = bytes_of([40, 0, 8, 0, 0, 0, 0, 0, 8, 0, 0, 0])
+  let fb = Fb::{ bytes: wide, pos: 8, }
+  @test.assert_eq(
+    fb_text(() => ignore(fb.field(0))),
+    "Parse error: lance: a flatbuffer vtable that lies outside its message",
+  )
+  // A five-byte vtable ending at the message's last byte: its one slot
+  // would be read one byte past it.
+  let odd = bytes_of([248, 255, 255, 255, 0, 0, 0, 0, 5, 0, 0, 0, 0])
+  let fb = Fb::{ bytes: odd, pos: 0, }
+  @test.assert_eq(
+    fb_text(() => ignore(fb.field(0))),
+    "Parse error: lance: a flatbuffer vtable that lies outside its message",
   )
 }
 
@@ -178,6 +197,13 @@ test "a vector's offset, count and elements are bounded" {
   @test.assert_eq(table.vector(1), None)
   // A vector target that ends before its count.
   let (bytes, pos) = fb_table([(0, fb_u32(100))])
+  let table = Fb::{ bytes, pos, }
+  @test.assert_eq(
+    fb_text(() => ignore(table.vector(0))),
+    "Parse error: lance: a flatbuffer vector that lies outside its message",
+  )
+  // An offset whose sign bit is set points before the message.
+  let (bytes, pos) = fb_table([(0, fb_u32(-2147483648))])
   let table = Fb::{ bytes, pos, }
   @test.assert_eq(
     fb_text(() => ignore(table.vector(0))),

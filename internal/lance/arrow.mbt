@@ -51,7 +51,8 @@ fn fb_root(bytes : Bytes, at : Int32) -> Fb raise @types.DataError {
 ///|
 /// Where the field `id` of the table holds its value, `None` when the
 /// table does not carry it: the table's vtable sits a signed offset
-/// before it, and names the field's distance from the table's start.
+/// before it, and names the field's distance from the table's start. The
+/// vtable's own size bounds every slot read from it.
 fn Fb::field(self : Fb, id : Int32) -> Int32? raise @types.DataError {
   let bytes = self.bytes
   let pos = self.pos
@@ -64,10 +65,16 @@ fn Fb::field(self : Fb, id : Int32) -> Int32? raise @types.DataError {
   if vtable < 0L || vtable + 4L > bytes.length().to_int64() {
     raise malformed("a flatbuffer vtable that lies outside its message")
   }
-  let vt_size = uint_at(bytes, vtable.to_int(), 2)
+  let vt_size = uint_at(bytes, vtable.to_int(), 2).to_int()
+  if vtable + vt_size.to_int64() > bytes.length().to_int64() {
+    raise malformed("a flatbuffer vtable that lies outside its message")
+  }
   let slot = 4 + 2 * id
-  if slot.to_uint64() >= vt_size {
+  if slot >= vt_size {
     return None
+  }
+  if vtable + slot.to_int64() + 2L > bytes.length().to_int64() {
+    raise malformed("a flatbuffer vtable that lies outside its message")
   }
   let distance = uint_at(bytes, vtable.to_int() + slot, 2)
   if distance == 0UL {
@@ -152,7 +159,7 @@ fn Fb::vector(self : Fb, id : Int32) -> (Int32, Int32)? raise @types.DataError {
       }
       let offset = uint_at(self.bytes, at, 4)
       let target = at.to_int64() + offset.reinterpret_as_int64()
-      if target + 4L > self.bytes.length().to_int64() {
+      if target < 0L || target + 4L > self.bytes.length().to_int64() {
         raise malformed("a flatbuffer vector that lies outside its message")
       }
       let count = uint_at(self.bytes, target.to_int(), 4)
@@ -351,7 +358,11 @@ fn deletion_batch(
         None => -1
       }
   }
-  let data = vector_struct(buffers_at, 1, 16)
+  let data_at = buffers_at.to_int64() + 4L + 16L
+  if data_at < 0L || data_at + 16L > header.bytes.length().to_int64() {
+    raise malformed("a flatbuffer vector that lies outside its message")
+  }
+  let data = data_at.to_int()
   let offset = uint_at(header.bytes, data, 8).reinterpret_as_int64()
   let size = uint_at(header.bytes, data + 8, 8).reinterpret_as_int64()
   if offset < 0L || size < 0L || offset > body.length().to_int64() - size {

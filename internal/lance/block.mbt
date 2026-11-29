@@ -95,6 +95,9 @@ fn decode_block(
   count : Int32,
   width : Int32,
 ) -> Block raise @types.DataError {
+  if count < 0 {
+    raise malformed("a block of \{count} values")
+  }
   match enc {
     ERefused(what) =>
       raise cannot_carry("\{what}, which this reader does not decode")

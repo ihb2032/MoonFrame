@@ -115,12 +115,21 @@ fn decode_chunk(
           None =>
             raise cannot_carry("a byte-stream split of \{inner.name()} values")
         }
-        let total = count * width * 8
-        if bits == 0 || total % bits != 0 {
+        // The values' bytes are counted in the wider integer, and a
+        // block wider than a buffer's length can hold is refused before
+        // it is allocated.
+        let total_bits = count.to_int64() * width.to_int64() * 8L
+        if bits == 0 || total_bits % bits.to_int64() != 0L {
           raise malformed(
             "a byte-stream-split chunk of \{count} values of \{width} bytes",
           )
         }
+        if total_bits > 2147483647L {
+          raise malformed(
+            "a byte-stream-split chunk of \{count} values of \{width} bytes, past the 2^31 bits of a block",
+          )
+        }
+        let total = total_bits.to_int()
         let block = decode_block(inner, buffers[0], total / bits, 0)
         let bytes = block.bytes()
         if bits % 8 != 0 || bytes.length() < total / 8 {

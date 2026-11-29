@@ -227,6 +227,14 @@ test "a variable-width block's offsets must match, end where its values start, a
 }
 
 ///|
+test "a block of a negative count is refused" {
+  @test.assert_eq(
+    block_text(EFlat(8, None), Bytes::make(1, b'\x00'), -1, 1),
+    "Parse error: lance: a block of -1 values",
+  )
+}
+
+///|
 test "an out-of-line bitpacking of a partial byte, or of a partial word, is refused" {
   @test.assert_eq(
     block_text(EOutOfLine(4, 4, None), Bytes::make(0, b'\x00'), 1, 1),

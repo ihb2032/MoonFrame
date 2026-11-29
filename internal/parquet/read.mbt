@@ -704,21 +704,19 @@ fn gzip_page_body_capped(
 /// rest refuse with the column named.
 
 ///|
-/// One chunk's declared value count against the file it lives in: a
-/// chunk cannot carry more values than its bytes could spell — eight
-/// one-bit cells to a byte is the densest parquet encoding — so the
-/// count rides an Int64 against the file's own length, and a
-/// hundred-byte file claiming two billion values refuses here, before
-/// any allocation the count would name. The whole-file multi-group read
-/// runs the same refusal over each group's chunk before any of them
-/// decodes, keeping the single-chunk precedence.
-fn refuse_impossible_count(
-  chunk : RawChunk,
-  file_len : Int64,
-) -> Unit raise @types.DataError {
-  if chunk.num_values < 0L || chunk.num_values > file_len * 8L {
+/// One chunk's declared value count against the one count no page can
+/// spell: a negative one. A count is a byte count only for a PLAIN
+/// fixed-width page; definition-level runs and compressed pages spell far
+/// more values than eight a byte — an all-null column's run names
+/// thousands of values in a few bytes — so the file's length cannot bound
+/// the count, and `PARQUET_CELL_BUDGET` is what keeps the allocation it
+/// sizes finite. The whole-file multi-group read runs the same check over
+/// each group's chunk before any of them decodes, keeping the
+/// single-chunk precedence.
+fn refuse_impossible_count(chunk : RawChunk) -> Unit raise @types.DataError {
+  if chunk.num_values < 0L {
     raise bad(
-      "column \"\{chunk.name}\" claims \{chunk.num_values} values, beyond what its bytes could carry",
+      "column \"\{chunk.name}\" claims \{chunk.num_values} values, which no column holds",
     )
   }
 }
@@ -736,11 +734,12 @@ fn decode_chunk_cells(
   let chunk = column.chunk
   let map = column.map
   let total = chunk.num_values
-  refuse_impossible_count(chunk, bytes.length().to_int64())
-  // The absolute cell budget: the file-length bound above still admits
-  // a small file legally claiming an expansion-sized count, and every
-  // cell the count names becomes a boxed value below — so a count past
-  // the budget refuses here, before any allocation it would size.
+  refuse_impossible_count(chunk)
+  // The absolute cell budget, and the only bound on the count: a page's
+  // definition-level runs and its compression make the file's length no
+  // bound at all, and every cell the count names becomes a boxed value
+  // below — so a count past the budget refuses here, before any
+  // allocation it would size.
   if total > PARQUET_CELL_BUDGET {
     raise @types.DataError::InvalidOperation(
       "column \"\{chunk.name}\" declares \{total} values, past the \{PARQUET_CELL_BUDGET}-cell budget a single column read accepts",

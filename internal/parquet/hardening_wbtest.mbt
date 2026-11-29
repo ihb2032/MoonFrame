@@ -70,19 +70,34 @@ fn counting_file(
 }
 
 ///|
-test "a chunk claiming more values than its bytes could carry refuses" {
-  // Two billion values over a ~150-byte file: eight one-bit cells to a
-  // byte is the densest encoding parquet spells, so the count is a lie
-  // before any allocation happens.
+test "a chunk claiming more values than its bytes could carry reads, and one past the budget refuses" {
+  // Two billion values over a ~150-byte file: the file's length no longer
+  // bounds the count — definition-level runs and compressed pages spell
+  // far more values than eight a byte — so the count is held by the
+  // absolute cell budget instead, before any allocation happens.
   let result = Ok(
     ignore(read_parquet_columns(counting_file(2_147_483_647L, 1), None)),
   ) catch {
     e => Err(e)
   }
   assert_true(
+    result is Err(@types.DataError::InvalidOperation(msg)) &&
+    msg.contains("past the 134217728-cell budget"),
+  )
+}
+
+///|
+test "a chunk claiming a negative value count refuses" {
+  // The one count no page can spell: a negative one. The file's group
+  // and its own row count agree on -1, so only the chunk's own
+  // non-negative check stands between it and the page walk.
+  let result = Ok(ignore(read_parquet_columns(counting_file(-1L, 1), None))) catch {
+    e => Err(e)
+  }
+  assert_true(
     result
     is Err(@types.DataError::ParseError(@types.ParseErrorDetail::Message(msg))) &&
-    msg.contains("beyond what its bytes could carry"),
+    msg.contains("claims -1 values"),
   )
 }
 
@@ -116,10 +131,10 @@ test "slice clamps an over-long length to the buffer" {
 }
 
 ///|
-test "a chunk inside the file-length bound but past the cell budget refuses" {
-  // The bomb: a file of ~16.8MB whose chunk declares 2^27+1 values —
-  // inside the eight-cells-per-byte bound the length check holds (its
-  // ceiling is 8 × 16,777,217 = 134,217,736), so only the absolute
+test "a chunk past the cell budget refuses" {
+  // The bomb: a file whose chunk declares 2^27+1 values — a count the
+  // file's own bytes could never spell in PLAIN form, but definition
+  // runs and compression make length no bound, so only the absolute
   // budget refuses it, before the six-byte RLE run in its single page
   // (a varint header claiming 2^30 repetitions, plus its value byte)
   // could expand into the arrays the count names.

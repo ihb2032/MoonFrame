@@ -501,6 +501,59 @@ test "a column of dtype Null names no Arrow type to write" {
 }
 
 ///|
+test "a nanosecond count is divided into whole microseconds" {
+  // A whole-microsecond nanosecond count is its microsecond count, not
+  // the nanoseconds returned in its place.
+  assert_eq(to_micros(1_500_000_000L, UNIT_NANOSECOND, "t"), 1_500_000L)
+  assert_eq(to_micros(-1_000L, UNIT_NANOSECOND, "t"), -1L)
+  assert_eq(to_micros(0L, UNIT_NANOSECOND, "t"), 0L)
+  // A microsecond count is its own, at any value.
+  assert_eq(
+    to_micros(9_223_372_036_854_775_807L, UNIT_MICROSECOND, "t"),
+    9_223_372_036_854_775_807L,
+  )
+  // A nanosecond count off a whole microsecond has no exact cell.
+  let off = Ok(to_micros(1_001L, UNIT_NANOSECOND, "t")) catch { e => Err(e) }
+  assert_true(
+    off
+    is Err(
+      @types.DataError::Unsupported(
+        "Arrow IPC: column \"t\" carries a nanosecond count that is not a whole microsecond",
+      ),
+    ),
+  )
+  // The seconds bound is the one its own factor names: 9,223,372,036,854
+  // seconds is inside the Int64 a microsecond count reaches, while one
+  // more overflows — the bound a millisecond count shares is a thousand
+  // times looser.
+  assert_eq(
+    to_micros(9_223_372_036_854L, UNIT_SECOND, "t"),
+    9_223_372_036_854_000_000L,
+  )
+  let past = Ok(to_micros(9_223_372_036_855L, UNIT_SECOND, "t")) catch {
+    e => Err(e)
+  }
+  assert_true(
+    past
+    is Err(
+      @types.DataError::Unsupported(
+        "Arrow IPC: column \"t\" carries a timestamp or a span past the range a microsecond count reaches",
+      ),
+    ),
+  )
+  // The millisecond bound stays where it was: 9.22e15 ms scales to the
+  // top of the Int64 range.
+  assert_eq(
+    to_micros(9_223_372_036_854_775L, UNIT_MILLISECOND, "t"),
+    9_223_372_036_854_775_000L,
+  )
+  let millis_past = Ok(to_micros(9_223_372_036_854_776L, UNIT_MILLISECOND, "t")) catch {
+    e => Err(e)
+  }
+  assert_true(millis_past is Err(@types.DataError::Unsupported(_)))
+}
+
+///|
 test "a struct cell's field it leaves out reads as null, and a list's cells flatten" {
   let whole = @types.Scalar::Struct(
     @types.StructValue::StructValue([

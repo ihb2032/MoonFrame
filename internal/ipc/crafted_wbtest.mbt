@@ -1051,6 +1051,41 @@ test "a nested column's children must line up with its layout" {
 }
 
 ///|
+test "a whole-microsecond nanosecond payload reads its microseconds" {
+  // A timestamp[ns] column of 1.5 seconds: 1,500,000,000 ns is a whole
+  // 1,500,000 microseconds, and the reader answers the microsecond
+  // instant, not the nanosecond count.
+  let stamp = with_type("t", TYPE_TIMESTAMP, fn(fb) {
+    i16_field(fb, 0, UNIT_NANOSECOND)
+  })
+  let value : Array[Byte] = []
+  push_i64(value, 1_500_000_000L)
+  let payload = crafted_payload(
+    stamp,
+    [(1L, 0L)],
+    [(0L, 0L), (0L, 8L)],
+    Bytes::from_array(value),
+  )
+  let read = open_ipc(payload, None).take_batch()
+  assert_eq(read[0].to_scalars().copy(), [@types.Scalar::Timestamp(1_500_000L)])
+  // The same column's non-whole count still refuses.
+  let fraction : Array[Byte] = []
+  push_i64(fraction, 1_500_000_001L)
+  let refused = crafted_payload(
+    stamp,
+    [(1L, 0L)],
+    [(0L, 0L), (0L, 8L)],
+    Bytes::from_array(fraction),
+  )
+  assert_eq(
+    refusal_text(fn() -> Unit raise @types.DataError {
+      ignore(open_ipc(refused, None).take_batch())
+    }),
+    "Arrow IPC: column \"t\" carries a nanosecond count that is not a whole microsecond",
+  )
+}
+
+///|
 test "a reader skips past its last batch without complaint" {
   // A skip past the last batch reads nothing; the next take still refuses.
   let payload = crafted_payload(typed("i", TYPE_NULL), [(0L, 0L)], [], zeros(0))

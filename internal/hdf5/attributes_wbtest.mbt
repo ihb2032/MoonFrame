@@ -87,6 +87,10 @@ test "an attribute of the compact storage is read as its datatype, its element c
   let pair = Put::new().byte(2).byte(1).byte(0).byte(1).wide(2)
   let two = attribute_v1("a", one_byte, pair, Put::new().byte(5).byte(6))
   assert_eq(attribute_of("a", 0x0C, 0, two), "Integer 1 true false 2 at 48")
+  // A zero first dimension leaves no element whatever follows it.
+  let empty = Put::new().byte(2).byte(2).byte(0).byte(1).wide(0).wide(3)
+  let none = attribute_v1("a", one_byte, empty, Put::new())
+  assert_eq(attribute_of("a", 0x0C, 0, none), "Integer 1 true false 0 at 56")
 }
 
 ///|

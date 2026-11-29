@@ -271,8 +271,10 @@ fn layout_v4(r : Reader) -> Layout raise @types.DataError {
     }
     // A single chunk stored filtered carries its size in the file and its
     // filter mask before the address; a fixed array names the bit of its
-    // page size, an extensible array its three sizes, and a version 2
-    // B-tree its node size, before the address of the index.
+    // page size, an extensible array its page sizes, and a version 2
+    // B-tree its node size, split percent and merge percent, before the
+    // address of the index. Each index type's information is always
+    // present; the flags only say whether a single chunk is filtered.
     if index == 1 && (flags & 2) != 0 {
       size = r.length()
       mask = r.u32().to_int()
@@ -280,8 +282,10 @@ fn layout_v4(r : Reader) -> Layout raise @types.DataError {
       r.skip(1L)
     } else if index == 4 {
       r.skip(5L)
-    } else if index == 5 && (flags & 1) != 0 {
-      r.skip(4L)
+    } else if index == 5 {
+      // The node size is four bytes, the split and merge percentages one
+      // each.
+      r.skip(6L)
     }
     match r.address_opt() {
       Some(found) => address = found
@@ -700,8 +704,15 @@ fn Dataset::bytes(self : Dataset, file : File) -> Bytes raise @types.DataError {
       out[i] = file.bytes[self.layout.data_at + i]
     }
   } else if self.layout.kind == 1 {
-    let size = self.layout.size
     if self.layout.address >= 0 {
+      // A version 1 or 2 layout message stores no size: the dataspace's
+      // elements and the datatype's width are the data's size. A version 3
+      // or 4 message stores one, and it must hold every element.
+      let size = if self.layout.size >= 0L {
+        self.layout.size
+      } else {
+        total.to_int64()
+      }
       if size < total.to_int64() ||
         !fits(file.bytes, self.layout.address, total.to_int64()) {
         raise bad(

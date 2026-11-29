@@ -23,6 +23,8 @@ internal/column -> internal/text
 internal/column -> types
 internal/delta -> types
 internal/fwf -> types
+internal/hdf5 -> series
+internal/hdf5 -> types
 internal/iceberg -> types
 internal/ipc -> internal/text
 internal/ipc -> series
@@ -60,6 +62,7 @@ io -> frame
 io -> internal/avro
 io -> internal/delta
 io -> internal/fwf
+io -> internal/hdf5
 io -> internal/iceberg
 io -> internal/ipc
 io -> internal/numeric

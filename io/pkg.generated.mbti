@@ -19,6 +19,8 @@ pub fn format_ndjson(@frame.DataFrame) -> String
 
 pub fn format_xml(@frame.DataFrame, root_name? : String, row_name? : String) -> String raise @types.DataError
 
+pub fn hdf_keys(String) -> Array[String] raise @types.DataError
+
 pub fn parse_avro(Bytes, projection? : Array[String]) -> @frame.DataFrame raise @types.DataError
 
 pub fn parse_csv_str(String, options? : CsvReadOptions, projection? : Array[String]) -> @frame.DataFrame raise @types.DataError
@@ -56,6 +58,8 @@ pub fn read_delta(String, version? : Int64) -> @frame.DataFrame raise @types.Dat
 pub fn read_excel(String, options? : ExcelReadOptions) -> @frame.DataFrame raise @types.DataError
 
 pub fn read_fwf(String, options? : FwfReadOptions) -> @frame.DataFrame raise @types.DataError
+
+pub fn read_hdf(String, key? : String) -> @frame.DataFrame raise @types.DataError
 
 pub fn read_html(String) -> Array[@frame.DataFrame] raise @types.DataError
 

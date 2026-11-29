@@ -725,7 +725,7 @@ fn count_distinct(
     @column.ColumnData::I64(a) => i => KInt(a[i])
     // The `Float` arm shares `float_key_cell` with `key_cell` (NaN → KNaN,
     // -0.0 → +0.0) so it keys on the native `Double` without boxing a `Scalar`
-    // per cell, like the other three arms — n_unique / group_by / join stay in
+    // per cell, like the scalar arms above — n_unique / group_by / join stay in
     // agreement on "distinct" by construction, not by hand-synced copies.
     @column.ColumnData::F64(a) => i => float_key_cell(a[i])
     @column.ColumnData::Bool(a) => i => KBool(a[i])
@@ -818,7 +818,7 @@ pub extend QuantileInterpolation with Eq::{equal, not_equal}
 pub extend QuantileInterpolation with Debug::{to_repr}
 
 ///|
-/// The fourteen reductions the shared kernel resolves — the single aggregation
+/// The fifteen reductions the shared kernel resolves — the single aggregation
 /// vocabulary, one fact with one home. The expression AST's `Agg` node carries
 /// a `ReduceOp` directly (the AST package imports `series`), `frame`'s evaluator
 /// and grouped-`agg` fast path dispatch on it, and `reducer_for` right below

@@ -98,7 +98,8 @@ pub fn DataFrame::mean(self : DataFrame) -> DataFrame raise @types.DataError {
 
 ///|
 /// Minimum of every column as a 1-row `DataFrame`: orderable columns (the
-/// numerics plus `Date` / `Timestamp` / `Duration` / `Decimal`) hold their
+/// numerics, `Decimal`, `Date` / `Timestamp` / `Duration`, and the nested
+/// `List` / `Struct` columns, which order by value) hold their
 /// minimum non-null cell (`Float` `NaN` skipped, source dtype preserved —
 /// the same order `Series::min` reads), every other column a `Null` cell.
 /// Note this nulls `Bool` / `String` columns rather than ordering them —

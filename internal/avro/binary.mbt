@@ -270,13 +270,14 @@ fn micros_past_midnight(
 
 ///|
 /// An instant as milliseconds since the epoch, widened to the library's
-/// microseconds. 2^63 microseconds is 9,223,372,036,854 milliseconds and
-/// a fraction; a count past it could not be widened without wrapping.
+/// microseconds. 2^63 microseconds is 9,223,372,036,854,775 milliseconds
+/// and a fraction; a count past it could not be widened without
+/// wrapping.
 fn millis_since_epoch(
   v : Int64,
   path : String,
 ) -> @types.Scalar raise @types.DataError {
-  if v < -9223372036854L || v > 9223372036854L {
+  if v < -9223372036854775L || v > 9223372036854775L {
     raise malformed(
       "a timestamp-millis of \{v} ms at \"\{path}\", outside the timestamps the library holds",
     )

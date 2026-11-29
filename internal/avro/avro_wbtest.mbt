@@ -733,7 +733,9 @@ test "a value outside what its logical type holds refuses" {
     read_refusal(file_of(times, 1L, micros)),
     parse_error("a time-micros of 90000000000 µs at \"b\", outside one day"),
   )
-  // A timestamp in milliseconds past what microseconds hold.
+  // A timestamp in milliseconds past what microseconds hold: the
+  // millisecond bound is the microsecond range over 1,000, not over a
+  // million.
   let stamped = record_of(
     "[{\"name\":\"t\",\"type\":[\"null\",{\"type\":\"long\",\"logicalType\":\"timestamp-millis\"}]}]",
   )
@@ -744,14 +746,31 @@ test "a value outside what its logical type holds refuses" {
         1L,
         cursor(out => {
           push_long(out, 1L)
-          push_long(out, 9223372036855L)
+          push_long(out, 9223372036854776L)
         }).bytes,
       ),
     ),
     parse_error(
-      "a timestamp-millis of 9223372036855 ms at \"t\", outside the timestamps the library holds",
+      "a timestamp-millis of 9223372036854776 ms at \"t\", outside the timestamps the library holds",
     ),
   )
+  // A far instant on the near side of the bound — well past 2262, which
+  // the millisecond bound was a thousand times too tight to reach — is
+  // held as its microsecond instant.
+  let (far, _) = read_avro_frame(
+    file_of(
+      stamped,
+      1L,
+      cursor(out => {
+        push_long(out, 1L)
+        push_long(out, 9223372036854775L)
+      }).bytes,
+    ),
+    None,
+  )
+  assert_eq(far[0].1.to_scalars(), [
+    @types.Scalar::Timestamp(9223372036854775000L),
+  ])
   // An int encoded outside 32 bits.
   assert_eq(
     read_refusal(

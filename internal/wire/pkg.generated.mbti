@@ -1,0 +1,19 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "ihb2032/MoonFrame/internal/wire"
+
+// Values
+pub fn varint(BytesView, Int32, Int32) -> Result[(UInt64, Int32), (VarintError, Int32)]
+
+pub fn zigzag(UInt64) -> Int64
+
+// Errors
+
+// Types and methods
+pub enum VarintError {
+  Truncated
+  TooWide
+}
+
+// Type aliases
+
+// Traits

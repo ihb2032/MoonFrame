@@ -247,24 +247,16 @@ fn Cursor::varint(
   self : Cursor,
   what : String,
 ) -> UInt64 raise @types.DataError {
-  let mut value = 0UL
-  for shift = 0; shift < 70; shift = shift + 7 {
-    if self.remaining() == 0 {
+  match @wire.varint(self.bytes, self.at, self.bytes.length()) {
+    Ok((value, next)) => {
+      self.at = next
+      value
+    }
+    Err((@wire.VarintError::Truncated, _)) =>
       raise malformed("\{what} that ends before its last byte")
-    }
-    let byte = self.bytes[self.at].to_uint64()
-    self.at = self.at + 1
-    if shift == 63 && byte > 1UL {
+    Err((@wire.VarintError::TooWide, _)) =>
       raise malformed("\{what} wider than 64 bits")
-    }
-    value = value | ((byte & 0x7FUL) << shift)
-    if (byte & 0x80UL) == 0UL {
-      return value
-    }
   }
-  // The loop's ten shifts end at 63, where a byte past one is refused
-  // above, so a varint that reaches here never ends within 64 bits.
-  0UL
 }
 
 ///|

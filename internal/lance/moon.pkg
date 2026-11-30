@@ -5,6 +5,7 @@
 import {
   "ihb2032/MoonFrame/types",
   "ihb2032/MoonFrame/series",
+  "ihb2032/MoonFrame/internal/wire",
   "moonbitlang/core/encoding/utf8",
   "gaato/lz4",
   "gaato/zstd",

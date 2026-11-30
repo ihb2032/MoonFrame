@@ -50,32 +50,22 @@ fn Cursor::take(self : Cursor, count : Int32) -> Bytes raise @types.DataError {
 /// more follows. Ten bytes hold 64 bits, and the tenth may carry only the
 /// lowest of them.
 fn Cursor::varint(self : Cursor) -> UInt64 raise @types.DataError {
-  let mut result : UInt64 = 0UL
-  for i in 0..<9 {
-    let b = self.byte()
-    result = result | ((b & 0x7F).to_uint64() << (7 * i))
-    if (b & 0x80) == 0 {
-      return result
+  match @wire.varint(self.bytes, self.at, self.bytes.length()) {
+    Ok((value, next)) => {
+      self.at = next
+      value
     }
+    Err((@wire.VarintError::Truncated, _)) =>
+      raise malformed("a block ends inside a value")
+    Err((@wire.VarintError::TooWide, _)) =>
+      raise malformed("a variable-length integer wider than 64 bits")
   }
-  // The tenth byte: the sixty-third bit alone, with nothing after it.
-  let last = self.byte()
-  if last > 1 {
-    raise malformed("a variable-length integer wider than 64 bits")
-  }
-  result | (last.to_uint64() << 63)
 }
 
 ///|
 /// A signed 64-bit count, zigzag-encoded.
 fn Cursor::long(self : Cursor) -> Int64 raise @types.DataError {
-  let u = self.varint()
-  let value = (u >> 1).reinterpret_as_int64()
-  if (u & 1UL) == 0UL {
-    value
-  } else {
-    value ^ -1L
-  }
+  @wire.zigzag(self.varint())
 }
 
 ///|

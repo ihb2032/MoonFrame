@@ -5,6 +5,7 @@
 // blocks ride: raw DEFLATE, snappy's raw block and zstd's frame.
 import {
   "ihb2032/MoonFrame/types",
+  "ihb2032/MoonFrame/internal/wire",
   "moonbitlang/core/json",
   "moonbitlang/core/encoding/utf8",
   "moonbit-community/flate",

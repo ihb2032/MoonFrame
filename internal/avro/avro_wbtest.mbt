@@ -105,6 +105,16 @@ fn cursor(build : (Array[Byte]) -> Unit) -> Cursor {
 }
 
 ///|
+test "a cursor refuses a byte read past its block" {
+  let c = cursor(_ => ())
+  assert_eq(c.remaining(), 0)
+  let outcome : Result[Int32, @types.DataError] = Ok(c.byte()) catch {
+    e => Err(e)
+  }
+  assert_eq(outcome, Err(parse_error("a block ends inside a value")))
+}
+
+///|
 /// The schema one JSON text reads as.
 fn schema_of(text : String) -> AvroType raise {
   let json = @json.parse(text.clamped_view()) catch {

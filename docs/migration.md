@@ -17,7 +17,8 @@ Source-level note:
   are handled; a `match` whose other variants are handled by a catch-all
   `_` arm needs no change. `ListValue`, `FieldValue`, and `StructValue`
   — the payloads — are new public types on the facade. A struct's fields
-  are a `Schema`, and a struct with no field cannot be built.
+  are a `Schema`; a struct column with no field cannot be built (the value
+  itself may be empty).
 - Arrow IPC joins the facade: `read_ipc` / `parse_ipc` / `write_ipc`,
   `scan_ipc` / `sink_ipc`, and the option types `IpcCompression` /
   `IpcFormat` their optional parameters take. No existing call changes.
@@ -242,7 +243,9 @@ What changed on `main` since 0.9.0:
   `Decimal`, and a list or a struct as the `List` / `Struct` dtypes. A
   projection keeps only the top-level fields it names, and a field it
   leaves out is never decoded. `parse_orc`'s docstring states the mapping
-  and the refusals.
+  and the refusals. `scan_orc` is the file's lazy source, as Polars'
+  `scan_orc`: a stripe a batch, a sunk window skipping the stripes
+  outside it.
 - The Parquet reader inflates ZSTD-compressed pages, which it refused
   before by codec; a file written with Zstandard reads now, and the
   writer's codecs are the same three. `read_parquet` and `scan_parquet`
@@ -303,9 +306,6 @@ What changed on `main` since 0.9.0:
   of the header's, `skiprows`, `infer_nrows` — each line a row, a blank
   line skipped, each column typed by the CSV reader's rule. No
   existing call changes.
-  and the refusals. `scan_orc` is the file's lazy source, as Polars'
-  `scan_orc`: a stripe a batch, a sunk window skipping the stripes
-  outside it.
 - A column can hold lists and structs. `Series::from_scalars` builds one
   from nested values and infers its dtype from the first cell that names
   one. A nested column is carried whole — through the row verbs, the

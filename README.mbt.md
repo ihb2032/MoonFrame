@@ -53,9 +53,11 @@ method are available in that package.
 The facade package — what `import "ihb2032/MoonFrame" @moonframe` re-exports —
 is the supported surface; the public sub-packages (`@types`, `@series`,
 `@expr`, `@frame`, `@io`, `@chart`) stay directly importable for a
-slice of it. Two families are deliberately off the facade: the fluent-chain
+slice of it. Three families are deliberately off the facade: the fluent-chain
 intermediates (`WhenThen` / `GroupedDataFrame` / … — chain through them without
-naming them), and the string-level serialisers, reached through `@io` by name.
+naming them), the string-level serialisers, reached through `@io` by name, and
+the chart package's deep spec-object mirror (`VegaScale` / `VegaAxis` / … —
+reachable through `@chart`).
 
 Pre-1.0, additions and fixes ride a patch version and a change to that surface
 rides the minor one. One case reads as additive but is not: adding a variant to
@@ -265,8 +267,9 @@ same way.
   records (`DataType::Struct`), built with `Series::from_scalars` or read
   from a JSON field of arrays / objects, and carried whole through the
   row verbs, the comparisons, `sort`, `group_by`, `join`, and `unique`;
-  arithmetic, the statistics, and casts refuse one. The dtype's
-  docstring states which verbs read a nested column.
+  arithmetic, the scalar statistics (`mean` / `std` / …), and casts refuse
+  one, while `min` / `max` read the same total order `sort` does. The
+  dtype's docstring states which verbs read a nested column.
 - **Reshape** — `filter`, `select`, `drop`, `rename`, `with_columns`, multi-key
   `sort`, row dedup (`unique`), seeded row draws (`sample`, `shuffle`), and
   null handling (`drop_nulls`, `fill_null`).
@@ -457,7 +460,7 @@ tests: a cross-package call is not counted by `moon coverage analyze`
 ```
 types/      value types, errors (DataError), schemas
 internal/buffer/   the raw buffer primitives — the Arrow validity bitmap and the UTF-8 (bytes + offsets) string buffer every columnar layout flattens from
-internal/scan/     the scan-driver seam — what one readable source (CSV, NDJSON, Parquet, Arrow IPC) implements so the lazy engine executes, narrows, and renders it format-agnostically
+internal/scan/     the scan-driver seam — what one readable source (CSV, NDJSON, JSON, Parquet, Arrow IPC, ORC, SQL) implements so the lazy engine executes, narrows, and renders it format-agnostically
 internal/column/   Arrow-style storage — validity bitmap + Builtin/Numeric backends; wrapped by Series and read by internal/kernel (which packages may name it is enforced by check_layering.sh)
 internal/kernel/   the vectorized expression kernels — Series broadcasting, arithmetic / logic / comparison / string ops, ternary, map, and the dtype inference behind a computed column; called by frame's evaluator
 internal/text/     shared text primitives — lexicographic compare, debug escaping, decimal literal parsing
@@ -482,7 +485,7 @@ internal/lance/    the native Lance dataset reader — the manifest of the curre
 series/     Series + column-level stats + the shared reduction / rebuild / key-cell kernels
 expr/       opaque Expr handle — constructors, operators, when/then/otherwise builders, to_string rendering
 frame/      DataFrame + the operators (usually one per file) + group_by + join + the expression evaluator (with_columns / select / filter / agg) + to_markdown / to_html + the deferred query plan (LazyFrame builders, collect / explain, predicate + projection pushdown)
-io/         CSV (NyaCSV-backed), fixed-width, JSON, NDJSON, Parquet, Arrow IPC, Avro, Excel (.xlsx read / write, .xlsm / .ods / .xls read), Stata read / write, XML read / write, HTML read, SAS transport read / write, SAS data-set read, SPSS read, ORC read / scan, Iceberg read, Delta Lake read, HDF5 read, Lance read + SQL over the moondb contract (read, write, scan) + their options types + the lazy scan sources (scan_csv / scan_ndjson / scan_json / scan_parquet / scan_ipc / scan_sql)
+io/         CSV (NyaCSV-backed), fixed-width, JSON, NDJSON, Parquet, Arrow IPC, Avro, Excel (.xlsx read / write, .xlsm / .ods / .xls read), Stata read / write, XML read / write, HTML read, SAS transport read / write, SAS data-set read, SPSS read, ORC read / scan, Iceberg read, Delta Lake read, HDF5 read, Lance read + SQL over the moondb contract (read, write, scan) + their options types + the lazy scan sources (scan_csv / scan_ndjson / scan_json / scan_parquet / scan_ipc / scan_orc / scan_sql)
 chart/      Vega-Lite v6 typed mirror — the plot(df) fluent chain over plain column names, ChartSpec mark-named builders over VegaChannel (field / constant / datum), the Chart composition layer, the guide trees (scale / axis / legend / header / projection / title), transforms, parameters, and the VegaConfig theme, format_vega_lite / write_vega_lite, a golden corpus schema-walked in CI (shares io's JSON cell conventions)
 moonframe.mbt   the root package — facade over the public API (fluent-chain intermediates stay in their sub-packages)
 ```

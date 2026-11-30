@@ -264,6 +264,7 @@ test "read_sql reads the DATE, TIME and zoned TIMESTAMP forms of Time" {
       @moondb.Value::Time("1970-01-01T00:00:00+01:00"),
       @moondb.Value::Time("1970-01-01T00:00:00-00:30"),
       @moondb.Value::Time("1970-01-01T00:00:00+05"),
+      @moondb.Value::Time("1970-01-01T00:00:00+0530"),
     ] {
     db.execute("insert", [value]) |> ignore
   }
@@ -276,7 +277,23 @@ test "read_sql reads the DATE, TIME and zoned TIMESTAMP forms of Time" {
     @types.Scalar::Timestamp(-3_600_000_000),
     @types.Scalar::Timestamp(1_800_000_000),
     @types.Scalar::Timestamp(-18_000_000_000),
+    @types.Scalar::Timestamp(-19_800_000_000),
   ])
+}
+
+///|
+test "a Time text past the microsecond range refuses" {
+  let at = @moondate.Date::of_days(106_751_991).to_string()
+  for text in ["+999999-01-01", "+999999-01-01T00:00:00Z", "\{at}T00:00:15"] {
+    let db = @moondb.MockDriver::new()
+    db.execute("insert", [@moondb.Value::Time(text)]) |> ignore
+    let refused = Ok(ignore(@io.read_sql(db, "select"))) catch { e => Err(e) }
+    assert_true(
+      refused
+      is Err(@types.DataError::ParseError(@types.ParseErrorDetail::Message(m))) &&
+      m.contains("does not parse as a date, time or timestamp"),
+    )
+  }
 }
 
 ///|

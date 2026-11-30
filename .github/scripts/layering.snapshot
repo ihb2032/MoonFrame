@@ -14,6 +14,7 @@ frame -> internal/text
 frame -> series
 frame -> types
 internal/avro -> internal/text
+internal/avro -> internal/wire
 internal/avro -> series
 internal/avro -> types
 internal/buffer -> types
@@ -25,6 +26,7 @@ internal/delta -> types
 internal/fwf -> types
 internal/hdf5 -> series
 internal/hdf5 -> types
+internal/iceberg -> internal/wire
 internal/iceberg -> types
 internal/ipc -> internal/text
 internal/ipc -> series
@@ -37,12 +39,15 @@ internal/kernel -> internal/numeric
 internal/kernel -> internal/text
 internal/kernel -> series
 internal/kernel -> types
+internal/lance -> internal/wire
 internal/lance -> series
 internal/lance -> types
 internal/ods -> types
+internal/orc -> internal/wire
 internal/orc -> series
 internal/orc -> types
 internal/parquet -> internal/text
+internal/parquet -> internal/wire
 internal/parquet -> series
 internal/parquet -> types
 internal/sas7bdat -> series

@@ -230,7 +230,7 @@ fn Packed::take(self : Packed, width : Int32) -> UInt64 raise @types.DataError {
 /// signed, plain when it is not.
 fn packed_value(u : UInt64, signed : Bool) -> Int64 {
   if signed {
-    unzigzag(u)
+    @wire.zigzag(u)
   } else {
     u.reinterpret_as_int64()
   }

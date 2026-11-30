@@ -466,6 +466,7 @@ internal/kernel/   the vectorized expression kernels — Series broadcasting, ar
 internal/text/     shared text primitives — lexicographic compare, debug escaping, decimal literal parsing
 internal/numeric/  shared numeric primitives — exact Int64/Double comparison and the extremum fold, used from types up through the kernels
 internal/order/    shared position primitives — the stable index sort behind every sort, and the row-count clamp behind every head / tail / limit
+internal/wire/     the shared wire primitives — the 64-bit LEB128 varint and its zigzag, read by every binary metadata parser
 internal/ir/       module-internal expression AST — ExprNode + the operator tags, walked by the engine
 internal/parquet/  the native parquet codec — thrift compact metadata, RLE definition levels, PLAIN and dictionary values, snappy / gzip page bodies; wrapped by io's read / write / scan_parquet
 internal/ipc/      the native Arrow IPC codec — hand-written FlatBuffers metadata, the stream and file framings, dictionary batches, LZ4 / Zstandard buffer compression; wrapped by io's read / write / scan_ipc

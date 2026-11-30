@@ -66,41 +66,20 @@ fn ThriftReader::byte(self : ThriftReader) -> Int32? {
 /// the 64 bits every reader of the format stores, and refuses rather than
 /// dropping its high bits.
 fn ThriftReader::varint(self : ThriftReader) -> UInt64? {
-  let mut result : UInt64 = 0UL
-  let mut shift = 0
-  for i in 0..<10 {
-    match self.byte() {
-      Some(b) => {
-        if i == 9 {
-          if b > 1 {
-            return None
-          }
-          return Some(result | (b.to_uint64() << 63))
-        }
-        result = result | ((b & 0x7F).to_uint64() << shift)
-        if b < 0x80 {
-          return Some(result)
-        }
-        shift = shift + 7
-      }
-      None => return None
+  match @wire.varint(self.bytes, self.pos, self.bytes.length()) {
+    Ok((value, next)) => {
+      self.pos = next
+      Some(value)
     }
+    Err(_) => None
   }
-  None
 }
 
 ///|
 /// A zigzag-coded signed 64-bit integer.
 fn ThriftReader::zigzag_i64(self : ThriftReader) -> Int64? {
   match self.varint() {
-    Some(u) => {
-      let value = (u >> 1).reinterpret_as_int64()
-      if (u & 1UL) == 0UL {
-        Some(value)
-      } else {
-        Some(value ^ -1L)
-      }
-    }
+    Some(u) => Some(@wire.zigzag(u))
     None => None
   }
 }

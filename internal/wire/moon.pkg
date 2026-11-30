@@ -1,0 +1,3 @@
+// Self-contained: no imports. The wire primitives ride `BytesView` alone,
+// so every binary format's metadata parser reaches the same encoding without
+// an edge between the formats themselves.

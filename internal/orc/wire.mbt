@@ -122,35 +122,27 @@ fn Cursor::byte(self : Cursor) -> Int32 raise @types.DataError {
 /// more follows. Ten bytes hold 64 bits and the tenth may carry only the
 /// lowest of them.
 fn Cursor::varint(self : Cursor) -> UInt64 raise @types.DataError {
-  let mut result : UInt64 = 0UL
-  let mut byte_at = 0
-  let mut last = false
-  while !last {
-    let b = self.byte()
-    if byte_at == 9 {
-      if b > 1 {
-        raise self.bad("the bytes hold a varint wider than 64 bits")
-      }
-      return result | (b.to_uint64() << 63)
+  match @wire.varint(self.bytes, self.pos, self.bytes.length()) {
+    Ok((value, next)) => {
+      self.pos = next
+      value
     }
-    result = result | ((b & 0x7F).to_uint64() << (7 * byte_at))
-    last = b < 0x80
-    byte_at = byte_at + 1
+    Err((@wire.VarintError::Truncated, at)) => {
+      self.pos = at
+      raise self.bad("the bytes end inside a value")
+    }
+    Err((@wire.VarintError::TooWide, at)) => {
+      self.pos = at
+      raise self.bad("the bytes hold a varint wider than 64 bits")
+    }
   }
-  result
 }
 
 ///|
 /// The signed integer a zigzag varint names: the sign in the least
 /// significant bit, the magnitude in the rest.
 fn Cursor::zigzag(self : Cursor) -> Int64 raise @types.DataError {
-  unzigzag(self.varint())
-}
-
-///|
-/// The signed integer a zigzag-coded unsigned value names.
-fn unzigzag(u : UInt64) -> Int64 {
-  ((u >> 1) ^ (0UL - (u & 1UL))).reinterpret_as_int64()
+  @wire.zigzag(self.varint())
 }
 
 ///|

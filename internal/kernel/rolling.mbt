@@ -286,14 +286,7 @@ fn float_rolling_stat(
           } else {
             let lo = vals[m / 2 - 1]
             let hi = vals[m / 2]
-            // The median kernel's overflow rule: two near-`Double`-max
-            // middles overflow their sum before the halving, so halve first.
-            let sum = lo + hi
-            if sum.is_inf() {
-              lo / 2.0 + hi / 2.0
-            } else {
-              sum / 2.0
-            }
+            @numeric.midpoint(lo, hi)
           },
         )
       }

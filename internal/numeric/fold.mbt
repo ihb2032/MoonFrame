@@ -133,3 +133,18 @@ pub fn fold_welford_m2(
   let m2 = if !saw_nonfinite && !(m2 >= 0.0) { @double.infinity } else { m2 }
   (m2, cnt, saw_nonfinite)
 }
+
+///|
+/// The midpoint of `lo` and `hi` without overflowing their sum: the exact
+/// `(lo + hi) / 2` when the sum is finite, and each half halved first when
+/// it is not — the true midpoint of two near-`Double::max` cells lies
+/// between them and is finite. A genuinely infinite endpoint keeps the
+/// infinite result. Total.
+pub fn midpoint(lo : Double, hi : Double) -> Double {
+  let sum = lo + hi
+  if sum.is_inf() {
+    lo / 2.0 + hi / 2.0
+  } else {
+    sum / 2.0
+  }
+}

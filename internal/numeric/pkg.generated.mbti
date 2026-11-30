@@ -22,6 +22,8 @@ pub fn int64_eq_double(Int64, Double) -> Bool
 
 pub fn int64_lt_double(Int64, Double) -> Bool
 
+pub fn midpoint(Double, Double) -> Double
+
 pub fn mul_checked(Int64, Int64) -> Int64?
 
 pub fn sub_checked(Int64, Int64) -> Int64?

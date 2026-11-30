@@ -137,6 +137,45 @@ pub extend OnParseError with Eq::{equal, not_equal}
 pub extend OnParseError with Debug::{to_repr}
 
 ///|
+/// The ladder's per-cell step: an Int cell keeps Float alive and can still
+/// clear Bool, a cell that is not Int must pass the Float probe, and every
+/// flag only narrows. The probes themselves are the caller's (a closed CSV
+/// cell, a text spelling), so the transition rule lives here once.
+fn advance_ladder(
+  all_int : Bool,
+  all_float : Bool,
+  all_bool : Bool,
+  int_ok : Bool,
+  float_ok : Bool,
+  bool_ok : Bool,
+) -> (Bool, Bool, Bool) {
+  let int_cell = all_int && int_ok
+  (int_cell, all_float && (int_cell || float_ok), all_bool && bool_ok)
+}
+
+///|
+/// The dtype the surviving probes name: no probe is String, Int wins over
+/// Float over Bool, and a column none of them holds is String.
+fn ladder_dtype(
+  all_int : Bool,
+  all_float : Bool,
+  all_bool : Bool,
+  saw_any : Bool,
+) -> InferredDtype {
+  if !saw_any {
+    InferString
+  } else if all_int {
+    InferInt
+  } else if all_float {
+    InferFloat
+  } else if all_bool {
+    InferBool
+  } else {
+    InferString
+  }
+}
+
+///|
 /// Pick the narrowest dtype that accepts every non-null cell in the first
 /// `limit` rows, in priority order `Int → Float → Bool → String`. A
 /// `limit <= 0` lifts the cap and scans every row, so a dtype that only
@@ -178,30 +217,19 @@ fn[Cell] infer_dtype(
     // premise sits on the probes' contract: an `is_int` that accepts a
     // cell `is_float` refuses breaks this equivalence.
     let int_cell = all_int && is_int(c)
-    if all_int && !int_cell {
-      all_int = false
-    }
-    if all_bool && !is_bool(c) {
-      all_bool = false
-    }
-    if all_float && !int_cell && !is_float(c) {
-      all_float = false
-    }
+    let bool_ok = all_bool && is_bool(c)
+    let float_ok = all_float && !int_cell && is_float(c)
+    let (next_int, next_float, next_bool) = advance_ladder(
+      all_int, all_float, all_bool, int_cell, float_ok, bool_ok,
+    )
+    all_int = next_int
+    all_float = next_float
+    all_bool = next_bool
     if !all_int && !all_float && !all_bool {
       break
     }
   }
-  if !saw_any {
-    InferString
-  } else if all_int {
-    InferInt
-  } else if all_float {
-    InferFloat
-  } else if all_bool {
-    InferBool
-  } else {
-    InferString
-  }
+  ladder_dtype(all_int, all_float, all_bool, saw_any)
 }
 
 ///|
@@ -495,6 +523,7 @@ fn[Cell] build_decimal_pin_column(
 fn probed_text_column(
   name : String,
   cells : Array[String?],
+  allow_nonfinite~ : Bool,
 ) -> @series.Series raise @types.DataError {
   let n = cells.length()
   let ints : Array[Int64?] = Array::make(n, None)
@@ -513,37 +542,47 @@ fn probed_text_column(
     let as_int = if all_int { parse_int_opt(text) } else { None }
     ints[i] = as_int
     let int_cell = as_int is Some(_)
+    let mut bool_ok = false
     if all_bool {
       match parse_bool_opt(text) {
-        Some(value) => bools[i] = Some(value)
-        None => all_bool = false
+        Some(value) => {
+          bools[i] = Some(value)
+          bool_ok = true
+        }
+        None => ()
       }
     }
+    let mut float_ok = false
     if all_float {
       if int_cell {
         // Every integer text is a float text too.
         floats[i] = as_int.map(value => value.to_double())
+        float_ok = true
       } else {
-        floats[i] = parse_float_opt(text, true)
-        if floats[i] is None {
-          all_float = false
+        match parse_float_opt(text, allow_nonfinite) {
+          Some(value) => {
+            floats[i] = Some(value)
+            float_ok = true
+          }
+          None => ()
         }
       }
     }
-    if all_int && !int_cell {
-      all_int = false
-    }
+    let (next_int, next_float, next_bool) = advance_ladder(
+      all_int, all_float, all_bool, int_cell, float_ok, bool_ok,
+    )
+    all_int = next_int
+    all_float = next_float
+    all_bool = next_bool
     if !all_int && !all_float && !all_bool {
       break
     }
   }
-  if !saw_any || (!all_int && !all_float && !all_bool) {
-    @series.Series::from_string_options(name, cells)
-  } else if all_int {
-    @series.Series::from_int_options(name, ints)
-  } else if all_float {
-    @series.Series::from_float_options(name, floats)
-  } else {
-    @series.Series::from_bool_options(name, bools)
+  match ladder_dtype(all_int, all_float, all_bool, saw_any) {
+    InferInt => @series.Series::from_int_options(name, ints)
+    InferFloat => @series.Series::from_float_options(name, floats)
+    InferBool => @series.Series::from_bool_options(name, bools)
+    InferString | RiderDate | RiderTimestamp | RiderDecimal =>
+      @series.Series::from_string_options(name, cells)
   }
 }

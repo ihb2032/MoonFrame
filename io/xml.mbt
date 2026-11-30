@@ -294,7 +294,7 @@ fn xml_frame(
         None
       }
     })
-    columns.push(probed_text_column(name, cells))
+    columns.push(probed_text_column(name, cells, allow_nonfinite=true))
   }
   @frame.DataFrame::from_parts(columns, table.length())
 }

@@ -94,17 +94,39 @@ for arg in "$@"; do
 done
 cd "$root"
 
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  printf 'internal surface: not inside a git work tree\n'
+  exit 1
+fi
+
 allowlist=".github/scripts/internal_surface.allowlist"
 allowed=$([ -f "$allowlist" ] && grep -v '^[[:space:]]*#' "$allowlist" || true)
 
 production_files=$(git ls-files '*.mbt' | grep -vE '_(test|wbtest)\.mbt$' |
-  grep -v '^examples/' || true)
+  grep -v '^examples/' | grep -v '^\.github/' || true)
+if [ -z "$production_files" ]; then
+  printf 'internal surface: no production MoonBit sources to audit\n'
+  exit 1
+fi
+
+# The real module must carry its generated/impl snapshot: deleting it would
+# otherwise silently disable the derived-surface lock. Fixture trees built by
+# the guard's own self-test are synthetic modules with no `moon.mod`; their
+# interfaces cannot be regenerated without running the audit itself, so the
+# check is scoped to the module that owns this file.
+generated_snapshot=".github/scripts/internal_generated.snapshot"
+if [ -f moon.mod ] && [ "$write" -eq 0 ] && [ ! -f "$generated_snapshot" ]; then
+  printf 'internal surface: %s is missing — run with --write to create it\n' \
+    "$generated_snapshot"
+  exit 1
+fi
 
 # `<pkg> <dep>` per production import, so only a package that can actually name
 # a symbol is searched for calls to it. The reader (lib_moon_pkg.sh) refuses a
 # dependency block it cannot parse: an audit over an under-read graph searched
 # no one and proved nothing, so a refusal fails the run before any verdict.
 edges=$(git ls-files '*moon.pkg' | grep -v '^examples/' |
+  grep -v '^\.github/' |
   while IFS= read -r manifest; do
     pkg=$(dirname "$manifest")
     [ "$pkg" != "." ] || pkg=root
@@ -633,16 +655,24 @@ for mbti in $(git ls-files -- internal | grep 'pkg\.generated\.mbti$'); do
 "
 done
 
-generated_snapshot=".github/scripts/internal_generated.snapshot"
 generated_now=$(printf '%s' "$generated_list" | grep . | LC_ALL=C sort -u)
 if [ "$write" -eq 1 ]; then
-  printf '%s\n' "$generated_now" >"$generated_snapshot"
+  if [ -n "$generated_now" ]; then
+    printf '%s\n' "$generated_now" >"$generated_snapshot"
+  else
+    : >"$generated_snapshot"
+  fi
   printf 'internal surface: wrote %s (%s entries)\n' "$generated_snapshot" \
     "$(printf '%s' "$generated_now" | grep -c . || true)"
 fi
 if [ -f "$generated_snapshot" ] && [ "$write" -eq 0 ]; then
-  if ! gen_diff=$(printf '%s\n' "$generated_now" |
-    diff -u "$generated_snapshot" - 2>&1); then
+  if ! gen_diff=$(
+    if [ -n "$generated_now" ]; then
+      printf '%s\n' "$generated_now" | diff -u "$generated_snapshot" -
+    else
+      diff -u "$generated_snapshot" /dev/null
+    fi 2>&1
+  ); then
     printf 'internal surface: the derived / impl surface changed:\n'
     printf '%s\n' "$gen_diff" | sed 's/^/  /'
     printf '  These are outside the name-based audit — nothing can prove who\n'

@@ -230,7 +230,7 @@ jobs:
       - name: Review absolute wording in added prose
         if: runner.os == 'Linux' && github.event_name == 'pull_request'
         run: |
-          git fetch --no-tags --depth=1 origin "$PR_BASE_SHA"
+          git fetch --no-tags --depth=1 origin "$PR_BASE_SHA" || true
           sh .github/scripts/review_absolute_wording.sh "$PR_BASE_SHA"
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}

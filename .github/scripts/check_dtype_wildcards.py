@@ -91,10 +91,17 @@ def strip_line(line):
 
 
 def production_files(root='.'):
-    out = subprocess.run(
+    result = subprocess.run(
         ['git', '-C', root, 'ls-files', '*.mbt'],
         capture_output=True, text=True,
-    ).stdout.split()
+    )
+    if result.returncode != 0:
+        raise SystemExit(
+            'dtype wildcards: git ls-files failed: ' + result.stderr.strip()
+        )
+    out = result.stdout.split()
+    if not out:
+        raise SystemExit('dtype wildcards: no MoonBit files to scan')
     return [
         f for f in out
         if not f.endswith('_test.mbt')
@@ -227,8 +234,8 @@ def main(allowlist=ALLOWLIST, argv=None, root='.'):
                 registered.setdefault((parts[0], parts[1]), []).append(
                     parts[2] if len(parts) > 2 else ''
                 )
-    except OSError:
-        pass
+    except OSError as e:
+        raise SystemExit(f'dtype wildcards: cannot read {allowlist}: {e}')
 
     hit_counts = {}
     for h in hits:

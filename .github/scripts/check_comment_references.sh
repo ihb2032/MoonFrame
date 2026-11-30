@@ -114,6 +114,22 @@ trap 'rm -f "$index" "$pairs" "$refs" "$paths" "$pkgmap" "$types"' EXIT INT TERM
 # the code before the marker is a `let` binding at most, never a declaration.
 printf '%s\n%s\n' "$sources" "$interfaces" | grep . |
   xargs awk '
+    function strip_strings(line,   out, i, n, c, in_string) {
+      out = ""
+      in_string = 0
+      n = length(line)
+      for (i = 1; i <= n; i++) {
+        c = substr(line, i, 1)
+        if (in_string) {
+          if (c == "\\") { i++; continue }
+          if (c == "\"") { in_string = 0; out = out "\"" }
+          continue
+        }
+        if (c == "\"") { in_string = 1; out = out "\""; continue }
+        out = out c
+      }
+      return out
+    }
     FNR == 1 {
       dir = FILENAME
       if (!sub(/\/[^\/]*$/, "", dir)) dir = ""
@@ -122,7 +138,7 @@ printf '%s\n%s\n' "$sources" "$interfaces" | grep . |
     !code && /^[[:space:]]*(\/\/\/|\/\/)/ { next }
     !code && /[#$]\|/ { next }
     {
-      line = $0
+      line = strip_strings($0)
       while (match(line, /[A-Za-z_][A-Za-z0-9_]*/)) {
         print dir "\t" substr(line, RSTART, RLENGTH)
         line = substr(line, RSTART + RLENGTH)
@@ -144,11 +160,27 @@ printf '%s\n%s\n' "$sources" "$interfaces" | grep . |
 # quotation, exactly like prose after `//`).
 printf '%s\n%s\n' "$sources" "$interfaces" | grep . |
   xargs awk '
+    function strip_strings(line,   out, i, n, c, in_string) {
+      out = ""
+      in_string = 0
+      n = length(line)
+      for (i = 1; i <= n; i++) {
+        c = substr(line, i, 1)
+        if (in_string) {
+          if (c == "\\") { i++; continue }
+          if (c == "\"") { in_string = 0; out = out "\"" }
+          continue
+        }
+        if (c == "\"") { in_string = 1; out = out "\""; continue }
+        out = out c
+      }
+      return out
+    }
     FNR == 1 { code = (FILENAME ~ /\.mbti$/) }
     !code && /^[[:space:]]*(\/\/\/|\/\/)/ { next }
     !code && /[#$]\|/ { next }
     {
-      line = $0
+      line = strip_strings($0)
       # `#alias(short)` gives a method a second spelling, and a comment may
       # use either. The attribute sits above the declaration it renames, so
       # the name is held until that line arrives.
@@ -248,14 +280,21 @@ result=$(awk -F'\t' '
     if (substr(ref, 1, 1) == "@" && index(ref, ".") > 0) {
       qual = substr(ref, 2, index(ref, ".") - 2)
       rest = substr(ref, index(ref, ".") + 1)
-      name = rest; sub(/::.*/, "", name)
-      short = rest; sub(/.*::/, "", short)
+      bare = rest; sub(/\(.*/, "", bare)
+      name = bare; sub(/::.*/, "", name)
       if (name == "" || qual ~ /[^A-Za-z0-9_]/ || name ~ /[^A-Za-z0-9_]/) next
       if (!(qual in known) && qual != "moonframe") { external++; next }
       d = (qual in pkgdir) ? pkgdir[qual] : ""
       checked++
-      if (!((d "\t" name) in declared) && !((d "\t" short) in declared))
+      if (index(bare, "::") > 0) {
+        # A qualified pair: the type must be declared by the package and
+        # the Type::method pair must be spelled by code somewhere. The
+        # type alone is no evidence for the method.
+        if (!((d "\t" name) in declared) || !(bare in pair))
+          printf "%s:%s: `%s` — `%s` does not declare `%s`\n", file, no, ref, qual, bare
+      } else if (!((d "\t" name) in declared)) {
         printf "%s:%s: `%s` — `%s` does not declare `%s`\n", file, no, ref, qual, name
+      }
       next
     }
     if (ref ~ /^[A-Z][A-Za-z0-9_]*::[A-Za-z_][A-Za-z0-9_]*$/) {

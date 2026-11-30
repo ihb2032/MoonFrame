@@ -528,7 +528,7 @@ fn encode_data_page(
   }
   let body = match codec {
     Uncompressed => Bytes::from_array(page_body)
-    Snappy => snappy_compress_literal(Bytes::from_array(page_body))
+    Snappy => @snappy.compress_raw(Bytes::from_array(page_body))
     Gzip => @gzip.compress(Bytes::from_array(page_body))
   }
   // The page header: DATA_PAGE (0), sizes, and the v1 header — num

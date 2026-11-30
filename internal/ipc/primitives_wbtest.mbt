@@ -338,66 +338,6 @@ fn decimal_cell(
 }
 
 ///|
-test "the digits of a 128-bit magnitude, from known answers" {
-  // Zero and single groups, group boundaries with zeros inside them, the
-  // 64-bit boundary, and the full range — each computed independently.
-  let vectors : Array[(UInt64, UInt64, String)] = [
-    (0UL, 0UL, "0"),
-    (1UL, 0UL, "1"),
-    (9UL, 0UL, "9"),
-    (10UL, 0UL, "10"),
-    (1000000000UL, 0UL, "1000000000"),
-    (999999999UL, 0UL, "999999999"),
-    (1000000000000000000UL, 0UL, "1000000000000000000"),
-    (7766279631452241923UL, 5UL, "100000000000000000003"),
-    (11515845246265065477UL, 54210108UL, "1000000000000000000000000005"),
-    (0UL, 1UL, "18446744073709551616"),
-    (18446744073709551615UL, 0UL, "18446744073709551615"),
-    (0UL, 9223372036854775808UL, "170141183460469231731687303715884105728"),
-    (
-      18446744073709551615UL, 18446744073709551615UL, "340282366920938463463374607431768211455",
-    ),
-    (1000000001000000005UL, 0UL, "1000000001000000005"),
-    (2UL, 0UL, "2"),
-    (29UL, 0UL, "29"),
-    (94725UL, 0UL, "94725"),
-    (848216309UL, 0UL, "848216309"),
-    (5366785030UL, 0UL, "5366785030"),
-    (12785744811141770UL, 0UL, "12785744811141770"),
-    (195070458741871741UL, 0UL, "195070458741871741"),
-    (5829192488867990681UL, 0UL, "5829192488867990681"),
-    (11830333013102127372UL, 3UL, "67170565234230782220"),
-    (10792497163792597729UL, 386719UL, "7133717213938047883985633"),
-    (216462063585731878UL, 30487721UL, "562399186894122308289439014"),
-    (1878998161671677480UL, 263765021UL, "4865605839862623591566501416"),
-    (17124212521765670942UL, 39611118738UL, "730696169850331085707881451550"),
-    (
-      15102411663772747613UL, 112604686022837UL, "2077189824563708311743441379002205",
-    ),
-    (
-      12031138322190532967UL, 2322901591249445UL, "42849971162191198827307822349386087",
-    ),
-    (
-      14554483388271252819UL, 3914517068955776065UL, "72210094543194846352845650472726123859",
-    ),
-    (
-      12312739301371248917UL, 6692605942763486917UL, "123456789012345678901234567890123456789",
-    ),
-    (
-      8453679182852915201UL, 5421010862427522175UL, "100000000000000000100000000000000000001",
-    ),
-  ]
-  for v in vectors {
-    assert_eq(decimal_digits(v.0, v.1), v.2)
-  }
-  assert_eq(without_trailing_zeros("0"), ("0", 0))
-  assert_eq(without_trailing_zeros("1"), ("1", 0))
-  assert_eq(without_trailing_zeros("101"), ("101", 0))
-  assert_eq(without_trailing_zeros("10"), ("1", 1))
-  assert_eq(without_trailing_zeros("1200700"), ("12007", 2))
-}
-
-///|
 test "a decimal cell reads as its unscaled integer over its scale" {
   // Zero, and a value with and without fraction digits to drop.
   assert_eq(decimal_cell(0UL, 0UL, 2), dec("0"))
@@ -415,7 +355,7 @@ test "a decimal cell reads as its unscaled integer over its scale" {
     refusal_text(fn() -> Unit raise @types.DataError {
       ignore(decimal_cell(0UL, 0x8000000000000000UL, 0))
     }),
-    "Arrow IPC: column \"d\" carries a decimal cell with 39 significant digits, past the 34 a decimal holds",
+    "Arrow IPC: column \"d\" carries a decimal cell with more than 34 significant digits, past the 34 a decimal holds",
   )
   // Trailing zeros are dropped from the digits and folded into the scale.
   assert_eq(
@@ -443,8 +383,8 @@ test "a decimal cell reads as its unscaled integer over its scale" {
     decimal_cell(16033479673939144690UL, 66926059427634UL, 0),
     dec("1234567890123456789012345678901234"),
   )
-  // The same digits with a 35th refuse, naming the column and the count.
-  let too_many = "Arrow IPC: column \"d\" carries a decimal cell with 35 significant digits, past the 34 a decimal holds"
+  // The same digits with a 35th refuse, naming the column.
+  let too_many = "Arrow IPC: column \"d\" carries a decimal cell with more than 34 significant digits, past the 34 a decimal holds"
   assert_eq(
     refusal_text(fn() -> Unit raise @types.DataError {
       ignore(decimal_cell(12760844149715033977UL, 669260594276348UL, 0))
@@ -455,7 +395,7 @@ test "a decimal cell reads as its unscaled integer over its scale" {
     refusal_text(fn() -> Unit raise @types.DataError {
       ignore(decimal_cell(all_ones, 0x7FFFFFFFFFFFFFFFUL, 0))
     }),
-    "Arrow IPC: column \"d\" carries a decimal cell with 39 significant digits, past the 34 a decimal holds",
+    "Arrow IPC: column \"d\" carries a decimal cell with more than 34 significant digits, past the 34 a decimal holds",
   )
   // A negative scale lifts the integer: the trailing zeros are not the
   // scale's to drop.
@@ -498,6 +438,59 @@ test "a column of dtype Null names no Arrow type to write" {
     }),
     "cannot write Arrow IPC: a column of dtype Null, which names no buffer to write",
   )
+}
+
+///|
+test "a nanosecond count is divided into whole microseconds" {
+  // A whole-microsecond nanosecond count is its microsecond count, not
+  // the nanoseconds returned in its place.
+  assert_eq(to_micros(1_500_000_000L, UNIT_NANOSECOND, "t"), 1_500_000L)
+  assert_eq(to_micros(-1_000L, UNIT_NANOSECOND, "t"), -1L)
+  assert_eq(to_micros(0L, UNIT_NANOSECOND, "t"), 0L)
+  // A microsecond count is its own, at any value.
+  assert_eq(
+    to_micros(9_223_372_036_854_775_807L, UNIT_MICROSECOND, "t"),
+    9_223_372_036_854_775_807L,
+  )
+  // A nanosecond count off a whole microsecond has no exact cell.
+  let off = Ok(to_micros(1_001L, UNIT_NANOSECOND, "t")) catch { e => Err(e) }
+  assert_true(
+    off
+    is Err(
+      @types.DataError::Unsupported(
+        "Arrow IPC: column \"t\" carries a nanosecond count that is not a whole microsecond",
+      ),
+    ),
+  )
+  // The seconds bound is the one its own factor names: 9,223,372,036,854
+  // seconds is inside the Int64 a microsecond count reaches, while one
+  // more overflows — the bound a millisecond count shares is a thousand
+  // times looser.
+  assert_eq(
+    to_micros(9_223_372_036_854L, UNIT_SECOND, "t"),
+    9_223_372_036_854_000_000L,
+  )
+  let past = Ok(to_micros(9_223_372_036_855L, UNIT_SECOND, "t")) catch {
+    e => Err(e)
+  }
+  assert_true(
+    past
+    is Err(
+      @types.DataError::Unsupported(
+        "Arrow IPC: column \"t\" carries a timestamp or a span past the range a microsecond count reaches",
+      ),
+    ),
+  )
+  // The millisecond bound stays where it was: 9.22e15 ms scales to the
+  // top of the Int64 range.
+  assert_eq(
+    to_micros(9_223_372_036_854_775L, UNIT_MILLISECOND, "t"),
+    9_223_372_036_854_775_000L,
+  )
+  let millis_past = Ok(to_micros(9_223_372_036_854_776L, UNIT_MILLISECOND, "t")) catch {
+    e => Err(e)
+  }
+  assert_true(millis_past is Err(@types.DataError::Unsupported(_)))
 }
 
 ///|

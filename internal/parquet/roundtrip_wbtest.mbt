@@ -115,6 +115,38 @@ test "parquet round-trips an empty frame and a bare column" {
 }
 
 ///|
+test "parquet round-trips an all-null column denser than one bit a value" {
+  // Ten thousand nulls are ten thousand definition bits in the format's
+  // most compact spelling — a few bytes of run length encoding, far
+  // fewer than one bit a value once the footer is counted. The reader
+  // must take the chunk's count on the page walk's word, not on a ratio
+  // of the file's length.
+  let cells : Array[Int64?] = Array::make(10_000, None)
+  let column = @series.Series::from_int_options("n", cells)
+  let bytes = write_parquet_bytes([column], ["n"], Uncompressed)
+  assert_true(bytes.length().to_int64() * 8L < 10_000L)
+  let read = read_parquet_columns(bytes, None)
+  assert_eq(read.length(), 1)
+  assert_eq(read[0].0, "n")
+  assert_eq(read[0].1.len(), 10_000)
+  assert_eq(read[0].1.to_scalars(), Array::make(10_000, @types.Scalar::Null))
+}
+
+///|
+test "parquet reads a page compressed past eight values a byte" {
+  // Ten thousand equal integers compress to a page smaller than the
+  // count's eighth — the ratio the reader once mistook for the densest
+  // spelling a file could carry.
+  let cells : Array[Int64?] = Array::makei(10_000, _ => Some(7L))
+  let column = @series.Series::from_int_options("c", cells)
+  let bytes = write_parquet_bytes([column], ["c"], Gzip)
+  assert_true(bytes.length().to_int64() * 8L < 10_000L)
+  let read = read_parquet_columns(bytes, None)
+  assert_eq(read[0].1.len(), 10_000)
+  assert_eq(read[0].1.to_scalars()[9_999], @types.Scalar::Int(7L))
+}
+
+///|
 test "parquet projection reads the named columns only" {
   let columns = sample_columns()
   let bytes = write_parquet_bytes(columns, names_of(columns), Uncompressed)
@@ -243,8 +275,9 @@ test "the footer's size fields name the uncompressed truth" {
   // uncompressed page total and field 7 (total_compressed_size) the
   // bytes the file carries; the row group's field 2 (total_byte_size)
   // is the uncompressed sum. Under UNCOMPRESSED the three agree; under
-  // SNAPPY the literal-only stream inflates its body, so 7 > 6 while
-  // the row group's total stays the uncompressed one.
+  // SNAPPY field 7 names the compressed body, whose size the shared
+  // compressor does not promise to inflate, while the row group's total
+  // stays the uncompressed one.
   let values : Array[Int64?] = []
   for i = 0; i < 40; i = i + 1 {
     values.push(Some(i.to_int64()))
@@ -317,12 +350,10 @@ test "the footer's size fields name the uncompressed truth" {
       }
     }
     assert_true(chunk6 > 0L)
+    assert_true(chunk7 > 0L)
+    assert_eq(group2, chunk6)
     if codec is Uncompressed {
       assert_eq(chunk6, chunk7)
-      assert_eq(group2, chunk6)
-    } else {
-      assert_true(chunk7 > chunk6)
-      assert_eq(group2, chunk6)
     }
   }
 }

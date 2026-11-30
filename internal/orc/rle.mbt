@@ -7,6 +7,30 @@
 // value, and a stream that breaks off before then raises.
 
 ///|
+/// The most values one stream decode may build — the allocation budget a
+/// column read accepts, the same 2^27 cells the other interchange codecs'
+/// column reads hold. A stripe's declared row count can run to the
+/// densest encoding its bytes allow (millions of boolean cells in a few
+/// kilobytes), and every cell is a boxed value once decoded; past this
+/// bound the stream refuses before it allocates instead of letting the
+/// row count name the process's memory.
+const ORC_CELL_BUDGET : Int32 = 134_217_728
+
+///|
+/// Refuse a stream decode for `count` values past the cell budget — or
+/// below none — naming the stream kind the caller reads.
+fn refuse_stream_count(
+  count : Int32,
+  what : String,
+) -> Unit raise @types.DataError {
+  if count < 0 || count > ORC_CELL_BUDGET {
+    raise @types.DataError::InvalidOperation(
+      "orc: \{what} of \{count} values, past the \{ORC_CELL_BUDGET}-cell budget a column read accepts",
+    )
+  }
+}
+
+///|
 /// The integer run length encoding a column's encoding kind names: DIRECT
 /// and DICTIONARY spell the 0.11 format's, DIRECT_V2 and DICTIONARY_V2
 /// the 0.12 format's.
@@ -25,6 +49,7 @@ fn byte_rle(
   count : Int32,
   out : Array[Byte],
 ) -> Unit raise @types.DataError {
+  refuse_stream_count(count, "a byte stream")
   let mut left = count
   while left > 0 {
     let header = c.byte()
@@ -50,8 +75,13 @@ fn byte_rle(
 /// first: the bits are packed eight to a byte, and the bytes are byte run
 /// length encoded.
 fn boolean_rle(c : Cursor, count : Int32) -> Array[Bool] raise @types.DataError {
+  refuse_stream_count(count, "a boolean stream")
+  // The packed byte count is computed in Int64: `count + 7` overflows
+  // Int32 at a count near its ceiling, and the wrapped negative would
+  // leave `packed` empty for the bit reads below to index past.
+  let bytes = ((count.to_int64() + 7L) / 8L).to_int()
   let packed : Array[Byte] = []
-  byte_rle(c, (count + 7) / 8, packed)
+  byte_rle(c, bytes, packed)
   let out : Array[Bool] = []
   for i in 0..<count {
     out.push(((packed[i / 8].to_int() >> (7 - i % 8)) & 1) == 1)

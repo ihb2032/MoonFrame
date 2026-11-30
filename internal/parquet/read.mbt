@@ -696,6 +696,20 @@ fn gzip_page_body_capped(
 }
 
 ///|
+/// Decode a SNAPPY raw page through the shared snappy codec; a malformed
+/// stream answers `None`, the caller's page decoder naming the column. The
+/// 1 GiB output cap is the same density bound the page budget uses.
+fn snappy_decompress(input : Bytes) -> Bytes? {
+  let decoded = Ok(@snappy.decompress_raw(input, max_output=0x4000_0000)) catch {
+    e => Err(e)
+  }
+  match decoded {
+    Ok(bytes) => Some(bytes)
+    Err(_) => None
+  }
+}
+
+///|
 /// One column chunk decoded into its cells: the page loop from the
 /// chunk's first offset, each page's thrift header, its compressed
 /// body, the definition levels, and the values. Every page shape
@@ -704,21 +718,19 @@ fn gzip_page_body_capped(
 /// rest refuse with the column named.
 
 ///|
-/// One chunk's declared value count against the file it lives in: a
-/// chunk cannot carry more values than its bytes could spell — eight
-/// one-bit cells to a byte is the densest parquet encoding — so the
-/// count rides an Int64 against the file's own length, and a
-/// hundred-byte file claiming two billion values refuses here, before
-/// any allocation the count would name. The whole-file multi-group read
-/// runs the same refusal over each group's chunk before any of them
-/// decodes, keeping the single-chunk precedence.
-fn refuse_impossible_count(
-  chunk : RawChunk,
-  file_len : Int64,
-) -> Unit raise @types.DataError {
-  if chunk.num_values < 0L || chunk.num_values > file_len * 8L {
+/// One chunk's declared value count against the one count no page can
+/// spell: a negative one. A count is a byte count only for a PLAIN
+/// fixed-width page; definition-level runs and compressed pages spell far
+/// more values than eight a byte — an all-null column's run names
+/// thousands of values in a few bytes — so the file's length cannot bound
+/// the count, and `PARQUET_CELL_BUDGET` is what keeps the allocation it
+/// sizes finite. The whole-file multi-group read runs the same check over
+/// each group's chunk before any of them decodes, keeping the
+/// single-chunk precedence.
+fn refuse_impossible_count(chunk : RawChunk) -> Unit raise @types.DataError {
+  if chunk.num_values < 0L {
     raise bad(
-      "column \"\{chunk.name}\" claims \{chunk.num_values} values, beyond what its bytes could carry",
+      "column \"\{chunk.name}\" claims \{chunk.num_values} values, which no column holds",
     )
   }
 }
@@ -736,11 +748,12 @@ fn decode_chunk_cells(
   let chunk = column.chunk
   let map = column.map
   let total = chunk.num_values
-  refuse_impossible_count(chunk, bytes.length().to_int64())
-  // The absolute cell budget: the file-length bound above still admits
-  // a small file legally claiming an expansion-sized count, and every
-  // cell the count names becomes a boxed value below — so a count past
-  // the budget refuses here, before any allocation it would size.
+  refuse_impossible_count(chunk)
+  // The absolute cell budget, and the only bound on the count: a page's
+  // definition-level runs and its compression make the file's length no
+  // bound at all, and every cell the count names becomes a boxed value
+  // below — so a count past the budget refuses here, before any
+  // allocation it would size.
   if total > PARQUET_CELL_BUDGET {
     raise @types.DataError::InvalidOperation(
       "column \"\{chunk.name}\" declares \{total} values, past the \{PARQUET_CELL_BUDGET}-cell budget a single column read accepts",
@@ -1230,16 +1243,17 @@ fn dictionary_capacity_budget(cap : Int32) -> Int32 {
 /// two's complement, the value they spell lifted at the annotation's
 /// scale. The bytes fold into a 128-bit (hi, lo) pair (the widest legal
 /// payload is 16 bytes), the negative side negates over the pair
-/// (wrapping arithmetic), and the magnitude's decimal digits come off
-/// as the remainders of dividing the pair by ten until it empties —
-/// the digit string plus its scale exponent then parses back exactly,
-/// whatever the width.
+/// (wrapping arithmetic), and the magnitude and scale go to the shared
+/// unscaled reader every interchange codec uses — exact digit for digit,
+/// refusing the one shape a decimal cannot hold, an integer needing more
+/// than 34 significant digits counted without its trailing zeros.
 fn flba_decimal_scalar(
   bytes : Bytes,
   at : Int32,
   width : Int32,
   scale : Int32,
-) -> @types.Dec128 {
+  column : String,
+) -> @types.Dec128 raise @types.DataError {
   // The sign rides the payload's own top bit — the first byte's, at
   // any width (the 128-bit pair's top bit names it only when the
   // width is the full sixteen).
@@ -1272,39 +1286,13 @@ fn flba_decimal_scalar(
     hi = 0UL - hi - borrow
     lo = flipped_lo
   }
-  // Long division by ten over four little-endian 32-bit limbs — the
-  // remainder of each pass one digit, least significant first.
-  let limbs : FixedArray[UInt64] = [
-    lo & 0xFFFF_FFFFUL,
-    lo >> 32,
-    hi & 0xFFFF_FFFFUL,
-    hi >> 32,
-  ]
-  let digits : Array[Char] = []
-  let mut more = true
-  while more {
-    more = false
-    let mut rem = 0UL
-    for k = 3; k >= 0; k = k - 1 {
-      let cur = (rem << 32) | limbs[k]
-      limbs[k] = cur / 10UL
-      rem = cur % 10UL
-      if limbs[k] != 0UL {
-        more = true
-      }
-    }
-    digits.push((48 + rem.to_int()).unsafe_to_char())
+  match @types.Dec128::of_unscaled(lo, hi, negative=neg, scale~) {
+    Some(value) => value
+    None =>
+      raise @types.DataError::Unsupported(
+        "column \"\{column}\" carries a decimal cell whose magnitude needs more than 34 significant digits, which the library's decimal cannot hold exactly",
+      )
   }
-  // The digit run at most 39 long, so plain concatenation from the
-  // most significant end is plenty.
-  let mut text = if neg { "-" } else { "" }
-  for i = digits.length() - 1; i >= 0; i = i - 1 {
-    text = "\{text}\{digits[i]}"
-  }
-  if scale > 0 {
-    text = "\{text}E-\{scale}"
-  }
-  @types.Dec128::parse_opt(text).unwrap_or(@types.Dec128::zero())
 }
 
 ///|
@@ -1319,7 +1307,8 @@ fn binary_decimal_scalar(
   at : Int32,
   len : Int32,
   scale : Int32,
-) -> @types.Dec128? {
+  column : String,
+) -> @types.Dec128? raise @types.DataError {
   if len <= 0 {
     return None
   }
@@ -1339,7 +1328,7 @@ fn binary_decimal_scalar(
   if width > 16 {
     return None
   }
-  Some(flba_decimal_scalar(bytes, start, width, scale))
+  Some(flba_decimal_scalar(bytes, start, width, scale, column))
 }
 
 ///|
@@ -1395,7 +1384,7 @@ fn decode_plain_values(
         if !fits(bytes, at, width) {
           raise bad("column \"\{name}\" PLAIN values end early")
         }
-        let v = flba_decimal_scalar(bytes, at, width, map.decimal_scale)
+        let v = flba_decimal_scalar(bytes, at, width, map.decimal_scale, name)
         at = at + width
         out.push(@types.Scalar::Decimal(v))
       }
@@ -1409,6 +1398,7 @@ fn decode_plain_values(
                 start,
                 len,
                 map.decimal_scale,
+                name,
               )
               match decoded {
                 Some(v) => out.push(@types.Scalar::Decimal(v))

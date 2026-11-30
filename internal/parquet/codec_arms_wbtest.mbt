@@ -306,36 +306,36 @@ test "the FLBA decimal payload pins against the format's own bytes" {
   // over the 8-byte width is -1.
   let sixteen = b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x40"
   assert_eq(
-    flba_decimal_scalar(sixteen, 0, 16, 2),
+    flba_decimal_scalar(sixteen, 0, 16, 2, "d"),
     @types.Dec128::parse_opt("0.64").unwrap(),
   )
   let ones = b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF"
   assert_eq(
-    flba_decimal_scalar(ones, 0, 16, 0),
+    flba_decimal_scalar(ones, 0, 16, 0, "d"),
     @types.Dec128::parse_opt("-1").unwrap(),
   )
   assert_eq(
-    flba_decimal_scalar(b"\x00\x00\x00\x00", 0, 4, 3),
+    flba_decimal_scalar(b"\x00\x00\x00\x00", 0, 4, 3, "d"),
     @types.Dec128::parse_opt("0.000").unwrap(),
   )
   assert_eq(
-    flba_decimal_scalar(b"\x00\x00\x30\x39", 0, 4, 3),
+    flba_decimal_scalar(b"\x00\x00\x30\x39", 0, 4, 3, "d"),
     @types.Dec128::parse_opt("12.345").unwrap(),
   )
   assert_eq(
-    flba_decimal_scalar(b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xF6", 0, 8, 1),
+    flba_decimal_scalar(b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xF6", 0, 8, 1, "d"),
     @types.Dec128::parse_opt("-1").unwrap(),
   )
   // -60 at scale 2 over the 4-byte width — the narrow negative that
   // sign-extends across the pair before its complement.
   assert_eq(
-    flba_decimal_scalar(b"\xFF\xFF\xFF\xC4", 0, 4, 2),
+    flba_decimal_scalar(b"\xFF\xFF\xFF\xC4", 0, 4, 2, "d"),
     @types.Dec128::parse_opt("-0.6").unwrap(),
   )
   // The decoder strides: the second cell of a two-cell payload reads
   // its own bytes.
   assert_eq(
-    flba_decimal_scalar(b"\x00\x01\x00\x00\x00\x02\x00\x03", 4, 4, 0),
+    flba_decimal_scalar(b"\x00\x01\x00\x00\x00\x02\x00\x03", 4, 4, 0, "d"),
     @types.Dec128::parse_opt("131075").unwrap(),
   )
   // The encoder, against the same literal spelling: 0.64 at scale 2
@@ -364,7 +364,7 @@ test "the FLBA decimal payload pins against the format's own bytes" {
   let wide : Array[Byte] = []
   push_flba16_decimal(wide, @types.Dec128::parse_opt("1E+37").unwrap(), 0)
   assert_eq(
-    flba_decimal_scalar(Bytes::from_array(wide), 0, 16, 0),
+    flba_decimal_scalar(Bytes::from_array(wide), 0, 16, 0, "d"),
     @types.Dec128::parse_opt("1E+37").unwrap(),
   )
 }

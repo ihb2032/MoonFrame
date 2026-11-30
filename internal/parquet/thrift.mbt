@@ -61,13 +61,22 @@ fn ThriftReader::byte(self : ThriftReader) -> Int32? {
 
 ///|
 /// An unsigned LEB128 varint — the compact protocol's length prefix and
-/// integer carrier.
+/// integer carrier. Ten bytes hold 64 bits, and the tenth may carry only
+/// the lowest of them: a tenth byte above one names a value wider than
+/// the 64 bits every reader of the format stores, and refuses rather than
+/// dropping its high bits.
 fn ThriftReader::varint(self : ThriftReader) -> UInt64? {
   let mut result : UInt64 = 0UL
   let mut shift = 0
-  for _ in 0..<10 {
+  for i in 0..<10 {
     match self.byte() {
       Some(b) => {
+        if i == 9 {
+          if b > 1 {
+            return None
+          }
+          return Some(result | (b.to_uint64() << 63))
+        }
         result = result | ((b & 0x7F).to_uint64() << shift)
         if b < 0x80 {
           return Some(result)

@@ -817,8 +817,13 @@ fn to_micros(
     scaled(count, 1_000_000L, column)
   } else if unit == UNIT_MILLISECOND {
     scaled(count, 1000L, column)
-  } else if unit == UNIT_MICROSECOND || count % 1000L == 0L {
+  } else if unit == UNIT_MICROSECOND {
     count
+  } else if count % 1000L == 0L {
+    // A whole-microsecond nanosecond count is its microsecond count:
+    // dividing, never returning the nanoseconds in the nanosecond's
+    // place.
+    count / 1000L
   } else {
     raise cannot_carry(
       "column \"\{column}\" carries a nanosecond count that is not a whole microsecond",
@@ -828,13 +833,17 @@ fn to_micros(
 
 ///|
 /// A count of units scaled to microseconds, refusing a product that would
-/// leave the `Int64` an instant is counted in.
+/// leave the `Int64` an instant is counted in. The factor decides the
+/// bound — a second count reaches a thousandth of what a millisecond
+/// count does — so the check is the division the product would have to
+/// fit rather than one factor's ceiling reused for the other.
 fn scaled(
   count : Int64,
   factor : Int64,
   column : String,
 ) -> Int64 raise @types.DataError {
-  if count > 9223372036854775L || count < -9223372036854775L {
+  let bound = 9223372036854775807L / factor
+  if count > bound || count < -bound {
     raise cannot_carry(
       "column \"\{column}\" carries a timestamp or a span past the range a microsecond count reaches",
     )

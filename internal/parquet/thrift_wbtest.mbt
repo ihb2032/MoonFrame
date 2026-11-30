@@ -222,6 +222,34 @@ test "the skipper walks the wire shapes parquet itself never spells" {
 }
 
 ///|
+test "a varint wider than 64 bits refuses instead of dropping its high bits" {
+  // Nine continuation bytes and a tenth byte of one spell 2^63 exactly.
+  let top = thrift_reader(b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x01")
+  assert_eq(top.varint(), Some(0x8000_0000_0000_0000UL))
+  // A tenth byte above one — or with its continuation bit set — names
+  // bits no 64-bit value holds; the pre-hardening reader kept the low
+  // seven and dropped the rest.
+  for tenth in [0x02, 0x7F, 0x80, 0xFF] {
+    let wider = Bytes::from_array([
+      0x80,
+      0x80,
+      0x80,
+      0x80,
+      0x80,
+      0x80,
+      0x80,
+      0x80,
+      0x80,
+      tenth.to_byte(),
+    ])
+    assert_true(thrift_reader(wider).varint() is None)
+  }
+  // A tenth byte of zero ends a ten-byte spelling inside the range.
+  let zero = thrift_reader(b"\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF\x00")
+  assert_eq(zero.varint(), Some(0x7FFF_FFFF_FFFF_FFFFUL))
+}
+
+///|
 test "a truncated buffer refuses instead of aborting" {
   let w = thrift_writer()
   w.binary_field(3, b"\x01\x02\x03")

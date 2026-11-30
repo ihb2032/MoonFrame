@@ -140,7 +140,7 @@ pub fn read_parquet_frame(
           }
           let mut joined = 0L
           for c in chunks {
-            refuse_impossible_count(c.chunk, bytes.length().to_int64())
+            refuse_impossible_count(c.chunk)
             joined = joined + c.chunk.num_values
           }
           if joined > PARQUET_CELL_BUDGET {

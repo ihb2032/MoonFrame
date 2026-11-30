@@ -331,11 +331,21 @@ pub fn read_ipc_frame(
   projection : Array[String]?,
 ) -> (Array[(String, @series.Series)], Int64) raise @types.DataError {
   let reader = open_ipc(bytes, projection)
+  let payload_rows = reader.total_rows()
+  // A frame's height rides an Int32, and the io layer both builds the
+  // frame's height and resolves a window from this count — a payload
+  // whose batches add up past it would truncate there, so it refuses
+  // here, whatever the projection keeps.
+  if payload_rows > 2147483647L {
+    raise @types.DataError::InvalidOperation(
+      "Arrow IPC: the payload's record batches carry \{payload_rows} rows, past the Int32 a frame's height holds",
+    )
+  }
   // The cells a column will hold are known from the batch headers before
   // any batch decodes, so the budget refuses before the cells are built.
-  if !reader.chosen.is_empty() && reader.total_rows() > CELL_BUDGET {
+  if !reader.chosen.is_empty() && payload_rows > CELL_BUDGET {
     raise @types.DataError::InvalidOperation(
-      "Arrow IPC: the payload's record batches carry \{reader.total_rows()} rows over its \{reader.chosen.length()} columns, past the \{CELL_BUDGET}-cell budget a column is read within",
+      "Arrow IPC: the payload's record batches carry \{payload_rows} rows over its \{reader.chosen.length()} columns, past the \{CELL_BUDGET}-cell budget a column is read within",
     )
   }
   let joined : Array[Array[@types.Scalar]] = []

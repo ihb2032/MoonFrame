@@ -43,6 +43,10 @@ priv enum CellType {
   CEnum(Array[String])
   CArray(CellType)
   COptional(Int32, CellType)
+  /// A union of one branch: Avro writes every union's branch index,
+  /// even when there is only branch zero, and the index is consumed
+  /// before the branch's value.
+  CUnion(CellType)
 }
 
 ///|
@@ -307,7 +311,8 @@ fn cell_type(
       )
     TUnion(branches) =>
       if branches.length() == 1 {
-        cell_type(branches[0], path)
+        let (inner_ty, dtype) = cell_type(branches[0], path)
+        (CUnion(inner_ty), dtype)
       } else if branches.length() == 2 &&
         (branches[0] is TNull || branches[1] is TNull) {
         let null_at = if branches[0] is TNull { 0 } else { 1 }
@@ -395,6 +400,12 @@ pub fn read_avro_frame(
     if count <= 0L || count > MAX_RECORDS - records {
       raise malformed("a block of \{count} records")
     }
+    // A record's fields may all be null, and then it spells no byte at
+    // all: the block's size cannot bound its count. The records are
+    // charged against the item budget before one cell is built, so a
+    // block declaring billions of zero-byte records refuses instead of
+    // spinning through them.
+    budget.charge(count)
     let size = cur.long()
     if size < 0L || size > (cur.remaining() - 16).to_int64() {
       raise malformed("a block of \{size} bytes, past what the file holds")

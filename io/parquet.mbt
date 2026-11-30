@@ -81,8 +81,10 @@ pub fn write_parquet(
 /// missing name raises `ColumnNotFound`, the same error a full read
 /// plus a select would. Also raises `Unsupported` for a dtype or
 /// encoding the mapping does not carry (a `FLOAT` column would narrow;
-/// a nested or dictionary-only page shape decodes or names itself) and
-/// `ParseError` for a malformed file.
+/// a nested or dictionary-only page shape decodes or names itself), for
+/// a decimal cell whose magnitude needs more than the 34 significant
+/// digits the library's decimal holds, and `ParseError` for a malformed
+/// file.
 pub fn read_parquet(
   path : String,
   projection? : Array[String],

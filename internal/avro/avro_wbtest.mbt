@@ -425,7 +425,11 @@ test "the cursor refuses to walk past its block" {
   }
   assert_eq(
     over,
-    Err(parse_error("more than \{MAX_ITEMS} collection items in one file")),
+    Err(
+      parse_error(
+        "more than \{MAX_ITEMS} collection items and records in one file",
+      ),
+    ),
   )
   // A string that is not UTF-8.
   let bad_text = cursor(out => {
@@ -553,15 +557,18 @@ test "a hand-built container reaches the shapes no reference file holds" {
     @types.Scalar::Int(4L),
     @types.Scalar::Int(5L),
   ])
-  // The union with its value first, and a union of one branch.
+  // The union with its value first, and a union of one branch — every
+  // union writes its branch index, the one-branch union's zero included.
   let unions = record_of(
     "[{\"name\":\"v\",\"type\":[\"int\",\"null\"]},{\"name\":\"s\",\"type\":[\"int\"]}]",
   )
   let body = cursor(out => {
       push_long(out, 0L)
       push_long(out, 9L)
+      push_long(out, 0L)
       push_long(out, 7L)
       push_long(out, 1L)
+      push_long(out, 0L)
       push_long(out, 8L)
     }).bytes
   let (union_frame, _) = read_avro_frame(file_of(unions, 2L, body), None)
@@ -733,7 +740,9 @@ test "a value outside what its logical type holds refuses" {
     read_refusal(file_of(times, 1L, micros)),
     parse_error("a time-micros of 90000000000 µs at \"b\", outside one day"),
   )
-  // A timestamp in milliseconds past what microseconds hold.
+  // A timestamp in milliseconds past what microseconds hold: the
+  // millisecond bound is the microsecond range over 1,000, not over a
+  // million.
   let stamped = record_of(
     "[{\"name\":\"t\",\"type\":[\"null\",{\"type\":\"long\",\"logicalType\":\"timestamp-millis\"}]}]",
   )
@@ -744,14 +753,31 @@ test "a value outside what its logical type holds refuses" {
         1L,
         cursor(out => {
           push_long(out, 1L)
-          push_long(out, 9223372036855L)
+          push_long(out, 9223372036854776L)
         }).bytes,
       ),
     ),
     parse_error(
-      "a timestamp-millis of 9223372036855 ms at \"t\", outside the timestamps the library holds",
+      "a timestamp-millis of 9223372036854776 ms at \"t\", outside the timestamps the library holds",
     ),
   )
+  // A far instant on the near side of the bound — well past 2262, which
+  // the millisecond bound was a thousand times too tight to reach — is
+  // held as its microsecond instant.
+  let (far, _) = read_avro_frame(
+    file_of(
+      stamped,
+      1L,
+      cursor(out => {
+        push_long(out, 1L)
+        push_long(out, 9223372036854775L)
+      }).bytes,
+    ),
+    None,
+  )
+  assert_eq(far[0].1.to_scalars(), [
+    @types.Scalar::Timestamp(9223372036854775000L),
+  ])
   // An int encoded outside 32 bits.
   assert_eq(
     read_refusal(
@@ -816,6 +842,77 @@ test "a value outside what its logical type holds refuses" {
 }
 
 ///|
+test "a one-branch union consumes its branch index" {
+  // Avro writes a branch index for every union, a one-branch union
+  // included: index zero then the int. A file that omits it is read
+  // wrong, and the value it meant as the datum becomes the index.
+  let schema = record_of("[{\"name\":\"s\",\"type\":[\"int\"]}]")
+  let (frame, _) = read_avro_frame(
+    file_of(
+      schema,
+      1L,
+      cursor(out => {
+        push_long(out, 0L)
+        push_long(out, 7L)
+      }).bytes,
+    ),
+    None,
+  )
+  assert_eq(frame[0].1.to_scalars(), [@types.Scalar::Int(7L)])
+  assert_eq(
+    read_refusal(
+      file_of(
+        schema,
+        1L,
+        cursor(out => {
+          push_long(out, 1L)
+          push_long(out, 7L)
+        }).bytes,
+      ),
+    ),
+    parse_error("a union index 1 outside its branches at \"s\""),
+  )
+  // The non-spec spelling — the value with no index — now reads its
+  // value as the index and refuses.
+  assert_eq(
+    read_refusal(file_of(schema, 1L, cursor(out => push_long(out, 7L)).bytes)),
+    parse_error("a union index 7 outside its branches at \"s\""),
+  )
+}
+
+///|
+test "a one-branch union encodes its branch index" {
+  // Branch zero, then the zigzag-coded int 7 (0x0E). The writer's own
+  // columns are nullable unions, so this arm has no production caller
+  // and is pinned here.
+  let buf : Array[Byte] = []
+  encode_value(buf, @types.Scalar::Int(7L), CUnion(CLongPlain), "s")
+  assert_eq(Bytes::from_array(buf), b"\x00\x0e")
+}
+
+///|
+test "a block of zero-byte records is bounded before a cell is built" {
+  // Every field null: each record of the null column spells no byte at
+  // all, so the block's size cannot bound its count. The records are
+  // charged against the item budget instead of spinning billions of
+  // times.
+  let schema = record_of("[{\"name\":\"n\",\"type\":\"null\"}]")
+  assert_eq(
+    read_refusal(file_of(schema, MAX_ITEMS + 1L, b"")),
+    parse_error(
+      "more than \{MAX_ITEMS} collection items and records in one file",
+    ),
+  )
+  // Even a count inside the Int32 ceiling refuses at the budget.
+  assert_eq(
+    read_refusal(file_of(schema, MAX_RECORDS, b"")),
+    parse_error(
+      "more than \{MAX_ITEMS} collection items and records in one file",
+    ),
+  )
+}
+
+///|
 test "a shape the mapping does not carry refuses by its path" {
   let fixed = record_of(
     "[{\"name\":\"f\",\"type\":[\"null\",{\"type\":\"fixed\",\"name\":\"F\",\"size\":2}]}]",
@@ -869,7 +966,9 @@ test "a shape the mapping does not carry refuses by its path" {
         }).bytes,
       ),
     ),
-    parse_error("more than \{MAX_ITEMS} collection items in one file"),
+    parse_error(
+      "more than \{MAX_ITEMS} collection items and records in one file",
+    ),
   )
   // A union index outside its branches is refused when the field is
   // stepped over too.

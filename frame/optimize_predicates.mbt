@@ -425,7 +425,7 @@ fn split_filter_into_join(
       r.each(name => {
         match right_output_spelling(name, l, on_keys, options.suffix) {
           Some(spelling) => {
-            attributable.add(spelling)
+            attributable.insert(spelling)
             if spelling != name {
               rewrites[spelling] = name
             }

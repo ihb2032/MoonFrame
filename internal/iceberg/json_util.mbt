@@ -162,12 +162,12 @@ fn json_document(bytes : Bytes, what : String) -> Json raise @types.DataError {
 /// The parser's own account of what it could not read — the character, the
 /// key, the end of the text, the line and column — is given as it is.
 fn json_text(text : String, what : String) -> Json raise @types.DataError {
-  @json.parse(
-    text,
-    max_nesting_depth=JSON_MAX_DEPTH,
-    reject_duplicate_keys=true,
-    preserve_number_repr=true,
-  ) catch {
+  if !@text.json_depth_within(text, JSON_MAX_DEPTH) {
+    raise malformed(
+      "\{what} is not JSON: Depth limit exceeded, please increase the max_nesting_depth parameter",
+    )
+  }
+  @json.parse(text, reject_duplicate_keys=true, preserve_number_repr=true) catch {
     error => raise malformed("\{what} is not JSON: \{error.to_string()}")
   }
 }

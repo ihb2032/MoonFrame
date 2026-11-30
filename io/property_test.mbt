@@ -13,7 +13,7 @@
 /// real coverage rather than a vanishing tail.
 fn gen_i64_edge() -> @gen.Generator[Int64] {
   @gen.frequency([
-    (8, @gen.int_range(-1000, 1000).map(x => x.to_int64())),
+    (8, @gen.int_range(-1000, 1000, inclusive=false).map(x => x.to_int64())),
     (1, @gen.pure(9_223_372_036_854_775_807L)), // Int64::MAX
     (1, @gen.pure(-9_223_372_036_854_775_808L)), // Int64::MIN
     (1, @gen.pure(9_007_199_254_740_993L)), // 2^53 + 1: first inexact Double
@@ -27,7 +27,9 @@ fn gen_i64_edge() -> @gen.Generator[Int64] {
 /// frame, whose emitted header alone carries no values for schema inference to
 /// recover the Int dtype from.
 fn gen_i64_array(max_len : Int32) -> @gen.Generator[Array[Int64]] {
-  @gen.int_range(1, max_len).flat_map(n => gen_i64_edge().array_with_size(n))
+  @gen.int_range(1, max_len, inclusive=false).flat_map(n => {
+    gen_i64_edge().array_with_size(n)
+  })
 }
 
 ///|
@@ -41,12 +43,12 @@ fn gen_i64_array(max_len : Int32) -> @gen.Generator[Array[Int64]] {
 /// tests' job; the property owes the formats ordinary text.
 fn gen_printable_string(len : Int32) -> @gen.Generator[String] {
   let lead = @gen.one_of([
-    @gen.char_range('a', 'z'),
-    @gen.char_range('A', 'Z'),
-    @gen.char_range('À', 'ɏ'),
-    @gen.char_range('一', '鿿'),
+    @gen.char_range('a', 'z', inclusive=true),
+    @gen.char_range('A', 'Z', inclusive=true),
+    @gen.char_range('À', 'ɏ', inclusive=true),
+    @gen.char_range('一', '鿿', inclusive=true),
   ])
-  let rest = @gen.one_of([lead, @gen.char_range('0', '9')])
+  let rest = @gen.one_of([lead, @gen.char_range('0', '9', inclusive=true)])
   lead.flat_map(first => {
     rest
     .array_with_size(len - 1)
@@ -65,8 +67,8 @@ fn gen_printable_string(len : Int32) -> @gen.Generator[String] {
 /// A non-empty `Array[String]` of length `1..=max_len`, each cell a
 /// printable-Unicode string of `1..=8` characters.
 fn gen_string_array(max_len : Int32) -> @gen.Generator[Array[String]] {
-  @gen.int_range(1, max_len).flat_map(n => {
-    @gen.int_range(1, 8)
+  @gen.int_range(1, max_len, inclusive=false).flat_map(n => {
+    @gen.int_range(1, 8, inclusive=false)
     .flat_map(len => gen_printable_string(len))
     .array_with_size(n)
   })

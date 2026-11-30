@@ -10,6 +10,8 @@ pub fn escape_debug(String) -> String
 
 pub fn find_unpaired_surrogate(String) -> Int32?
 
+pub fn json_depth_within(StringView, Int32) -> Bool
+
 pub fn map_case(String, upper~ : Bool) -> String
 
 pub fn parse_decimal_int_opt(String) -> Int64?

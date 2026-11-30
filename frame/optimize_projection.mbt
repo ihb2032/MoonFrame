@@ -147,10 +147,10 @@ fn FrameOp::frame_op_required(
         Some(needed) => {
           let defined : @set.Set[String] = @set.Set([])
           for expr in exprs {
-            defined.add(expr.output_name())
+            defined.insert(expr.output_name())
           }
           let pass : @set.Set[String] = @set.Set([])
-          needed.each(name => if !defined.contains(name) { pass.add(name) })
+          needed.each(name => if !defined.contains(name) { pass.insert(name) })
           add_all(pass, columns_read(exprs))
           Some(pass)
         }
@@ -348,23 +348,23 @@ fn rename_aware_split(
       // dissolve the clash after all.
       let suffixed = bare + suffix
       if p.contains(suffixed) {
-        pin_secondary.add(bare)
-        pin_primary.add(bare)
-        pin_primary.add(suffixed)
+        pin_secondary.insert(bare)
+        pin_primary.insert(bare)
+        pin_primary.insert(suffixed)
       }
       // The secondary frame's own column of the suffixed name: the
       // rename collides inside the join's secondary inventory.
       if s.contains(suffixed) {
-        pin_secondary.add(bare)
-        pin_secondary.add(suffixed)
-        pin_primary.add(bare)
+        pin_secondary.insert(bare)
+        pin_secondary.insert(suffixed)
+        pin_primary.insert(bare)
       }
     }
   })
   let secondary_acc = @set.Set([])
   needed.each(name => {
     if s.contains(name) {
-      secondary_acc.add(name)
+      secondary_acc.insert(name)
     }
     // A suffixed output name maps back to the secondary column it
     // renamed; an empty suffix strips nothing, so the `contains` test
@@ -372,16 +372,16 @@ fn rename_aware_split(
     if suffix != "" && name.has_suffix(suffix) {
       let bare = name[0:name.length() - suffix.length()].to_owned()
       if s.contains(bare) {
-        secondary_acc.add(bare)
-        mapped_back.add(bare)
+        secondary_acc.insert(bare)
+        mapped_back.insert(bare)
       }
     }
   })
   add_all(secondary_acc, secondary_key_reads)
   add_all(secondary_acc, pin_secondary)
   let primary_acc = @set.Set([])
-  needed.each(name => if p.contains(name) { primary_acc.add(name) })
-  mapped_back.each(name => if p.contains(name) { primary_acc.add(name) })
+  needed.each(name => if p.contains(name) { primary_acc.insert(name) })
+  mapped_back.each(name => if p.contains(name) { primary_acc.insert(name) })
   add_all(primary_acc, primary_key_reads)
   add_all(primary_acc, pin_primary)
   (Some(primary_acc), Some(secondary_acc))
@@ -403,7 +403,7 @@ fn columns_read(exprs : Array[@expr.Expr]) -> @set.Set[String] {
 /// Fold one name set into an accumulator (core `Set` has no in-place
 /// union).
 fn add_all(acc : @set.Set[String], names : @set.Set[String]) -> Unit {
-  names.each(name => acc.add(name))
+  names.each(name => acc.insert(name))
 }
 
 ///|
@@ -446,7 +446,7 @@ fn LogicalPlan::already_narrows_inmemory(
     guard expr.node() is @ir.ExprNode::Col(name) && available.contains(name) else {
       return false
     }
-    read.add(name)
+    read.insert(name)
   }
   inmemory_narrows_to(read.length(), cols.length())
 }

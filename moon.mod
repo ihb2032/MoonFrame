@@ -4,7 +4,13 @@ version = "0.9.0"
 
 supported_targets = [ "wasm", "wasm-gc", "js", "native" ]
 
-warnings = "+a-unnecessary_annotation-test_unqualified_package-unqualified_local_using-missing_invariant-missing_reasoning"
+// The 1.0.0-rc1 core marks `@json.ParseError` `change_to=abstract` and its
+// `max_nesting_depth` label `#label_migration`; the replacements are not
+// published, so the JSON readers keep the variants (their line/column and
+// duplicate-key detail) and the label. The local `-deprecated` sits on those
+// six readers. Remove all of this with that migration.
+
+warnings = "+a-unnecessary_annotation-test_unqualified_package-unqualified_local_using-missing_invariant-missing_reasoning-alert_visibility"
 
 import {
   "moonbitlang/x@0.5.6",

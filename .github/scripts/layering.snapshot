@@ -26,6 +26,7 @@ internal/delta -> types
 internal/fwf -> types
 internal/hdf5 -> series
 internal/hdf5 -> types
+internal/iceberg -> internal/text
 internal/iceberg -> internal/wire
 internal/iceberg -> types
 internal/ipc -> internal/text

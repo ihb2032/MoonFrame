@@ -127,7 +127,7 @@ type RichRow = (
 /// of the old `Rng::one_in`, kept so the pipeline-shape probabilities (and thus
 /// the covered branches) match the previous hand-rolled fuzzer exactly.
 fn gen_one_in(n : Int32) -> @gen.Generator[Bool] {
-  @gen.int_range(0, n - 1).map(x => x == 0)
+  @gen.int_range(0, n - 1, inclusive=false).map(x => x == 0)
 }
 
 ///|
@@ -136,7 +136,7 @@ fn gen_one_in(n : Int32) -> @gen.Generator[Bool] {
 fn gen_g_cell() -> @gen.Generator[Int64?] {
   @gen.frequency([
     (1, @gen.pure(None)),
-    (3, @gen.int_range(0, 2).map(x => Some(x.to_int64()))),
+    (3, @gen.int_range(0, 2, inclusive=false).map(x => Some(x.to_int64()))),
   ])
 }
 
@@ -268,7 +268,9 @@ fn gen_rich_row() -> @gen.Generator[RichRow] {
 ///|
 /// A frame of `0..=max_rows` rich rows (the empty frame is in range).
 fn gen_rows(max_rows : Int32) -> @gen.Generator[Array[RichRow]] {
-  @gen.int_range(0, max_rows).flat_map(n => gen_rich_row().array_with_size(n))
+  @gen.int_range(0, max_rows, inclusive=false).flat_map(n => {
+    gen_rich_row().array_with_size(n)
+  })
 }
 
 ///|
@@ -523,8 +525,8 @@ fn gen_agg_aggs() -> @gen.Generator[Array[@expr.Expr]] {
       )
       aggs
     },
-    @gen.int_range(0, 3),
-    @gen.int_range(0, 5),
+    @gen.int_range(0, 3, inclusive=false),
+    @gen.int_range(0, 5, inclusive=false),
   )
 }
 
@@ -536,7 +538,7 @@ fn gen_agg_pred() -> @gen.Generator[@expr.Expr] {
   @gen.frequency([
     (
       1,
-      @gen.int_range(0, 2).map(v => {
+      @gen.int_range(0, 2, inclusive=false).map(v => {
         @expr.col("g").eq(@expr.lit_int(v.to_int64()))
       }),
     ),
@@ -642,7 +644,7 @@ fn gen_select_pred() -> @gen.Generator[@expr.Expr] {
     (1, @gen.pure(@expr.col("a").is_not_null())),
     (
       1,
-      @gen.int_range(0, 2).map(v => {
+      @gen.int_range(0, 2, inclusive=false).map(v => {
         @expr.col("g").eq(@expr.lit_int(v.to_int64()))
       }),
     ),
@@ -1000,10 +1002,10 @@ fn gen_verb() -> @gen.Generator[VerbSpec] {
     (
       1,
       gen_one_in(2).flat_map(reverse => {
-        @gen.int_range(0, 2).map(k => VTopK(k, reverse))
+        @gen.int_range(0, 2, inclusive=false).map(k => VTopK(k, reverse))
       }),
     ),
-    (1, @gen.int_range(1, 2).map(n => VGatherEvery(n))),
+    (1, @gen.int_range(1, 2, inclusive=false).map(n => VGatherEvery(n))),
     (1, gen_one_in(2).map(anti => VSemiAnti(anti))),
     (
       1,
@@ -1029,7 +1031,7 @@ fn gen_verb() -> @gen.Generator[VerbSpec] {
       // Negative bounds included: the eager reading drops rows from the
       // far end, the one window shape a naive smaller-of-two fusion gets
       // wrong.
-      @gen.int_range(-2, 3).map(n => VHead(n)),
+      @gen.int_range(-2, 3, inclusive=false).map(n => VHead(n)),
     ),
     (1, @gen.elements([-2, -1, 0, 1, 2]).map(n => VTail(n))),
     (
@@ -1048,7 +1050,9 @@ fn gen_verb() -> @gen.Generator[VerbSpec] {
 ///|
 /// A chain of 2..4 verbs.
 fn gen_verbs() -> @gen.Generator[Array[VerbSpec]] {
-  @gen.int_range(2, 4).flat_map(n => gen_verb().array_with_size(n))
+  @gen.int_range(2, 4, inclusive=false).flat_map(n => {
+    gen_verb().array_with_size(n)
+  })
 }
 
 ///|
@@ -1198,7 +1202,7 @@ fn gen_file_projection_case() -> @gen.Generator[FileProjectionCase] {
   liftA2(
     (missing, head) => FileProjectionCase::{ missing, head, },
     @gen.elements(["missing", "ghost", "G", "a ", ""]),
-    @gen.int_range(0, 7),
+    @gen.int_range(0, 7, inclusive=false),
   )
 }
 
@@ -1467,7 +1471,7 @@ type DirtyRow = (Bool, Bool)
 ///|
 fn gen_dirty_case() -> @gen.Generator[Array[DirtyRow]] {
   let gen_cell = @gen.frequency([(1, @gen.pure(true)), (4, @gen.pure(false))])
-  @gen.int_range(0, 7).flat_map(n => {
+  @gen.int_range(0, 7, inclusive=false).flat_map(n => {
     liftA2((g, b) => (g, b), gen_cell, gen_cell).array_with_size(n)
   })
 }

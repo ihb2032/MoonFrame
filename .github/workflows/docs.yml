@@ -29,7 +29,7 @@ concurrency:
 # The same toolchain pin as ci.yml — the two move together (the pinning
 # rationale lives there, beside the version it explains).
 env:
-  MOONBIT_INSTALL_VERSION: "0.10.22+124d61d05"
+  MOONBIT_INSTALL_VERSION: "1.0.0-rc1+3c0520448"
 
 jobs:
   deploy:

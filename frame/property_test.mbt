@@ -11,8 +11,10 @@ fn gen_i64_array(
   lo : Int32,
   hi : Int32,
 ) -> @gen.Generator[Array[Int64]] {
-  @gen.int_range(1, max_len).flat_map(n => {
-    @gen.int_range(lo, hi).map(x => x.to_int64()).array_with_size(n)
+  @gen.int_range(1, max_len, inclusive=false).flat_map(n => {
+    @gen.int_range(lo, hi, inclusive=false)
+    .map(x => x.to_int64())
+    .array_with_size(n)
   })
 }
 
@@ -160,10 +162,10 @@ test "property: group_by loses no rows, null keys included" {
   // group and value groups collide across generated frames.
   let key = @gen.one_of([
     @gen.pure(None),
-    @gen.int_range(0, 5).map(k => Some(k.to_int64())),
+    @gen.int_range(0, 5, inclusive=false).map(k => Some(k.to_int64())),
   ])
   for
-    keys in @gen.int_range(1, 30)
+    keys in @gen.int_range(1, 30, inclusive=false)
     .flat_map(n => key.array_with_size(n))
     .samples(count=100, seed=37UL) {
     assert_true(prop_group_by_no_row_loss_nullable(keys))

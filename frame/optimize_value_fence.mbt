@@ -108,7 +108,7 @@ fn risk_of_scan(source : ScanSource) -> RiskAcc {
         if dt is @types.DataType::Date ||
           dt is @types.DataType::Timestamp ||
           dt is @types.DataType::Duration {
-          cols.add(f.name())
+          cols.insert(f.name())
         }
       }
       leaf_acc(cols)
@@ -221,12 +221,12 @@ fn proj_acc(
   let cols = @set.Set([])
   let defined = @set.Set([])
   for e in exprs {
-    defined.add(e.output_name())
+    defined.insert(e.output_name())
     if below.any || touches(e.node(), below.stage) {
-      cols.add(e.output_name())
+      cols.insert(e.output_name())
     }
   }
-  below.stage.each(name => if !defined.contains(name) { cols.add(name) })
+  below.stage.each(name => if !defined.contains(name) { cols.insert(name) })
   { stage: cols, union: union_sets(below.union, cols), any: below.any, }
 }
 
@@ -244,7 +244,7 @@ fn proj_acc(
 fn rename_acc(below : RiskAcc, pairs : Array[(String, String)]) -> RiskAcc {
   let renamed = @set.Set([])
   for name in below.stage {
-    renamed.add(name)
+    renamed.insert(name)
   }
   // Indexed access rather than a tuple pattern: the coverage reporter's
   // parser cannot parse a tuple pattern in a `for` header, and a source it
@@ -254,7 +254,7 @@ fn rename_acc(below : RiskAcc, pairs : Array[(String, String)]) -> RiskAcc {
     let new_name = pair.1
     if renamed.contains(old_name) {
       renamed.remove(old_name)
-      renamed.add(new_name)
+      renamed.insert(new_name)
     }
   }
   { stage: renamed, union: union_sets(below.union, renamed), any: below.any, }
@@ -267,9 +267,9 @@ fn rename_acc(below : RiskAcc, pairs : Array[(String, String)]) -> RiskAcc {
 fn unpivot_acc(below : RiskAcc, value_name : String) -> RiskAcc {
   let cols = @set.Set([])
   for name in below.stage {
-    cols.add(name)
+    cols.insert(name)
   }
-  cols.add(value_name)
+  cols.insert(value_name)
   { stage: cols, union: union_sets(below.union, cols), any: below.any, }
 }
 
@@ -303,12 +303,12 @@ fn agg_acc(
   let cols = @set.Set([])
   for e in keys {
     if below.any || touches(e.node(), below.stage) {
-      cols.add(e.output_name())
+      cols.insert(e.output_name())
     }
   }
   for e in exprs {
     if below.any || touches(e.node(), below.stage) {
-      cols.add(e.output_name())
+      cols.insert(e.output_name())
     }
   }
   { stage: cols, union: union_sets(below.union, cols), any: below.any, }
@@ -327,13 +327,13 @@ fn join_acc(
   suffix : String,
 ) -> RiskAcc {
   let merged = @set.Set([])
-  left.stage.each(name => merged.add(name))
-  right.stage.each(name => merged.add(name))
-  suffixed.stage.each(name => merged.add(name + suffix))
+  left.stage.each(name => merged.insert(name))
+  right.stage.each(name => merged.insert(name))
+  suffixed.stage.each(name => merged.insert(name + suffix))
   let union = @set.Set([])
-  left.union.each(name => union.add(name))
-  right.union.each(name => union.add(name))
-  merged.each(name => union.add(name))
+  left.union.each(name => union.insert(name))
+  right.union.each(name => union.insert(name))
+  merged.each(name => union.insert(name))
   { stage: merged, union, any: left.any || right.any, }
 }
 
@@ -347,8 +347,8 @@ fn union_sets(
   stage : @set.Set[String],
 ) -> @set.Set[String] {
   let union = @set.Set([])
-  below_union.each(name => union.add(name))
-  stage.each(name => union.add(name))
+  below_union.each(name => union.insert(name))
+  stage.each(name => union.insert(name))
   union
 }
 

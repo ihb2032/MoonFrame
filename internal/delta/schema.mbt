@@ -299,6 +299,7 @@ fn decimal_type(
 /// schema's text is parsed with a repeated key refused, as the reference
 /// reader refuses one: the columns a schema declares are told apart by
 /// name.
+#warnings("-deprecated")
 fn parse_schema(
   place : Where,
   text : String,

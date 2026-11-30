@@ -415,6 +415,79 @@ test "a cell with no value is missing, however it has none" {
 }
 
 ///|
+test "a sheet whose placed cells span an unaccountable range refuses before allocating it" {
+  // Two cells at the sheet's corners: the rectangle they span is the
+  // sheet's whole grid, and a workbook of a kilobyte cannot account for
+  // it. The refusal is a parse error, not an allocation.
+  let workbook = @xlsx.Workbook::new()
+  ignore(workbook.add_sheet("S"))
+  workbook.set_cell_value_rc("S", 1, 1, @xlsx.CellValue::Numeric(1.0))
+  workbook.set_cell_value_rc("S", 1048576, 16384, @xlsx.CellValue::Numeric(2.0))
+  let refused = Ok(ignore(excel_grid(workbook, 0, true, 1024))) catch {
+    e => Err(e)
+  }
+  assert_true(
+    refused
+    is Err(@types.DataError::ParseError(@types.ParseErrorDetail::Message(m))) &&
+    m ==
+    "excel: sheet \"S\" asks for 17179869184 cells over 1048576 rows and 16384 columns, past the 73728 this reader grants a workbook of 1024 bytes; its 2 placed cells do not account for that range",
+  )
+  // The same workbook through the entry: the bytes it writes are small,
+  // and the sheet they hold is refused before its grid is allocated.
+  let written = excel_book_bytes(workbook)
+  let by_entry = Ok(ignore(parse_excel(written))) catch { e => Err(e) }
+  assert_true(
+    by_entry
+    is Err(@types.DataError::ParseError(@types.ParseErrorDetail::Message(m))) &&
+    m.contains("asks for 17179869184 cells over 1048576 rows and 16384 columns"),
+  )
+  // The same cells within a range a kilobyte accounts for read.
+  let modest = @xlsx.Workbook::new()
+  ignore(modest.add_sheet("S"))
+  modest.set_cell_rc("S", 1, 1, "a")
+  modest.set_cell_value_rc("S", 3, 3, @xlsx.CellValue::Numeric(2.0))
+  let grid = excel_grid(modest, 0, true, 1024)
+  assert_eq(grid.length(), 3)
+  assert_eq(grid[0].length(), 3)
+  assert_true(grid[0][0] is Text("a"))
+  assert_true(grid[2][2] is Number(2.0))
+}
+
+///|
+test "an error cell carries no value, places no row or column, and names no header" {
+  let workbook = @xlsx.Workbook::new()
+  ignore(workbook.add_sheet("S"))
+  // An error-only first row: the first row carrying a value names the
+  // header, and the error cell is null in the frame.
+  workbook.set_cell_value_rc("S", 1, 1, @xlsx.CellValue::Error("#DIV/0!"))
+  workbook.set_cell_rc("S", 2, 1, "name")
+  workbook.set_cell_value_rc("S", 3, 1, @xlsx.CellValue::Numeric(7.0))
+  let grid = excel_grid(workbook, 0, true, 1024)
+  assert_eq(grid.length(), 2)
+  assert_true(grid[0][0] is Text("name"))
+  let frame = excel_grid_frame(grid, ExcelReadOptions::ExcelReadOptions())
+  assert_eq(frame.columns(), ["name"])
+  assert_eq(frame.shape(), (1, 1))
+  // An error at the far corner neither widens the grid nor makes the file
+  // ask for the cells between it and the value at A1.
+  let far = @xlsx.Workbook::new()
+  ignore(far.add_sheet("S"))
+  far.set_cell_rc("S", 1, 1, "only")
+  far.set_cell_value_rc("S", 1048576, 16384, @xlsx.CellValue::Error("#N/A"))
+  let grid = excel_grid(far, 0, true, 1024)
+  assert_eq(grid.length(), 1)
+  assert_eq(grid[0].length(), 1)
+  assert_true(grid[0][0] is Text("only"))
+  // A sheet whose only cell is an error carries no value at all, and the
+  // placed grid drops a `Missing` cell that is all it is given.
+  let errors_only = @xlsx.Workbook::new()
+  ignore(errors_only.add_sheet("S"))
+  errors_only.set_cell_value_rc("S", 1, 1, @xlsx.CellValue::Error("#N/A"))
+  assert_eq(excel_grid(errors_only, 0, true, 1024).length(), 0)
+  assert_eq(excel_placed_grid([(0, 0, Missing)]).length(), 0)
+}
+
+///|
 test "an instant finer than a sheet's number holds refuses the write" {
   // Near the calendar's end the serial's double steps by more than a
   // microsecond: the last instant of 9999 would read back as another

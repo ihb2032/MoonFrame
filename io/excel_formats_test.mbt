@@ -179,6 +179,36 @@ test "both date systems are honoured in an Excel 97–2003 workbook" {
 }
 
 ///|
+test "an OpenDocument package without a mimetype is judged by its root" {
+  // The codec recognizes the package by content.xml's root when the
+  // mimetype entry is absent, so the Excel entries read it as an
+  // OpenDocument spreadsheet rather than hand it to the workbook
+  // library, which would refuse it.
+  let path = ".github/fixtures/ods/reference/synthetic_no_mimetype.ods"
+  assert_eq(@io.excel_sheets(path), ["S"])
+  let got = @io.read_excel(path)
+  assert_eq(got.shape(), (0, 1))
+  assert_eq(got.columns(), ["1"])
+  let flat = @io.read_excel(
+    path,
+    options=ExcelReadOptions::ExcelReadOptions(has_header=false),
+  )
+  assert_eq(flat.shape(), (1, 1))
+  assert_eq(flat.columns(), ["column1"])
+  assert_eq(xlsx_cells(flat, "column1"), [@types.Scalar::Int(1)])
+  // The bytes in memory read the same as the file.
+  assert_eq(@io.parse_excel(@fs.read_file_to_bytes(path)), got)
+  // A package whose mimetype names another document is not one, and the
+  // workbook library's refusal is still the one raised.
+  assert_true(
+    xlsx_refusal(fn() -> Unit raise @types.DataError {
+      ignore(@io.read_excel("\{EXCEL_FIXTURES}/odfpy_text.odt"))
+    })
+    is @types.DataError::ParseError(_),
+  )
+}
+
+///|
 test "a package of another document, and every truncation, refuse or read" {
   // An OpenDocument text document: the package of a spreadsheet with
   // another document in it. The workbook library names the refusal.

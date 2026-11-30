@@ -227,8 +227,8 @@ test "every reference file reads, cell for cell, as its sidecar spells it, or is
     files += 1
   }
   // A run over an empty or gutted directory cannot pass for the corpus
-  // the generator wrote, which holds 143 files, 109 of them refused, and
-  // 1,554 cells — 1,549 compared, five left out by blank formulas.
+  // the generator wrote, which holds 144 files, 109 of them refused, and
+  // 1,555 cells — 1,550 compared, five left out by blank formulas.
   if files < 143 || compared < 1549 || refused < 109 || blanks < 5 {
     fail(
       "only \{compared} cells were compared over \{files} files, \{refused} of them refused, \{blanks} left out",

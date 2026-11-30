@@ -3,10 +3,15 @@ package "ihb2032/MoonFrame/internal/ods"
 
 import {
   "ihb2032/MoonFrame/types",
+  "moonbit-community/flate/zip",
 }
 
 // Values
+pub fn cell_budget(Int32) -> Int64
+
 pub fn ods_open(Bytes) -> OdsBook raise @types.DataError
+
+pub fn ods_recognizes(@zip.Archive) -> Bool
 
 // Errors
 

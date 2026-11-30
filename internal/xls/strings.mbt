@@ -26,7 +26,9 @@ priv struct Segments {
 ///|
 /// The records carrying the string of the record `first`: its body and
 /// the body of every CONTINUE record directly after it. Answers them, and
-/// the byte of the stream past the last of those records.
+/// the byte of the stream past the last of those records. A record id is
+/// two bytes: a stream that leaves one byte where the next record would
+/// begin holds no record there, and so no CONTINUE.
 fn segments(
   stream : Bytes,
   first : Record,
@@ -34,7 +36,7 @@ fn segments(
   let starts : Array[Int32] = [first.body()]
   let lengths : Array[Int32] = [first.len]
   let mut at = first.after()
-  while at < stream.length() && u16_at(stream, at) == 0x003C {
+  while at + 2 <= stream.length() && u16_at(stream, at) == 0x003C {
     // 0x003C: CONTINUE.
     let next = record_at(stream, at)
     starts.push(next.body())
@@ -196,11 +198,31 @@ fn read_string(
       )
     }
   }
-  for _ in 0..<runs {
-    // A run is never cut: the record after a cut opens with the next one.
+  let mut run_bytes = runs * 4
+  let mut runs_at = -1
+  while run_bytes > 0 {
+    // A run is four bytes, and a record boundary may cut it anywhere: the
+    // record after the cut carries on with the run, and opens with no
+    // flags byte of its own.
     s.step(what)
-    s.need(4, what, "rich-text runs")
-    ignore(s.take(4))
+    if runs_at < 0 {
+      runs_at = s.here()
+    }
+    let take = if s.left() < run_bytes { s.left() } else { run_bytes }
+    ignore(s.take(take))
+    run_bytes = run_bytes - take
+    if run_bytes > 0 && run_bytes % 4 != 0 {
+      // The record ends inside a run. The run goes on in the next record
+      // when there is one; when the stream has none, the run's first byte
+      // is what the refusal names.
+      s.settle()
+      if s.exhausted() {
+        let at = runs_at + (runs * 4 - run_bytes) / 4 * 4
+        raise bad(
+          "byte \{at} of the workbook stream: the \{what} ends inside its rich-text runs",
+        )
+      }
+    }
   }
   let mut to_skip = phonetic
   while to_skip > 0 {

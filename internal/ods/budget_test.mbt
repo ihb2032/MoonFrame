@@ -116,6 +116,35 @@ test "a sheet holds as many cells as the budget, and not one more" {
 }
 
 ///|
+test "the budget is the workbook's: a sheet spends what the sheets after it may hold" {
+  // Two sheets, each a repeated row of one value: each alone is within
+  // what a package of this size grants, and together they are not.
+  let first = "<table:table table:name=\"A\"><table:table-row table:number-rows-repeated=\"40001\"><table:table-cell office:value-type=\"float\" office:value=\"1\"/></table:table-row></table:table>"
+  let second = "<table:table table:name=\"B\"><table:table-row table:number-rows-repeated=\"40000\"><table:table-cell office:value-type=\"float\" office:value=\"2\"/></table:table-row></table:table>"
+  let bytes = body_package(first + second)
+  let budget = budget_of(bytes.length())
+  if budget >= 80001L {
+    fail("the package's budget is \{budget}, too large for the test")
+  }
+  let at = at_of(
+    @utf8.encode(document(first + second)),
+    "table:number-rows-repeated=\"40000\"",
+  )
+  refusal_is(
+    bytes,
+    "ParseError",
+    "ods: content.xml byte \{at}: the table:number-rows-repeated attribute \"40000\" would make the workbook's sheets hold more cells than this reader grants a package of \{bytes.length()} bytes (\{budget})",
+  )
+  // Each sheet on its own is within the budget its package is granted.
+  assert_eq(sheet_grid(body_package(first)).cells().length(), 40001)
+  assert_eq(sheet_grid(body_package(second)).cells().length(), 40000)
+  // Two sheets that together stay within it read, the second included.
+  let small = "<table:table-row table:number-rows-repeated=\"1000\"><table:table-cell office:value-type=\"float\" office:value=\"1\"/></table:table-row>"
+  let within = body_package(xtable("A", small) + xtable("B", small))
+  assert_eq(sheet_grid(within, sheet=1).cells().length(), 1000)
+}
+
+///|
 /// The content.xml of a package the test built, as bytes.
 fn content_entry(bytes : Bytes) -> Bytes {
   let opened : Result[_, @zip.ZipError] = Ok(@zip.read(bytes)) catch {

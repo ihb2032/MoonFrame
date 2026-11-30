@@ -634,22 +634,26 @@ def regular(stream, sector=512, name="Workbook"):
     """A compound file whose one stream lies in the file's own sectors: the
     stream's sectors, then the FAT sector, then the directory sector. A
     version 3 file when a sector is 512 bytes, a version 4 one when it is
-    4096. The stream is padded to the cutoff, 4096 bytes, as a writer pads
-    it — a shorter stream would belong in the mini stream — and its entry
-    names the padded length."""
+    4096. The header is one sector wide — 512 bytes of fields and, in a
+    version 4 file, 3584 bytes of nothing — and sector 0 begins after it.
+    The stream is padded to the cutoff, 4096 bytes, as a writer pads it — a
+    shorter stream would belong in the mini stream — and its entry names
+    the padded length."""
     version = {512: 3, 4096: 4}[sector]
     per = sector // 4
     data = _sectors(_pad(stream, CUTOFF), sector)
     count = len(data)
     assert count + 2 <= per, "one FAT sector covers %d sectors, the stream needs %d" % (per, count + 2)
     fat = list(range(1, count)) + [ENDC, FATSEC, ENDC]
+    head = header(version=version, nfat=1, dir_first=count + 1, difat=[count])
+    assert len(head) == 512
     c = Cfb(
-        header(version=version, nfat=1, dir_first=count + 1, difat=[count]),
+        head + b"\x00" * (sector - 512),
         data + [_fat_table(fat, per), _pad(directory(0, count * sector, name=name), sector)],
         sector,
     )
-    c.fat_off = 512 + count * sector
-    c.dir_off = 512 + (count + 1) * sector
+    c.fat_off = sector + count * sector
+    c.dir_off = sector + (count + 1) * sector
     c.data_first = 0
     c.data_count = count
     c.size = count * sector

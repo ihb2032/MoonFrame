@@ -385,7 +385,9 @@ pub fn date_days_to_civil(days : Int64) -> (Int64, Int64, Int64) {
 /// name — `|year|` below ~2.5e16, the image of every `Int64` day count —
 /// via the same remainder-first floor the forward conversion uses; beyond
 /// that the era product wraps (no `Int64` day count corresponds anyway).
-fn days_from_civil(year : Int64, month : Int64, day : Int64) -> Int64 {
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn days_from_civil(year : Int64, month : Int64, day : Int64) -> Int64 {
   // March-based months, so the leap day lands at a year's end where the
   // era arithmetic ignores it.
   let y = if month <= 2L { year - 1L } else { year }

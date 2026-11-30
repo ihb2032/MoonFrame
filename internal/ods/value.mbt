@@ -294,10 +294,13 @@ fn parse_date(text : String, attr : Attr) -> OdsValue raise @types.DataError {
     Some(day) => day
     None => raise attr.refusal("is not a date")
   }
-  if month < 1 || month > 12 || day < 1 || day > month_days(year, month) {
+  let y = year.to_int64()
+  let m = month.to_int64()
+  let d = day.to_int64()
+  let days = @types.days_from_civil(y, m, d)
+  if @types.date_days_to_civil(days) != (y, m, d) {
     raise attr.refusal("is not a date")
   }
-  let days = days_from_civil(year, month, day)
   let mut clock = 0L
   let next = c.peek()
   if next == 0x54 || next == 0x74 || next == 0x20 {
@@ -474,32 +477,4 @@ fn parse_clock_text(
     raise bad(wrong)
   }
   micros
-}
-
-///|
-/// The days in a month of the proleptic Gregorian calendar.
-fn month_days(year : Int32, month : Int32) -> Int32 {
-  let common : ReadOnlyArray[Int32] = [
-    31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
-  ]
-  let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-  if month == 2 && leap {
-    29
-  } else {
-    common[month - 1]
-  }
-}
-
-///|
-/// The days from 1970-01-01 to a date of the proleptic Gregorian calendar,
-/// negative before it.
-fn days_from_civil(year : Int32, month : Int32, day : Int32) -> Int64 {
-  // March starts the year here, so that a leap day is a year's last.
-  let y = if month <= 2 { year - 1 } else { year }
-  let era = (if y >= 0 { y } else { y - 399 }) / 400
-  let yoe = y - era * 400
-  let mp = (month + 9) % 12
-  let doy = (153 * mp + 2) / 5 + day - 1
-  let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-  (era * 146097 + doe - 719468).to_int64()
 }

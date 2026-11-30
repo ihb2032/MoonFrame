@@ -130,6 +130,54 @@ test "a 16-bit float widens its infinity, its subnormal and its sign exactly" {
 }
 
 ///|
+/// The text `to_micros` refuses `count` of `unit` with.
+fn micros_text(count : Int64, unit : TimeUnit) -> String {
+  let outcome : Result[Int64, @types.DataError] = Ok(
+    to_micros(count, unit, "c"),
+  ) catch {
+    e => Err(e)
+  }
+  match outcome {
+    Ok(_) => "read"
+    Err(error) => error.message()
+  }
+}
+
+///|
+test "a count scales within the range of the factor its unit adds, and no further" {
+  // A second count multiplies by a million: 9223372036854 is the last
+  // that fits, 9223372036855 the first that does not.
+  @test.assert_eq(to_micros(9223372036854L, Seconds, "c"), 9223372036854000000L)
+  @test.assert_eq(
+    to_micros(-9223372036854L, Seconds, "c"),
+    -9223372036854000000L,
+  )
+  @test.assert_eq(
+    micros_text(9223372036855L, Seconds),
+    "Unsupported: lance: column \"c\": a timestamp or a span past the range a microsecond count reaches",
+  )
+  @test.assert_eq(
+    micros_text(-9223372036855L, Seconds),
+    "Unsupported: lance: column \"c\": a timestamp or a span past the range a microsecond count reaches",
+  )
+  // A millisecond count multiplies by a thousand.
+  @test.assert_eq(
+    to_micros(9223372036854775L, Millis, "c"),
+    9223372036854775000L,
+  )
+  @test.assert_eq(
+    micros_text(9223372036854776L, Millis),
+    "Unsupported: lance: column \"c\": a timestamp or a span past the range a microsecond count reaches",
+  )
+  @test.assert_eq(to_micros(-5L, Micros, "c"), -5L)
+  @test.assert_eq(
+    micros_text(1001L, Nanos),
+    "Unsupported: lance: column \"c\": a nanosecond count that is not a whole microsecond",
+  )
+  @test.assert_eq(to_micros(2000L, Nanos, "c"), 2L)
+}
+
+///|
 test "a 32-byte decimal carries its sign in every upper byte" {
   // 1, in 32 bytes.
   let positive = fixed_vals(32, [1L])

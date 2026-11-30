@@ -152,10 +152,12 @@ fn plain_file(columns : Int32) -> Bytes {
   for i = 0; i < columns * 16 + 16; i = i + 1 {
     units.push(0)
   }
+  // The metadata, the column table and the global table start: no data,
+  // then the column table's `columns` entries, then the global table's.
   for unit in le_word(0) {
     units.push(unit)
   }
-  for unit in le_word(columns * 16) {
+  for unit in le_word(0) {
     units.push(unit)
   }
   for unit in le_word(columns * 16) {

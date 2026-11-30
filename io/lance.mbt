@@ -54,8 +54,9 @@ fn lance_collect(
 /// Raises `IoError` for a directory that cannot be listed or a file that
 /// cannot be read; `Unsupported`, naming what it is, for a format 2.0 or
 /// 2.3 data file, a time of day, an interval, a union, a packed struct, a
-/// blob, an encoding or deletion-file kind this reader does not carry, and
-/// a dataset feature flag that changes what the manifest means; and
+/// blob, an encoding or deletion-file kind this reader does not carry, a
+/// data file whose column pages do not line up on the read's row ranges,
+/// and a dataset feature flag that changes what the manifest means; and
 /// `ParseError`, naming the byte, for bytes that contradict the layout.
 pub fn read_lance(
   path : String,

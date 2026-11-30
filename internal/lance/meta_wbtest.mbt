@@ -130,6 +130,27 @@ test "a fragment tree, an overlay, an unknown flag and the refused flags are ref
 }
 
 ///|
+test "the refused flags are the ones with a branch, and the read-past ones another" {
+  @test.assert_eq(FLAGS_REFUSED, 0x5040UL)
+  // The two sets must not overlap: a flag in both would be refused by its
+  // number and silently read by every branch.
+  @test.assert_eq(FLAGS_REFUSED & FLAGS_READ_PAST, 0UL)
+  @test.assert_eq(FLAG_BASE_PATHS & (FLAGS_REFUSED | FLAGS_READ_PAST), 0UL)
+}
+
+///|
+test "the flags without a manifest-wide refusal are read past" {
+  // A mixed data file version (8), several base paths (4) and a data
+  // file's object metadata (17): each is checked where it matters — the
+  // first two per file — and none refuses the manifest itself.
+  let read_past = pb_message([
+    (3, 0, 1UL, Bytes::make(0, b'\x00')),
+    (9, 0, 0x100UL | 0x10UL | 0x20000UL, Bytes::make(0, b'\x00')),
+  ])
+  @test.assert_eq(manifest_text(read_past), "read")
+}
+
+///|
 test "a data format other than lance, or a version not of the second format, is refused" {
   let parquet = pb_message([
     (3, 0, 1UL, Bytes::make(0, b'\x00')),

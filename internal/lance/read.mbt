@@ -274,7 +274,10 @@ fn column_of(
 ///|
 /// The page of a column that holds every row from `from` up to `to`: a
 /// column whose pages are in row order has exactly one such page, or the
-/// column does not hold together.
+/// column does not hold together. The page must start at `from`, since the
+/// decoder consumes its slots from the page's first row: a page cut at an
+/// earlier row — one column's pages beginning where another's do not — is
+/// refused rather than read from the wrong row.
 fn page_covering(
   pages : Array[PageDef],
   from : Int64,
@@ -283,8 +286,17 @@ fn page_covering(
   scale : Int64,
 ) -> PageDef raise @types.DataError {
   for page in pages {
-    if page.first_row <= from && page.first_row + page_rows(page, scale) >= to {
+    if page.first_row > from {
+      break
+    }
+    let end = page.first_row + page_rows(page, scale)
+    if page.first_row == from && end >= to {
       return page
+    }
+    if end >= to {
+      raise cannot_carry(
+        "the data file \"\{path}\": a page starting at row \{page.first_row} where row \{from} is due, with page boundaries that do not line up between columns",
+      )
     }
   }
   raise malformed(
@@ -320,20 +332,15 @@ fn deleted_rows(
       )
   }
   let rows = if deletion.bitmap {
-    roaring_members(bytes, path)
+    roaring_members(bytes, path, fragment.rows)
   } else {
-    arrow_deletion_rows(bytes, path)
+    arrow_deletion_rows(bytes, path, fragment.rows)
   }
   let deleted : Array[Bool] = []
   for _ in 0..<fragment.rows.to_int() {
     deleted.push(false)
   }
   for row in rows {
-    if row < 0L || row >= fragment.rows {
-      raise malformed(
-        "the deletion file \"\{path}\": row \{row} of a fragment of \{fragment.rows} rows",
-      )
-    }
     deleted[row.to_int()] = true
   }
   deleted

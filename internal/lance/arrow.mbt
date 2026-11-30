@@ -51,7 +51,8 @@ fn fb_root(bytes : Bytes, at : Int32) -> Fb raise @types.DataError {
 ///|
 /// Where the field `id` of the table holds its value, `None` when the
 /// table does not carry it: the table's vtable sits a signed offset
-/// before it, and names the field's distance from the table's start.
+/// before it, and names the field's distance from the table's start. The
+/// vtable's own size bounds every slot read from it.
 fn Fb::field(self : Fb, id : Int32) -> Int32? raise @types.DataError {
   let bytes = self.bytes
   let pos = self.pos
@@ -64,10 +65,16 @@ fn Fb::field(self : Fb, id : Int32) -> Int32? raise @types.DataError {
   if vtable < 0L || vtable + 4L > bytes.length().to_int64() {
     raise malformed("a flatbuffer vtable that lies outside its message")
   }
-  let vt_size = uint_at(bytes, vtable.to_int(), 2)
+  let vt_size = uint_at(bytes, vtable.to_int(), 2).to_int()
+  if vtable + vt_size.to_int64() > bytes.length().to_int64() {
+    raise malformed("a flatbuffer vtable that lies outside its message")
+  }
   let slot = 4 + 2 * id
-  if slot.to_uint64() >= vt_size {
+  if slot >= vt_size {
     return None
+  }
+  if vtable + slot.to_int64() + 2L > bytes.length().to_int64() {
+    raise malformed("a flatbuffer vtable that lies outside its message")
   }
   let distance = uint_at(bytes, vtable.to_int() + slot, 2)
   if distance == 0UL {
@@ -152,7 +159,7 @@ fn Fb::vector(self : Fb, id : Int32) -> (Int32, Int32)? raise @types.DataError {
       }
       let offset = uint_at(self.bytes, at, 4)
       let target = at.to_int64() + offset.reinterpret_as_int64()
-      if target + 4L > self.bytes.length().to_int64() {
+      if target < 0L || target + 4L > self.bytes.length().to_int64() {
         raise malformed("a flatbuffer vector that lies outside its message")
       }
       let count = uint_at(self.bytes, target.to_int(), 4)
@@ -308,11 +315,14 @@ fn body_buffer(
 ///|
 /// The record batch of a deletion file: the row offsets its one column
 /// holds, as unsigned 32-bit integers — one buffer of validity, empty for
-/// a column that cannot be null, then the values.
+/// a column that cannot be null, then the values. A batch naming more
+/// rows than the fragment it deletes from is refused before its offsets
+/// are built.
 fn deletion_batch(
   header : Fb,
   body : Bytes,
   path : String,
+  max_rows : Int64,
 ) -> Array[Int64] raise @types.DataError {
   let rows = match header.u64(0) {
     Some(rows) => rows
@@ -321,6 +331,11 @@ fn deletion_batch(
   }
   if rows < 0L || rows > MAX_ROWS {
     raise malformed("the deletion file \"\{path}\": a batch of \{rows} rows")
+  }
+  if rows > max_rows {
+    raise malformed(
+      "the deletion file \"\{path}\": a batch of \{rows} rows where its fragment holds \{max_rows}",
+    )
   }
   let nodes = header.vector(1)
   let node_count = match nodes {
@@ -351,7 +366,11 @@ fn deletion_batch(
         None => -1
       }
   }
-  let data = vector_struct(buffers_at, 1, 16)
+  let data_at = vector_struct(buffers_at, 1, 16).to_int64()
+  if data_at < 0L || data_at + 16L > header.bytes.length().to_int64() {
+    raise malformed("a flatbuffer vector that lies outside its message")
+  }
+  let data = data_at.to_int()
   let offset = uint_at(header.bytes, data, 8).reinterpret_as_int64()
   let size = uint_at(header.bytes, data + 8, 8).reinterpret_as_int64()
   if offset < 0L || size < 0L || offset > body.length().to_int64() - size {
@@ -367,7 +386,13 @@ fn deletion_batch(
   }
   let out : Array[Int64] = []
   for i = 0; i < rows.to_int(); i = i + 1 {
-    out.push(uint_at(values, i * 4, 4).reinterpret_as_int64())
+    let value = uint_at(values, i * 4, 4).reinterpret_as_int64()
+    if value >= max_rows {
+      raise malformed(
+        "the deletion file \"\{path}\": row \{value} of a fragment of \{max_rows} rows",
+      )
+    }
+    out.push(value)
   }
   out
 }
@@ -386,11 +411,14 @@ fn arrow_magic_at(bytes : Bytes, at : Int32) -> Bool {
 ///|
 /// The row offsets an Arrow deletion file marks: the file holds exactly
 /// one record batch, of one non-nullable 32-bit integer column, its
-/// buffers under an LZ4 frame, a zstd frame or no codec. Anything else in
-/// it is refused.
+/// buffers under an LZ4 frame, a zstd frame or no codec. A batch naming
+/// more rows than the fragment it belongs to holds — the most offsets
+/// there can be — is refused before its offsets are built. Anything else
+/// in it is refused.
 fn arrow_deletion_rows(
   bytes : Bytes,
   path : String,
+  max_rows : Int64,
 ) -> Array[Int64] raise @types.DataError {
   let size = bytes.length()
   if size < IPC_HEAD + IPC_TAIL {
@@ -489,7 +517,7 @@ fn arrow_deletion_rows(
           "the deletion file \"\{path}\": more than one record batch, where the format writes one",
         )
       }
-      batches = Some(deletion_batch(header, body, path))
+      batches = Some(deletion_batch(header, body, path, max_rows))
     } else if kind == HEADER_DICTIONARY {
       raise cannot_carry("the deletion file \"\{path}\": a dictionary batch")
     } else {

@@ -227,6 +227,14 @@ test "a variable-width block's offsets must match, end where its values start, a
 }
 
 ///|
+test "a block of a negative count is refused" {
+  @test.assert_eq(
+    block_text(EFlat(8, None), Bytes::make(1, b'\x00'), -1, 1),
+    "Parse error: lance: a block of -1 values",
+  )
+}
+
+///|
 test "an out-of-line bitpacking of a partial byte, or of a partial word, is refused" {
   @test.assert_eq(
     block_text(EOutOfLine(4, 4, None), Bytes::make(0, b'\x00'), 1, 1),
@@ -235,6 +243,22 @@ test "an out-of-line bitpacking of a partial byte, or of a partial word, is refu
   @test.assert_eq(
     block_text(EOutOfLine(16, 8, None), Bytes::make(1, b'\x00'), 1, 2),
     "Parse error: lance: an out-of-line bit-packed block of 1 bytes",
+  )
+}
+
+///|
+test "an out-of-line bitpacking of a non-word width, or a packed width past its values, is refused" {
+  @test.assert_eq(
+    block_text(EOutOfLine(24, 8, None), Bytes::make(0, b'\x00'), 1, 3),
+    "Unsupported: lance: an out-of-line bitpacking of 24-bit values",
+  )
+  @test.assert_eq(
+    block_text(EOutOfLine(128, 8, None), Bytes::make(0, b'\x00'), 1, 16),
+    "Unsupported: lance: an out-of-line bitpacking of 128-bit values",
+  )
+  @test.assert_eq(
+    block_text(EOutOfLine(64, 128, None), Bytes::make(0, b'\x00'), 1, 8),
+    "Parse error: lance: an out-of-line bit-packed block of 128 bits for values of 64",
   )
 }
 

@@ -20,16 +20,39 @@ const ROARING_OFFSETS_FROM : Int32 = 4
 const ARRAY_MAX : Int32 = 4096
 
 ///|
+/// Append one marked row, refusing a position the fragment does not hold —
+/// before it reaches the array, so a bitmap cannot ask for more rows than
+/// the fragment has.
+fn push_member(
+  out : Array[Int64],
+  row : Int64,
+  max_rows : Int64,
+  path : String,
+) -> Unit raise @types.DataError {
+  if row >= max_rows {
+    raise malformed(
+      "the deletion file \"\{path}\": row \{row} of a fragment of \{max_rows} rows",
+    )
+  }
+  out.push(row)
+}
+
+///|
 /// The members of a Roaring bitmap of 32-bit integers, in increasing
-/// order — the portable serialization: a cookie; for each container a key,
-/// the high 16 bits of its values, beside its cardinality less one; an
-/// offset table, which is stepped over; then the containers, each its
-/// sorted 16-bit values, an 8,192-byte bitmap, or runs. A cookie of
-/// another kind, a count the bytes cannot hold, keys out of order and a
-/// container that does not hold together are refused.
+/// order — the portable serialization: a cookie; when it names one, the
+/// bitset of run containers, one bit a container, right after it; for each
+/// container a key, the high 16 bits of its values, beside its cardinality
+/// less one; the offset table, which is stepped over and which a cookie
+/// with runs carries only from four containers up; then the containers,
+/// each its sorted 16-bit values, an 8,192-byte bitmap, or runs of a first
+/// value and a length less one. A cookie of another kind, a count the
+/// bytes cannot hold, keys out of order and a container that does not hold
+/// together are refused. A mark at or past `max_rows` is refused before it
+/// is pushed, so a bitmap cannot ask for more rows than the fragment holds.
 fn roaring_members(
   bytes : Bytes,
   path : String,
+  max_rows : Int64,
 ) -> Array[Int64] raise @types.DataError {
   let size = bytes.length()
   if size < 8 {
@@ -49,7 +72,7 @@ fn roaring_members(
     (count.to_int(), 8, true)
   } else if runs {
     let count = ((cookie >> 16) + 1UL).to_int()
-    (count, 8 + (count + 7) / 8, count >= ROARING_OFFSETS_FROM)
+    (count, 4 + (count + 7) / 8, count >= ROARING_OFFSETS_FROM)
   } else {
     raise malformed(
       "the deletion file \"\{path}\": a bitmap whose cookie is \{cookie}",
@@ -62,8 +85,17 @@ fn roaring_members(
       "the deletion file \"\{path}\": a bitmap of \{count} containers in \{size} bytes",
     )
   }
+  // The descriptions, and the offsets a bitmap of that many containers
+  // carries, must fit what follows the run bitset.
+  let header_end = at.to_int64() +
+    4L * count.to_int64() * (if offsets { 2L } else { 1L })
+  if header_end > size.to_int64() {
+    raise malformed(
+      "the deletion file \"\{path}\": a bitmap of \{count} containers in \{size} bytes",
+    )
+  }
   let out : Array[Int64] = []
-  let mut cursor = at + 4 * count + (if offsets { 4 * count } else { 0 })
+  let mut cursor = header_end.to_int()
   let mut last_key = -1L
   for i = 0; i < count; i = i + 1 {
     let described = at + 4 * i
@@ -76,37 +108,44 @@ fn roaring_members(
     last_key = key
     let card = uint_at(bytes, described + 2, 2).to_int() + 1
     let base = key << 16
-    let run = runs && bit_at(bytes, (8 + i / 8) * 8 + i % 8)
+    let run = runs && bit_at(bytes, (4 + i / 8) * 8 + i % 8)
     if run {
-      let run_count = uint_at(bytes, cursor, 2)
+      if size - cursor < 2 {
+        raise malformed(
+          "the deletion file \"\{path}\": a run container whose run count runs past its bytes",
+        )
+      }
+      let run_count = uint_at(bytes, cursor, 2).to_int()
       cursor = cursor + 2
-      if run_count == 0UL {
+      if run_count == 0 {
         raise malformed(
           "the deletion file \"\{path}\": a run container with no run",
         )
       }
-      if run_count.to_int() * 4 > size - cursor {
+      if run_count * 4 > size - cursor {
         raise malformed(
           "the deletion file \"\{path}\": a run container that runs past its bytes",
         )
       }
       let mut last_end = -1L
-      let mut first = true
-      for r = 0; r < run_count.to_int(); r = r + 1 {
-        let start = uint_at(bytes, cursor, 2)
-        let length = uint_at(bytes, cursor + 2, 2)
+      for r = 0; r < run_count; r = r + 1 {
+        let start = uint_at(bytes, cursor, 2).reinterpret_as_int64()
+        let stored = uint_at(bytes, cursor + 2, 2).reinterpret_as_int64()
         cursor = cursor + 4
-        let end = start + length
-        if end > 0xFFFFUL ||
-          (!first && start.reinterpret_as_int64() <= last_end + 1) {
+        let last = start + stored
+        if last > 0xFFFFL {
           raise malformed(
-            "the deletion file \"\{path}\": a run that runs past its container or into the one before it",
+            "the deletion file \"\{path}\": a run that runs past its container",
           )
         }
-        first = false
-        last_end = end.reinterpret_as_int64()
-        for k = 0; k < length.to_int(); k = k + 1 {
-          out.push(base + start.reinterpret_as_int64() + k.to_int64())
+        if r > 0 && start <= last_end {
+          raise malformed(
+            "the deletion file \"\{path}\": a run that overlaps the one before it",
+          )
+        }
+        last_end = last
+        for k = 0L; k <= stored; k = k + 1 {
+          push_member(out, base + start + k, max_rows, path)
         }
       }
     } else if card <= ARRAY_MAX {
@@ -124,7 +163,7 @@ fn roaring_members(
           )
         }
         previous = value
-        out.push(base + value)
+        push_member(out, base + value, max_rows, path)
       }
       cursor = cursor + card * 2
     } else {
@@ -139,7 +178,12 @@ fn roaring_members(
         for bit = 0; bit < 64; bit = bit + 1 {
           if ((bits >> bit) & 1UL) == 1UL {
             seen = seen + 1
-            out.push(base + (word * 64 + bit).to_int64())
+            push_member(
+              out,
+              base + (word * 64 + bit).to_int64(),
+              max_rows,
+              path,
+            )
           }
         }
       }

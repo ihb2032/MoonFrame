@@ -26,8 +26,8 @@ priv struct DataFileDef {
 ///|
 /// The deletion file of a fragment: its type (an Arrow file or a bitmap),
 /// the version it was built from, the id that tells it from its
-/// predecessors, how many rows it marks, and the base path it hangs under,
-/// when it is not the dataset's own.
+/// predecessors, and the base path it hangs under, when it is not the
+/// dataset's own.
 priv struct DeletionDef {
   bitmap : Bool
   read_version : UInt64
@@ -70,8 +70,8 @@ const U64_MAX : UInt64 = 0xFFFFFFFFFFFFFFFFUL
 /// carried columns (7), mixed data file versions (8), fragment reuse
 /// (9, 10), row lineage held in hidden columns of a data file (11),
 /// independent carried columns (13), a writer's field-id high-water mark
-/// (15) and statistics seeds a data file carries (16, 17) — each number a
-/// power of two.
+/// (15), statistics seeds a data file carries (16) and a data file's
+/// object metadata (17) — each number a power of two.
 const FLAGS_READ_PAST : UInt64 = 0x3AFACUL
 
 ///|
@@ -82,13 +82,15 @@ const FLAGS_CARRIED : UInt64 = 0x3UL
 ///|
 /// The reader feature flag of several base paths, which this reader
 /// accepts only while every file of the snapshot hangs under the
-/// dataset's own.
+/// dataset's own: each file's base path id is checked as the file is
+/// reached, so the flag alone is no refusal — but a file that names
+/// another base path is one.
 const FLAG_BASE_PATHS : UInt64 = 0x10UL
 
 ///|
 /// The reader feature flags this reader refuses: data overlay files (6),
 /// a fragment tree (12) and managed blobs (14).
-const FLAGS_REFUSED : UInt64 = 0x5140UL
+const FLAGS_REFUSED : UInt64 = 0x5040UL
 
 ///|
 /// The version a manifest file's name spells under the first naming
@@ -374,7 +376,7 @@ fn read_manifest(msg : PbMsg) -> Manifest raise @types.DataError {
     })
   }
   let reader_flags = msg.varint(9).unwrap_or(0UL)
-  let refused = reader_flags & (FLAGS_REFUSED | FLAG_BASE_PATHS)
+  let refused = reader_flags & FLAGS_REFUSED
   let known = FLAGS_CARRIED | FLAGS_READ_PAST | FLAGS_REFUSED | FLAG_BASE_PATHS
   let unknown = reader_flags & known.lnot()
   if unknown != 0UL {

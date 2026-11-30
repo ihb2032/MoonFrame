@@ -104,6 +104,21 @@ test "a byte-stream-split chunk of another shape is refused" {
     }),
     "Parse error: lance: a byte-stream-split chunk of 1 values of 1 bytes",
   )
+  // 268,435,456 values of 32 bytes are 2^36 bits: past a block's length
+  // even though the product wraps 32 bits to zero.
+  @test.assert_eq(
+    page_text(() => {
+      ignore(
+        decode_chunk(
+          EBss(EFlat(8, None)),
+          [Bytes::make(1, b'\x00')],
+          268435456,
+          32,
+        ),
+      )
+    }),
+    "Parse error: lance: a byte-stream-split chunk of 268435456 values of 32 bytes, past the 2^31 bits of a block",
+  )
 }
 
 ///|

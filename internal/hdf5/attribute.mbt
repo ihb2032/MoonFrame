@@ -55,7 +55,9 @@ fn dataspace(r : Reader) -> Space raise @types.DataError {
     elements = 0L
   } else {
     for dim in dims {
-      if dim != 0L && dim > 9223372036854775807L / elements {
+      // A zero dimension leaves the count zero whatever the dimensions
+      // after it are, so only a nonzero running count is divided by.
+      if elements != 0L && dim != 0L && dim > 9223372036854775807L / elements {
         raise bad(
           "byte \{at}: a dataspace naming more elements than a count can hold",
         )

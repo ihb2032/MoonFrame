@@ -38,7 +38,9 @@ pub fn read_spss(path : String) -> @frame.DataFrame raise @types.DataError {
 ///   in seconds since 14 October 1582.
 /// - A string variable → `String`, its trailing blanks cut, however many
 ///   eight-byte segments it spans; an all-blank cell is the empty string,
-///   never a missing one.
+///   never a missing one. A NUL byte inside a string cell is dropped, and
+///   the bytes after it stay: the cell's text is the segments' bytes with
+///   every NUL left out.
 /// - The system-missing value, and a cell the variable declares missing —
 ///   up to three values, or a range and a value — read as null.
 /// - Value labels are not applied: a labelled variable reads as the numbers

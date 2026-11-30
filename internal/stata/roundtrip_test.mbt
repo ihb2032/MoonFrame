@@ -54,6 +54,19 @@ test "every table round-trips through the codec, cell for cell" {
 }
 
 ///|
+test "a Timestamp at the reader's 2^53-millisecond bound round-trips" {
+  // The reader converts a `%tc` cell only while its milliseconds since
+  // 1960-01-01 lie within 2^53; the writer holds the same bound.
+  let micros = (9007199254740992L - 315619200000L) * 1000L
+  let columns = [
+    @series.Series::from_timestamp_options("stamp", [Some(micros)]),
+  ]
+  let (back, height) = read_stata_frame(write_stata_bytes(columns))
+  assert_eq(height, 1)
+  assert_eq(back[0].1.to_scalars(), [@types.Scalar::Timestamp(micros)])
+}
+
+///|
 test "the same table writes the same bytes every time" {
   for table in tables() {
     let first = write_table(table)

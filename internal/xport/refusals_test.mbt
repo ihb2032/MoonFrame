@@ -535,7 +535,9 @@ test "a Date or Timestamp too far from the epoch, or past what a double holds ex
     invalid_detail(far_day, 1),
     "xport: cannot write column \"day\": the cell at row 1 holds 9100000000000000000 days, too far from the epoch for a file to count",
   )
-  let days = 9007199254740993L - 3653L
+  // A day the calendar counts as 2^53+1: past the whole numbers a double
+  // holds.
+  let days = 9007199254740995L - 3653L
   let wide_day = [@series.Series::from_date_options("day", [Some(days)])]
   assert_eq(
     invalid_detail(wide_day, 1),
@@ -547,6 +549,16 @@ test "a Date or Timestamp too far from the epoch, or past what a double holds ex
   assert_eq(
     invalid_detail(far_stamp, 1),
     "xport: cannot write column \"stamp\": the cell at row 1 holds 9100000000000000000 microseconds, too far from the epoch for a file to count",
+  )
+  // Inside the Unix bound, but the count shifted onto the SAS epoch leaves
+  // it.
+  let shifted = 8_999_999_999_999_999_999L
+  let shifted_stamp = [
+    @series.Series::from_timestamp_options("stamp", [Some(shifted)]),
+  ]
+  assert_eq(
+    invalid_detail(shifted_stamp, 1),
+    "xport: cannot write column \"stamp\": the cell at row 1 holds \{shifted} microseconds, too far from the epoch for a file to count",
   )
 }
 
@@ -574,6 +586,46 @@ test "a Timestamp whose microseconds are not a multiple of 15625 is InvalidOpera
   ]
   let (read, _) = read_xport_frame(write_xport_bytes(sixty_fourth))
   assert_eq(spelled(read[0].1.to_scalars()[0]), "Timestamp 781250")
+}
+
+///|
+test "a Date or Timestamp on a day the calendar leaves out is InvalidOperation" {
+  let day = 86400000000L
+  let epoch = 315619200000000L
+  let date = [@series.Series::from_date_options("day", [Some(741501L)])]
+  assert_eq(
+    invalid_detail(date, 1),
+    "xport: cannot write column \"day\": the cell at row 1 holds 741501 days since 1970-01-01, and the format's calendar leaves that day out — 29 February of a year divisible by 4000 has no count",
+  )
+  let second = [@series.Series::from_date_options("day", [Some(2202471L)])]
+  assert_eq(
+    invalid_detail(second, 1),
+    "xport: cannot write column \"day\": the cell at row 1 holds 2202471 days since 1970-01-01, and the format's calendar leaves that day out — 29 February of a year divisible by 4000 has no count",
+  )
+  let instant = [
+    @series.Series::from_timestamp_options("stamp", [
+      Some(745154L * day - epoch),
+    ]),
+  ]
+  assert_eq(
+    invalid_detail(instant, 1),
+    "xport: cannot write column \"stamp\": the cell at row 1 holds \{745154L * day - epoch} microseconds since 1970-01-01, an instant the format's calendar leaves out — 29 February of a year divisible by 4000 has no count",
+  )
+}
+
+///|
+test "a Timestamp the file's double seconds cannot spell exactly is InvalidOperation" {
+  // A multiple of 15625 microseconds whose count is odd past 2^53: the
+  // double rounds it, and the reader would answer another count.
+  let since_sas = 15625L * ((1L << 49) + 1L)
+  let micros = since_sas - 315619200000000L
+  let columns = [
+    @series.Series::from_timestamp_options("stamp", [Some(micros)]),
+  ]
+  assert_eq(
+    invalid_detail(columns, 1),
+    "xport: cannot write column \"stamp\": the cell at row 1 holds \{micros} microseconds, too far from the epoch for the file's double seconds to spell every microsecond",
+  )
 }
 
 ///|

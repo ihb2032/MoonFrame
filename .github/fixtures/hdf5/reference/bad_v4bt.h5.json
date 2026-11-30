@@ -1,19 +1,19 @@
 {
  "file": "bad_v4bt.h5",
  "origin": "synthetic",
- "note": "a version 4 layout's index type patched to a version 2 B-tree",
+ "note": "a version 4 layout's index type patched to a version 2 B-tree, without the index information its type carries",
  "bytes": 3924,
  "keys": ["/df"],
  "tables": [],
  "refusals": [
   {
-   "variant": "Unsupported",
-   "message": "hdf: byte 3265: a dataset indexed by a version 2 B-tree, which this reader does not read",
+   "variant": "ParseError",
+   "message": "hdf: byte 3272: the data ends at byte 3274, 8 bytes being needed",
    "key": null
   },
   {
-   "variant": "Unsupported",
-   "message": "hdf: byte 3265: a dataset indexed by a version 2 B-tree, which this reader does not read",
+   "variant": "ParseError",
+   "message": "hdf: byte 3272: the data ends at byte 3274, 8 bytes being needed",
    "key": "/df"
   }
  ]

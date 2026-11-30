@@ -132,6 +132,31 @@ test "the same columns write the same bytes, whatever the height argument" {
 }
 
 ///|
+test "the calendar's skipped leap days round trip at the boundary" {
+  let day = 86400000000L
+  let epoch = 315619200000000L
+  // The Gregorian counts either side of the 29 February the calendar
+  // leaves out of 4000 and of 8000, and the microseconds of the same
+  // midnights, which the reader spells one Gregorian day later.
+  let days = @series.Series::from_date_options("day", [
+    Some(741500L),
+    Some(741502L),
+    Some(2202470L),
+    Some(2202472L),
+  ])
+  let stamps = @series.Series::from_timestamp_options("stamp", [
+    Some(745153L * day - epoch),
+    Some(745154L * day + day - epoch),
+    Some(2206122L * day + day - epoch),
+    Some(2206123L * day + 2L * day - epoch),
+  ])
+  let (read, height) = read_xport_frame(write_xport_bytes([days, stamps]))
+  assert_eq(height, 4)
+  assert_eq(read[0].1.to_scalars(), days.to_scalars())
+  assert_eq(read[1].1.to_scalars(), stamps.to_scalars())
+}
+
+///|
 test "a NaN and a negative zero write missing and plain zero" {
   let columns = [
     @series.Series::from_floats("ratio", [@double.not_a_number, -0.0, 0.0, 1.5]),

@@ -244,6 +244,11 @@ test "a datatype of a class, a version or a layout this reader does not carry is
 test "a dataspace message is read as its dimensions, and refused when it contradicts itself" {
   assert_eq(parsed_space(dataspace_message(2, [3L, 4L])), "3x4: 12")
   assert_eq(parsed_space(dataspace_message(1, [0L])), "0: 0")
+  // A zero dimension leaves the count zero whatever follows it, and the
+  // dimensions after a zero are never divided by.
+  assert_eq(parsed_space(dataspace_message(2, [0L, 3L])), "0x3: 0")
+  assert_eq(parsed_space(dataspace_message(2, [3L, 0L])), "3x0: 0")
+  assert_eq(parsed_space(dataspace_message(3, [0L, 3L, 5L])), "0x3x5: 0")
   assert_eq(parsed_space(Put::new().byte(2).byte(0).byte(0).byte(0)), ": 1")
   assert_eq(parsed_space(Put::new().byte(2).byte(0).byte(0).byte(2)), ": 0")
   // Version 1: five reserved bytes, the dimensions, then — when the flags
@@ -408,6 +413,8 @@ test "a layout message of every version is read as the storage it spells" {
     parsed_layout(filtered, 0x08, 0),
     "v4 class 2 address 300 dims 3x44 index 1 at 7 size 68 mask 5 data 0..0",
   )
+  // A version 2 B-tree index always carries its node size, split percent
+  // and merge percent, whatever the flags say.
   let btree = Put::new()
     .byte(4)
     .byte(2)
@@ -418,11 +425,32 @@ test "a layout message of every version is read as the storage it spells" {
     .byte(44)
     .byte(5)
     .u32(4096)
+    .byte(100)
+    .byte(40)
     .wide(300)
   assert_eq(
     parsed_layout(btree, 0x08, 0),
     "v4 class 2 address 300 dims 2x44 index 5 at 7 size -1 mask 0 data 0..0",
   )
+  let btree_unflagged = Put::new()
+    .byte(4)
+    .byte(2)
+    .byte(0)
+    .byte(2)
+    .byte(1)
+    .byte(2)
+    .byte(44)
+    .byte(5)
+    .u32(4096)
+    .byte(100)
+    .byte(40)
+    .wide(300)
+  assert_eq(
+    parsed_layout(btree_unflagged, 0x08, 0),
+    "v4 class 2 address 300 dims 2x44 index 5 at 7 size -1 mask 0 data 0..0",
+  )
+  // Without the six bytes, the address is not where the message's own
+  // spelling puts it: the message ends before the address does.
   let no_index = Put::new()
     .byte(4)
     .byte(2)
@@ -435,7 +463,7 @@ test "a layout message of every version is read as the storage it spells" {
     .fill(8, 0xFF)
   assert_eq(
     parsed_layout(no_index, 0x08, 0),
-    "v4 class 2 address -1 dims 2x44 index 5 at 7 size -1 mask 0 data 0..0",
+    "Parse error: hdf: byte 14: the data ends at byte 16, 8 bytes being needed",
   )
 }
 

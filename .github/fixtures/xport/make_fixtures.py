@@ -61,6 +61,11 @@ CODEC = ROOT / "_build" / "xport_written"
 EPOCH_ORDINAL = dt.date(1970, 1, 1).toordinal()
 SAS_EPOCH_DAYS = 3653
 SAS_EPOCH_MICROS = 315619200000000
+# The format's calendar leaves 29 February out of the years divisible by
+# 4000: the day count of 1 March in 4000 and in 8000, as it counts them.
+SAS_MARCH_4000 = 745154
+SAS_MARCH_8000 = 2206123
+DAY_MICROS = 86400 * 10**6
 PANDAS_ZERO = 2.0**-260  # what pandas answers for a cell of eight zero bytes
 
 DAY_FORMATS = {
@@ -193,6 +198,41 @@ def as_micros(value : float) -> int | None:
     return int(scaled)
 
 
+def calendar_day(day : int) -> int:
+    """A day count since 1960-01-01 as the format's calendar spells it, as
+    days since 1970-01-01."""
+    return day - SAS_EPOCH_DAYS + (1 if day >= SAS_MARCH_4000 else 0) + (1 if day >= SAS_MARCH_8000 else 0)
+
+
+def calendar_micros(micros : int) -> int:
+    """A microsecond count since 1960-01-01 as the format's calendar
+    spells it, as microseconds since 1970-01-01."""
+    corrections = (1 if micros >= SAS_MARCH_4000 * DAY_MICROS else 0) + \
+                  (1 if micros >= SAS_MARCH_8000 * DAY_MICROS else 0)
+    return micros - SAS_EPOCH_MICROS + corrections * DAY_MICROS
+
+
+def raw_day(days : int) -> int:
+    """The format's day count for a day count since 1970-01-01. The two
+    days the calendar leaves out reach no file's cell."""
+    elapsed = days + SAS_EPOCH_DAYS
+    if elapsed >= SAS_MARCH_8000 + 2:
+        return elapsed - 2
+    if elapsed >= SAS_MARCH_4000 + 1:
+        return elapsed - 1
+    return elapsed
+
+
+def raw_micros(micros : int) -> int:
+    """The format's microsecond count for a count since 1970-01-01."""
+    elapsed = micros + SAS_EPOCH_MICROS
+    if elapsed >= (SAS_MARCH_8000 + 2) * DAY_MICROS:
+        return elapsed - 2 * DAY_MICROS
+    if elapsed >= (SAS_MARCH_4000 + 1) * DAY_MICROS:
+        return elapsed - DAY_MICROS
+    return elapsed
+
+
 def convert_float_cells(values, fmt : str):
     """(`dtype`, cells) of a numeric column of doubles under `fmt`."""
     plain = ["Null" if is_null(v) else enc_float(v) for v in values]
@@ -206,13 +246,13 @@ def convert_float_cells(values, fmt : str):
             continue
         if kind == "day":
             days = as_days(float(v))
-            cell = None if days is None else enc_date(days - SAS_EPOCH_DAYS)
+            cell = None if days is None else enc_date(calendar_day(days))
         else:
             micros = as_micros(float(v))
             if micros is None:
                 cell = None
             else:
-                cell = enc_stamp(micros - (SAS_EPOCH_MICROS if kind == "instant" else 0))
+                cell = enc_stamp(calendar_micros(micros) if kind == "instant" else micros)
         if cell is None:
             return "Float", plain
         out.append(cell)
@@ -389,9 +429,9 @@ def pandas_agrees(cell : str, value, instant : bool = False) -> tuple[bool, bool
     elif kind in ("Int", "Bool"):
         expected = float(int(payload))
     elif kind == "Date":
-        expected = float(int(payload) + SAS_EPOCH_DAYS)
+        expected = float(raw_day(int(payload)))
     else:
-        expected = float(Fraction(int(payload) + (SAS_EPOCH_MICROS if instant else 0), 10**6))
+        expected = float(Fraction(raw_micros(int(payload)) if instant else int(payload), 10**6))
     if expected == 0.0 and value == PANDAS_ZERO:
         return True, True
     if expected == 0.0:
@@ -407,9 +447,14 @@ def pyreadstat_agrees(cell : str, value) -> bool:
     if kind == "String":
         return isinstance(value, str) and value == payload
     if kind == "Date":
-        return isinstance(value, dt.date) and not isinstance(value, dt.datetime) and value.toordinal() - EPOCH_ORDINAL == int(payload)
+        # pyreadstat converts days linearly, without the calendar's two
+        # skipped leap days: both answers are compared by the raw count
+        # the file holds.
+        return isinstance(value, dt.date) and not isinstance(value, dt.datetime) and \
+            value.toordinal() - EPOCH_ORDINAL + SAS_EPOCH_DAYS == raw_day(int(payload))
     if kind == "Timestamp":
-        return isinstance(value, (dt.datetime, np.datetime64, pd.Timestamp)) and micros_of(value) == int(payload)
+        return isinstance(value, (dt.datetime, np.datetime64, pd.Timestamp)) and \
+            micros_of(value) + SAS_EPOCH_MICROS == raw_micros(int(payload))
     if not isinstance(value, (float, np.floating)):
         return False
     expected = struct.unpack(">d", bytes.fromhex(payload))[0] if kind == "Float" else float(int(payload))

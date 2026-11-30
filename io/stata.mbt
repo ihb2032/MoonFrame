@@ -68,8 +68,10 @@ pub fn read_stata(
 ///   cell is a whole number. Every other format leaves its column a
 ///   number.
 /// - `str#` and `strL` → `String`, where an empty string is an empty cell
-///   and never a missing one. Text is Latin-1 before release 118 and UTF-8
-///   from it on, where bytes that are not well-formed UTF-8 read as
+///   and never a missing one. A fixed-width `str#` cell is NUL-padded, and
+///   a NUL byte inside one ends its text there: the bytes after the first
+///   NUL are not part of the cell. Text is Latin-1 before release 118 and
+///   UTF-8 from it on, where bytes that are not well-formed UTF-8 read as
 ///   Latin-1, string by string.
 /// - The value-label table, the characteristics, the sort list, the
 ///   dataset label and the timestamp are not applied to any cell: a

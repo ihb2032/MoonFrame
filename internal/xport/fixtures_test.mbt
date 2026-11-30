@@ -239,6 +239,48 @@ const PANDAS_NAN : UInt64 = 0x7FF8000000000000UL
 const EPOCH_DAYS : Int64 = 3653L
 
 ///|
+/// Microseconds from 1960-01-01 to 1970-01-01.
+const EPOCH_MICROS : Int64 = 315619200000000L
+
+///|
+/// The day count of 1 March 4000 and of 1 March 8000, as the format's
+/// calendar counts them: it leaves 29 February out of the years divisible
+/// by 4000.
+const SAS_MARCH_4000 : Int64 = 745154L
+
+///|
+const SAS_MARCH_8000 : Int64 = 2206123L
+
+///|
+/// The format's raw day count for a Gregorian day count since 1970-01-01.
+/// The two days the calendar leaves out reach no file's cell.
+fn raw_days(days : Int64) -> Int64 {
+  let elapsed = days + EPOCH_DAYS
+  if elapsed >= SAS_MARCH_8000 + 2L {
+    elapsed - 2L
+  } else if elapsed >= SAS_MARCH_4000 + 1L {
+    elapsed - 1L
+  } else {
+    elapsed
+  }
+}
+
+///|
+/// The format's raw microsecond count for a Gregorian count since
+/// 1970-01-01.
+fn raw_micros(micros : Int64) -> Int64 {
+  let day = 86400000000L
+  let elapsed = micros + EPOCH_MICROS
+  if elapsed >= (SAS_MARCH_8000 + 2L) * day {
+    elapsed - 2L * day
+  } else if elapsed >= (SAS_MARCH_4000 + 1L) * day {
+    elapsed - day
+  } else {
+    elapsed
+  }
+}
+
+///|
 /// Whether pandas' double `theirs` is the raw count `count` the codec's
 /// cell came from. pandas converts nothing, so it answers the number the
 /// file holds; a count of zero it answers as 2^-260.
@@ -284,10 +326,13 @@ fn pandas_verdict(
     return Differs
   }
   if raw is Float(b) && mine is Date(d) {
-    return count_verdict(d + EPOCH_DAYS, b)
+    return count_verdict(raw_days(d), b)
   }
   if raw is Float(b) && mine is Timestamp(t) {
-    return seconds_verdict(t + from_micros, b)
+    // A datetime cell counts from the format's epoch and follows its
+    // calendar; a time of day counts from midnight and does neither.
+    let count = if from_micros == 0L { t } else { raw_micros(t) }
+    return seconds_verdict(count, b)
   }
   Differs
 }

@@ -98,11 +98,13 @@ fn resolve(
 
 ///|
 /// Every group of the file in its order — the root first, then each
-/// group's children in the order the file stores its links, a soft link
-/// followed — each object walked once, so a group two links name is
-/// listed under the first path that reaches it, and no link can loop. The
-/// header of every object the walk meets is read, a dataset's included,
-/// so a file that cuts any of them short is refused.
+/// group's children in the order the file stores its links — each object
+/// walked once, so a group two links name is listed under the first path
+/// that reaches it, and no link can loop. A soft link names a path, not an
+/// object of its own, so the walk does not go through one and it is no
+/// key; a key spelled through one still reads. The header of every object
+/// the walk meets is read, a dataset's included, so a file that cuts any
+/// of them short is refused.
 fn groups(file : File) -> Array[(String, Object)] raise @types.DataError {
   let out : Array[(String, Object)] = []
   let visited : Array[Int32] = []

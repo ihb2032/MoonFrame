@@ -850,8 +850,8 @@ fn collect_float(
 fn shifted_int(raw : Int64, kind : DateKind) -> Int64 {
   match kind {
     Plain => raw
-    Day => raw - 3653L
-    Clock => (raw - 315_619_200_000L) * 1000L
+    Day => raw - EPOCH_DAYS
+    Clock => (raw - EPOCH_MILLIS) * 1000L
   }
 }
 
@@ -1076,7 +1076,8 @@ fn read_variable(
 /// variable, which reads as no column. The value-label table, the
 /// characteristics, the sort list, the dataset label and the timestamp
 /// are not applied to any cell: a labelled variable reads as the numbers
-/// it stores.
+/// it stores. A fixed-width string cell is NUL-padded, and a NUL byte
+/// inside one ends its text there.
 ///
 /// `projection` keeps only the variables it names, in the file's order: a
 /// name the file does not carry builds no column, and the count is the

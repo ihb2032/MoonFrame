@@ -815,19 +815,22 @@ def make():
                             % (index_byte(data, table_at(L.Layout(data))), named), ["/df"]))
     # A one-dimensional table never receives a version 2 B-tree index from
     # either library — the other index types always apply — so a single
-    # chunk's index type is patched to name it; and a fixed array's type is
+    # chunk's index type is patched to name it, without the six bytes of
+    # index information that type carries; and a fixed array's type is
     # patched to a type the format does not define.
     for name, note, source, value in (
-            ("bad_v4bt.h5", "a version 4 layout's index type patched to a version 2 B-tree", "h5_v4.h5", 5),
+            ("bad_v4bt.h5", "a version 4 layout's index type patched to a version 2 B-tree, without the index information its type carries", "h5_v4.h5", 5),
             ("bad_v4idx.h5", "a version 4 layout's index type patched to 6", "h5_v4_fa.h5", 6)):
         def retype(lay, facts, value=value):
             facts["type"] = index_byte(lay.b, table_at(lay))
+            message = lay.message(table_at(lay), 0x08)
+            facts["end"] = message["data"] + message["size"]
             lay.b[facts["type"]] = value
 
         patched(name, open(os.path.join(FIX, source), "rb").read(), retype,
                 lambda l, f: "byte %d: a chunk index of type %d" % (f["type"], value) if value == 6 else
-                "byte %d: a dataset indexed by a version 2 B-tree, which this reader does not read" % f["type"],
-                "Unsupported" if value == 5 else "ParseError", keys=["/df"], note=note)
+                "byte %d: the data ends at byte %d, 8 bytes being needed" % (f["type"] + 7, f["end"]),
+                "ParseError", keys=["/df"], note=note)
     second("h5_userb.h5", transplant("h5_userb.h5", base, frame, chunks=(2,), userblock=512),
            "a 512-byte user block before the superblock", frame)
     second("h5_contig.h5", transplant("h5_contig.h5", base, frame, layout="contiguous"),

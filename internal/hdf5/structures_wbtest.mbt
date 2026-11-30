@@ -522,6 +522,28 @@ test "the chunks of a dataset are listed from its index, and refused when the in
   )
   let (file, row) = one_byte_set(chunked_v4(2, 10, 10, -1L), [16L], 16L, 100)
   assert_eq(chunks(file, row).length(), 2)
+  // A version 2 B-tree index, a fixed array and an extensible array are
+  // refused by name.
+  let (file, btree) = one_byte_set(chunked_v4(5, 10, 10, -1L), [24L], 24L, 100)
+  assert_eq(
+    refused(() => ignore(chunks(file, btree))),
+    "Unsupported: hdf: byte 10: a dataset indexed by a version 2 B-tree, which this reader does not read",
+  )
+  let (file, fixed) = one_byte_set(chunked_v4(3, 10, 10, -1L), [24L], 24L, 100)
+  assert_eq(
+    refused(() => ignore(chunks(file, fixed))),
+    "Unsupported: hdf: byte 10: a dataset indexed by a fixed array, which this reader does not read",
+  )
+  let (file, extended) = one_byte_set(
+    chunked_v4(4, 10, 10, -1L),
+    [24L],
+    24L,
+    100,
+  )
+  assert_eq(
+    refused(() => ignore(chunks(file, extended))),
+    "Unsupported: hdf: byte 10: a dataset indexed by an extensible array, which this reader does not read",
+  )
 }
 
 ///|
@@ -703,6 +725,51 @@ test "a dataset's data is assembled from its layout, and a layout that contradic
     space: Space::{ dims: [3L], elements: 3L, },
   }
   assert_eq(past_extent.bytes(over(tree)) == Bytes::make(3, b'\x00'), true)
+}
+
+///|
+test "a version 1 or 2 contiguous dataset reads the size its layout does not store" {
+  // The layout: the version, the rank, the class, five reserved bytes, the
+  // address and one dimension — twenty bytes, no size.
+  for version in [1, 2] {
+    let dtype = integer_type(4)
+    let space = dataspace_message(1, [1L])
+    let d = dtype.bytes().length()
+    let s = space.bytes().length()
+    let l = 20
+    let address = d + s + l
+    let layout = Put::new()
+      .byte(version)
+      .byte(1)
+      .byte(1)
+      .fill(5, 0)
+      .wide(address.to_int64())
+      .u32(1)
+    assert_eq(layout.bytes().length(), l)
+    let file = over(
+      Put::new().put(dtype).put(space).put(layout).text("wxyz").bytes(),
+    )
+    let header = Header::{
+      messages: [
+        { kind: 0x03, flags: 0, at: 0, end: d, },
+        { kind: 0x01, flags: 0, at: d, end: d + s, },
+        { kind: 0x08, flags: 0, at: d + s, end: d + s + l, },
+      ],
+    }
+    let set = dataset(file, Object::{ addr: 0, header, shape: Shape::Dataset, })
+    assert_eq(set.layout.version, version)
+    assert_eq(set.layout.size, -1L)
+    assert_eq(set.bytes(file) == b"wxyz", true)
+    // The file holds three bytes where the dataspace's one four-byte
+    // element needs four.
+    let short = over(
+      Put::new().put(dtype).put(space).put(layout).text("xyz").bytes(),
+    )
+    assert_eq(
+      refused(() => ignore(set.bytes(short))),
+      "Parse error: hdf: byte 44: contiguous data of 4 bytes where the dataset's 1 values of 4 bytes need 4",
+    )
+  }
 }
 
 // ── the old group storage ───────────────────────────────────────────

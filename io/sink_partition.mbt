@@ -81,13 +81,6 @@ pub fn PartitionBy::PartitionBy(
 }
 
 ///|
-/// A null's directory: the spelling hive partitioning gives a missing
-/// value. A present value that spells the same text is written with its
-/// first `_` as `%5F` (see `path_component`), so the two directories
-/// differ.
-const HIVE_DEFAULT_PARTITION : String = "__HIVE_DEFAULT_PARTITION__"
-
-///|
 /// The options as a sink can act on them: a row limit that is not positive
 /// and a key naming no column are refused, before anything is read.
 fn partition_checked(parts : PartitionBy) -> PartitionBy raise @types.DataError {
@@ -307,7 +300,7 @@ fn PartRouter::directory(
   for c, column in self.key {
     let cell = column.get(row)
     let value = if cell is @types.Scalar::Null {
-      HIVE_DEFAULT_PARTITION
+      @delta.NULL_PARTITION
     } else {
       path_component(cell.to_string())
     }
@@ -533,7 +526,7 @@ fn path_component(text : String) -> String raise @types.DataError {
   }
   // A present value that spells the null sentinel: escape the first `_`
   // so its directory differs from the null's. `%5F` decodes back to `_`.
-  if text == HIVE_DEFAULT_PARTITION {
+  if text == @delta.NULL_PARTITION {
     return "%5F" + text[1:].to_owned()
   }
   let bytes = @utf8.encode(text)

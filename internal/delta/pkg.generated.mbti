@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub const NULL_PARTITION : String = "__HIVE_DEFAULT_PARTITION__"
+
 pub fn decode_deletion_vector(Bytes, Int64, Int64) -> Array[Int32] raise @types.DataError
 
 pub fn read_delta_log(Array[DeltaCommit]) -> DeltaPlan raise @types.DataError

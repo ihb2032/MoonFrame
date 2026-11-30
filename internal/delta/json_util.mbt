@@ -410,22 +410,3 @@ fn opt_pairs(
     None => None
   }
 }
-
-///|
-/// The CRC-32 of `bytes` from `start` up to `end`: the reflected polynomial
-/// 0x04C11DB7, initialised and inverted — the checksum a deletion vector
-/// file carries over its magic number and bitmap.
-fn crc32(bytes : Bytes, start~ : Int32, end~ : Int32) -> UInt32 {
-  let mut crc = 0xFFFFFFFFU
-  for i = start; i < end; i = i + 1 {
-    crc = crc ^ bytes[i].to_uint()
-    for _ in 0..<8 {
-      if (crc & 1U) == 1U {
-        crc = (crc >> 1) ^ 0xEDB88320U
-      } else {
-        crc = crc >> 1
-      }
-    }
-  }
-  crc ^ 0xFFFFFFFFU
-}

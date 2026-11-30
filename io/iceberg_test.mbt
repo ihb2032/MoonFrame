@@ -336,6 +336,38 @@ test "the current metadata file is the one the version hint names, in each of it
   // A hint naming a file that is not there is the I/O error of reading it.
   @fs.write_string_to_file("\{other}/metadata/version-hint.text", "absent")
   assert_true(iceberg_read_raised(other) is @types.DataError::IoError(_))
+  // A bare number with neither spelling present falls through to the
+  // v<number> path, whose read reports the missing file.
+  @fs.write_string_to_file("\{other}/metadata/version-hint.text", "99")
+  assert_true(iceberg_read_raised(other) is @types.DataError::IoError(_))
+}
+
+///|
+test "a bare version hint finds a Hadoop-style <version>-<uuid> metadata file" {
+  let java = "_build/iceberg_hint_java"
+  iceberg_copy("\{ICEBERG_FIXTURES}/append_one", java)
+  @fs.write_string_to_file("\{java}/metadata/version-hint.text", "1\n")
+  iceberg_rename_metadata(java, "00001-0-java.metadata.json")
+  assert_eq(
+    @io.read_iceberg(java),
+    @io.read_iceberg("\{ICEBERG_FIXTURES}/append_one"),
+  )
+}
+
+///|
+test "without a hint, v<number> names rank by the number" {
+  let versions = "_build/iceberg_greatest_v"
+  iceberg_copy("\{ICEBERG_FIXTURES}/append_one", versions)
+  iceberg_rename_metadata(versions, "v2.metadata.json")
+  // v10 is malformed: the choice is on the name, so it must be the one
+  // read and refused, above v2.
+  @fs.write_bytes_to_file("\{versions}/metadata/v10.metadata.json", b"{")
+  assert_true(iceberg_read_raised(versions) is @types.DataError::ParseError(_))
+  @fs.remove_file("\{versions}/metadata/v10.metadata.json")
+  assert_eq(
+    @io.read_iceberg(versions),
+    @io.read_iceberg("\{ICEBERG_FIXTURES}/append_one"),
+  )
 }
 
 ///|
@@ -367,6 +399,7 @@ test "without a hint, the metadata file with the greatest leading number is the 
   // A name that leads with no number ranks below every numbered one,
   // whatever it holds.
   @fs.write_bytes_to_file("\{table}/metadata/.metadata.json", b"{")
+  @fs.write_bytes_to_file("\{table}/metadata/note.metadata.json", b"{")
   assert_true(iceberg_read_raised(table) is @types.DataError::ParseError(_))
   @fs.remove_file("\{table}/metadata/00010-0-newer.metadata.json")
   assert_eq(
@@ -380,6 +413,11 @@ test "a table that is no table refuses: no metadata directory, no metadata file,
   assert_true(
     iceberg_read_raised("_build/iceberg_absent") is @types.DataError::IoError(_),
   )
+  // A table directory that exists but holds no metadata directory.
+  let no_metadata = "_build/iceberg_no_metadata"
+  iceberg_remove(no_metadata)
+  @fs.create_dir(no_metadata)
+  assert_true(iceberg_read_raised(no_metadata) is @types.DataError::IoError(_))
   let bare = "_build/iceberg_bare"
   // Whatever an earlier run left there: a directory is created, not
   // created again.

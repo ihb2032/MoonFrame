@@ -125,10 +125,10 @@ test "the depth of a line is counted outside its strings" {
 
 ///|
 test "the checksum is CRC-32" {
-  assert_eq(crc32(b"123456789", start=0, end=9), 0xCBF43926U)
-  assert_eq(crc32(b"", start=0, end=0), 0U)
-  assert_eq(crc32(b"123456789", start=3, end=3), 0U)
-  assert_eq(crc32(b"456", start=0, end=3), crc32(b"123456789", start=3, end=6))
+  assert_eq(@checksum.crc32(b"123456789"), 0xCBF43926U)
+  assert_eq(@checksum.crc32(b""), 0U)
+  assert_eq(@checksum.crc32(b"123456789"[3:3]), 0U)
+  assert_eq(@checksum.crc32(b"456"), @checksum.crc32(b"123456789"[3:6]))
 }
 
 ///|
@@ -292,6 +292,24 @@ test "a cursor refuses a read its bytes cannot answer, and says how many it need
     refusal_text(Ok(none.need(1, "a key")) catch { e => Err(e) }),
     "Parse error: delta: byte 0: a key: 1 byte is needed and only 0 bytes are left",
   )
+}
+
+///|
+test "a run container's declared cardinality is checked before its rows are pushed" {
+  // Cookie 12347 (one container), its run mark, key 0 / cardinality 1, then
+  // one run covering the whole container. The description claims one value
+  // while the run spells 65,536; the rows must not be pushed.
+  let bytes : Bytes = b"\x3b\x30\x00\x00\x01\x00\x00\x00\x00\x01\x00\x00\x00\xff\xff"
+  let cursor = Cursor::{ bytes, at: 0, end: bytes.length(), }
+  let rows : Array[Int32] = []
+  let tally = Tally::{ marked: 0L, }
+  let text = refusal_text(
+    Ok(read_bitmap(cursor, 0L, rows, tally)) catch {
+      e => Err(e)
+    },
+  )
+  assert_true(text.contains("spans 65536 values where its description names 1"))
+  assert_eq(rows, [])
 }
 
 ///|

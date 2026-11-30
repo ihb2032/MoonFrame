@@ -207,7 +207,7 @@ test "predicate pushdown still sinks a division-free predicate below an aggregat
 ///|
 test "deep optimizer predicates don't overflow: the pushdown walks are iterative" {
   // A key predicate this deep formerly overflowed the native stack and aborted
-  // inside row_stable / signed_zero_safe during optimization — before the executor
+  // inside row_stable / zero_sign_safe during optimization — before the executor
   // even ran. The explicit-stack walks analyse any depth.
   let df = DataFrame::DataFrame([
     @series.Series::from_floats("k", [0.0, 5.0]),
@@ -220,7 +220,7 @@ test "deep optimizer predicates don't overflow: the pushdown walks are iterative
   for _ in 0..<depth {
     predicate = predicate.land(@expr.col("k").gt(@expr.lit_float(-1.0)))
   }
-  // Optimizing walks row_stable + signed_zero_safe over the whole predicate to
+  // Optimizing walks row_stable + zero_sign_safe over the whole predicate to
   // gate the aggregate pushdown; it completes without aborting and renders the
   // deep optimized plan.
   let plan = LazyFrame::LazyFrame(df).group_by(keys).agg(aggs).filter(predicate)

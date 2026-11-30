@@ -149,27 +149,9 @@ fn fold_one(expr : @expr.Expr) -> (@expr.Expr?, Bool) {
 }
 
 ///|
-/// Fold every expression in a list, rebuilding the list only when something
-/// moved.
+/// Fold every expression in a list under the shared rewrite's changed flag.
 fn fold_list(exprs : Array[@expr.Expr]) -> (Array[@expr.Expr], Bool) {
-  let mut changed = false
-  let out : Array[@expr.Expr] = []
-  for expr in exprs {
-    let (folded, moved) = fold_one(expr)
-    match folded {
-      Some(f) => {
-        out.push(f)
-        changed = true
-      }
-      None => out.push(expr)
-    }
-    changed = changed || moved
-  }
-  if changed {
-    (out, true)
-  } else {
-    (exprs, false)
-  }
+  map_expr_list(exprs, fold_one)
 }
 
 ///|

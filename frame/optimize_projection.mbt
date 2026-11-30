@@ -19,8 +19,8 @@ priv enum ProjStep {
 
 ///|
 /// The projection pass: a top-down required-columns analysis that narrows each
-/// scan source — the in-memory source (by inserting a `Select`) and the CSV /
-/// NDJSON file sources (by writing their projection field) — to the columns its
+/// scan source — the in-memory source (by inserting a `Select`) and the file
+/// sources (by writing their driver projection) — to the columns its
 /// consumers provably read. The per-node requirement rules are in
 /// the file header; this walks them iteratively — `Visit` computes each child's
 /// requirement and schedules its rebuild, the rebuild pops the rebuilt

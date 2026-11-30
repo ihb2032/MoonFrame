@@ -14,36 +14,17 @@
 /// into its now-rewritten input through `place_slice`. Bottom-up over the
 /// shared post-order — iterative, total, like every engine walk.
 fn LogicalPlan::push_slices(self : LogicalPlan) -> LogicalPlan {
-  // The value risk (the temporal family) of each rebuilt subtree, threaded
-  // beside the plan exactly as `push_predicates` does — a sunk window moves
-  // rows, never names, so a window node's accumulator is its input's.
-  self.rebuild_postorder(
-    source => (Scan(source), risk_of_scan(source)),
-    (op, input_risk) => {
-      let (input, risk) = input_risk
-      if op is Head(_) || op is Tail(_) || op is Slice(_, _) {
-        (input.place_slice(op, value_risk=flat_risk(risk)), risk)
-      } else {
-        (Unary(input, op), risk_of_unary(op, risk))
-      }
-    },
-    (options, left, right) => {
-      let (l, l_risk) = left
-      let (r, r_risk) = right
-      (Join(l, r, options), risk_of_join(options, l_risk, r_risk))
-    },
-    (keys, exprs, below) => {
-      let (input, below_risk) = below
-      (
-        Aggregate(input, keys, exprs),
-        risk_of_aggregate(keys, exprs, below_risk),
-      )
-    },
-    (keys, op2, below) => {
-      let (input, below_risk) = below
-      (AggregateAll(input, keys, op2), below_risk)
-    },
-  ).0
+  // The value risk (the temporal family) rides the shared risk rebuild — a
+  // sunk window moves rows, never names, so a window node's accumulator is
+  // its input's.
+  self.rebuild_with_risk((op, input_risk) => {
+    let (input, risk) = input_risk
+    if op is Head(_) || op is Tail(_) || op is Slice(_, _) {
+      (input.place_slice(op, value_risk=flat_risk(risk)), risk)
+    } else {
+      (Unary(input, op), risk_of_unary(op, risk))
+    }
+  })
 }
 
 ///|
@@ -152,17 +133,6 @@ fn frame_op_as_window(op : FrameOp) -> @scan.ScanWindow? {
     Tail(n) => Some(@scan.ScanWindow::Tail(n))
     Slice(offset, length) => Some(@scan.ScanWindow::Slice(offset, length))
     _ => None
-  }
-}
-
-///|
-/// The reverse spelling, for composing a newly sunk window with one the
-/// leaf already absorbed.
-fn window_as_frame_op(window : @scan.ScanWindow) -> FrameOp {
-  match window {
-    @scan.ScanWindow::Head(n) => Head(n)
-    @scan.ScanWindow::Tail(n) => Tail(n)
-    @scan.ScanWindow::Slice(offset, length) => Slice(offset, length)
   }
 }
 

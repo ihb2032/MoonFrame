@@ -613,7 +613,7 @@ pub fn LazyGroupBy::len(self : LazyGroupBy) -> LazyFrame {
 /// rows — filters sink below the
 /// stages they provably commute with, so rows drop as early as possible,
 /// and a required-columns pass then drops scan columns nothing downstream
-/// reads (and, for a `scan_csv` source, never parses them); the rules
+/// reads (and, for a file source, never parses them); the rules
 /// then run in one sweep — merging adjacent `with_columns` stages that
 /// commute, then folding column-free expression subtrees to literals —
 /// unless the
@@ -628,8 +628,8 @@ pub fn LazyGroupBy::len(self : LazyGroupBy) -> LazyFrame {
 /// verbs eagerly in the same order. Errors match the eager operators'
 /// (`ColumnNotFound`, `TypeMismatch`, `IndexOutOfBounds`, …) with one
 /// carve-out: a file source — `scan_csv` / `scan_ndjson` / `scan_json` /
-/// `scan_parquet` — absorbs projection and
-/// predicate pushdown, so it never parses a column no consumer reads, nor the
+/// `scan_parquet` / `scan_ipc` / `scan_orc` / `scan_sql` — absorbs projection
+/// and predicate pushdown, so it never parses a column no consumer reads, nor the
 /// non-predicate cells of a row the predicate drops; the columnar source also
 /// skips decoding the chunks and row groups outside the pushed projection and
 /// window — a `ParseError` confined
@@ -656,12 +656,12 @@ pub fn LazyFrame::collect(
 /// order yields exactly `collect`'s frame (same rows, same order, same
 /// first error), and a consumer that stops asking stops the read: the
 /// source's remaining batches are never touched. The boundaries are the
-/// pipeline's own — a parquet file answers one batch per row group, a
-/// textual source one batch over its whole read, and a plan ending in a
-/// row-global verb (a sort, an aggregation, a join) answers one batch,
-/// the materialised result — so the batch count and size carry no
-/// promise; the promise is bounded memory, that a plan whose verbs all
-/// ride the flow answers without ever holding the whole result.
+/// pipeline's own and carry no size promise: a source is read in morsels of
+/// at most 65,536 rows, while a span that must see the whole frame (a sort,
+/// an aggregation, or a filter that cannot ride the flow) re-emits its
+/// materialised result as one batch, which can be wider. The promise is
+/// bounded memory: a plan whose verbs all ride the flow answers without ever
+/// holding the whole result.
 ///
 /// Nothing reads until the first `next` — the builder stays total like
 /// every `LazyFrame` constructor, so a missing file or a malformed read

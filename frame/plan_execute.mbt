@@ -32,11 +32,9 @@ fn LogicalPlan::execute(self : LogicalPlan) -> DataFrame raise @types.DataError 
 /// the same order. Errors are exactly the eager operators' errors,
 /// surfacing here rather than at build time. `Scan` returns the captured
 /// frame as-is — frames are immutable, so no defensive copy is needed.
-/// A file source (a `Csv` / `Ndjson` scan) reads through `@io` —
-/// `read_csv` / `read_ndjson` for the as-built plan (every column) or
-/// `read_*_projected` once the optimizer has filled its projection — so a
-/// missing file (`IoError`) or a parse failure (`ParseError`) surfaces here
-/// too.
+/// A file source reads through its driver — `fs.driver.batches(projection=…,
+/// predicate=…, window=…)` — so a missing file (`IoError`) or a parse failure
+/// (`ParseError`) surfaces here too.
 fn LogicalPlan::execute_memoised(
   self : LogicalPlan,
 ) -> DataFrame raise @types.DataError {

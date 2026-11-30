@@ -592,9 +592,11 @@ test "sort surfaces a structured TypeMismatch from a non-unifiable derived key" 
 }
 
 ///|
-test "sort exercises the build_sort_key dispatch on each dtype" {
-  // `build_sort_key` matches `ColumnData`'s four variants exhaustively. To
-  // cover every arm, sort once per dtype — `Int`, `Float`, `Bool`, `String`.
+test "sort exercises the build_sort_key dispatch on each scalar family" {
+  // `build_sort_key` matches `ColumnData`'s variant set exhaustively. This
+  // test covers the four scalar comparison families — `Int`, `Float`,
+  // `Bool`, `String`; the decimal and nested arms are pinned by their own
+  // tests (`decimal_order_pin_test`, `nested_test`).
   let df = DataFrame::DataFrame([
     Series::from_ints("i", [2, 1]),
     Series::from_floats("f", [(2.0 : Double), (1.0 : Double)]),

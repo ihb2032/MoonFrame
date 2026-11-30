@@ -73,8 +73,9 @@ fn eval_over(
   // expression, but a `map` closure can answer a different dtype per
   // group — the stitch below promotes an `Int`/`Float` disagreement and
   // nulls any other cell it cannot express, the grouped `agg` rule, so
-  // the first group's dtype survives only as the all-null fallback's
-  // witness.
+  // the first group's dtype survives only as the fallback's witness when
+  // the stitched cells name no dtype of their own (an empty list, a
+  // struct of nulls).
   let mut dtype = @types.DataType::Null
   let mut first = true
   let cells : Array[@types.Scalar] = Array::makei(n, _ => @types.Scalar::Null)

@@ -1269,7 +1269,9 @@ fn dec_rem_sub_mul(
 /// arithmetic: the result's exponent is exactly −places, the value
 /// rounded half-to-even into it (NaN and ±∞ pass through). A finite
 /// value whose coefficient cannot hold that exponent (past 34 digits
-/// there) is the quantize-invalid shape, a NaN.
+/// there) is the quantize-invalid shape, a NaN — except a zero
+/// coefficient, which has no significant digit to overflow and is the
+/// zero at any quantum (`quantize(0, 1E-35)` is `0E-35`).
 pub fn Dec128::quantize(self : Dec128, places~ : Int32) -> Dec128 {
   if self.kind != DEC_KIND_FINITE {
     return self
@@ -1285,11 +1287,18 @@ pub fn Dec128::quantize(self : Dec128, places~ : Int32) -> Dec128 {
   if target < DEC_ETINY || target > DEC_EMAX {
     return Dec128::nan()
   }
-  let adj = dec_add_i32(self.exp, dec_sig_digits(self.limbs) - 1)
-  if dec_sub_i32(adj, target) + 1 > DEC_PREC {
-    return Dec128::nan()
-  }
   let fa = dec_load(self)
+  // The width test reads the coefficient's significant digits, which a
+  // zero does not have: a zero coefficient fits every quantum inside the
+  // format's range (the zero is `0E<target>` there), so it is exempt
+  // from the 34-digit bound. The shift / round steps below are no-ops on
+  // a zero, and the `Emax` re-check already skips one.
+  if dec_sig_limbs(fa) != 0 {
+    let adj = dec_add_i32(self.exp, dec_sig_digits(fa) - 1)
+    if dec_sub_i32(adj, target) + 1 > DEC_PREC {
+      return Dec128::nan()
+    }
+  }
   let mut sticky = false
   let mut guard_digit = 0
   if target > self.exp {

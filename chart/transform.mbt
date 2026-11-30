@@ -37,12 +37,18 @@ pub fn VegaAggField::VegaAggField(
 
 ///|
 /// The emitted JSON object, every set property under its
-/// schema key.
+/// schema key. The `op` is the aggregate transform's `AggregateFieldOp`
+/// union: the bare-string list (which includes the arg extrema) plus the
+/// two exponential object forms — a bare `"exponential"` string is not in
+/// it, so the exponential variants emit `{"exponential": n}`.
 fn vega_agg_field_emit_json(x : VegaAggField) -> Json {
   let obj : Map[String, Json] = Map([])
   {
     let v = x.op
-    obj["op"] = Json::string(aggregate_string(v))
+    obj["op"] = match exponential_def_json(v) {
+      Some(json) => json
+      None => Json::string(aggregate_string(v))
+    }
   }
   if x.field is Some(v) {
     obj["field"] = Json::string(escape_vega_field(v))
@@ -152,7 +158,9 @@ pub fn VegaWindowField::VegaWindowField(
 
 ///|
 /// The emitted JSON object, every set property under its
-/// schema key.
+/// schema key. A window `op` is the schema's `AggregateOp` union — the
+/// bare-string list, the exponential pair included — so the exponential
+/// variants ride bare here, unlike the aggregate transform's object form.
 fn vega_window_field_emit_json(x : VegaWindowField) -> Json {
   let obj : Map[String, Json] = Map([])
   {

@@ -103,13 +103,16 @@ pub fn DataFrame::from_parts(
 /// frame's "no duplicate names" invariant true regardless of how the schema
 /// was built.
 ///
-/// `raise Unsupported(...)` if any field carries `DataType::Null` — there is
-/// no concrete Null backend to materialise into. Only an explicitly built
-/// schema can carry it here: the readers never infer `Null`, and a probe
-/// window that is entirely null falls back to `String`. A nested field
-/// builds its empty column (no cells, the element or field dtype kept);
-/// the one nested dtype that refuses is a struct with no field, which
-/// names no column to build.
+/// `raise Unsupported(...)` if a field's dtype names no physical backend:
+/// `DataType::Null` itself, or a nested dtype carrying a `Null` position
+/// anywhere (a `List(Null)` element, a struct field of dtype `Null`,
+/// recursively) — there is no concrete Null backend to materialise into.
+/// Only an explicitly built schema can carry one here: the readers never
+/// infer `Null`, and a probe window that is entirely null falls back to
+/// `String`. A nested field builds its empty column (no cells, the element
+/// or field dtype kept); the nested dtypes that refuse are a struct with
+/// no field (it names no column to build) and any element / field position
+/// typed `Null` (the recursion reaches the same `Null` refusal).
 pub fn DataFrame::empty(
   schema : @types.Schema,
 ) -> DataFrame raise @types.DataError {

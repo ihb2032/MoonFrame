@@ -1,11 +1,12 @@
 ///|
 /// The `map` escape hatch (`map_elements` / `map_many`): apply an opaque host
 /// closure row by row across the already-evaluated inputs, then project the
-/// result cells onto a dtype — the first non-null cell fixes it
-/// (`infer_cells_dtype`), an `Int`/`Float` mix promotes to `Float`
-/// (`promote_mixed_int_float`), and an all-null result falls back to the
-/// leftmost input's *logical dtype* — any input, a literal as much as a column.
-/// `infer_cells_dtype` is shared with grouped `agg`.
+/// result cells onto a dtype — the first cell that *names* a dtype fixes it
+/// (`infer_cells_dtype`; a null names none, and neither does a nested value
+/// whose shape leaves a position unnamed), an `Int`/`Float` mix promotes to
+/// `Float` (`promote_mixed_int_float`), and a result that names nothing falls
+/// back to the leftmost input's *logical dtype* — any input, a literal as much
+/// as a column. `infer_cells_dtype` is shared with grouped `agg`.
 
 ///|
 /// Apply a `Map` node's opaque closure `f` across its already-evaluated
@@ -85,12 +86,20 @@ pub fn eval_map_apply(
 
 ///|
 /// The output-column dtype probe for a list of result cells: the first
-/// non-null cell fixes the dtype (`Int` / `Float` / `Bool` / `String`); an
-/// all-null or empty cell list yields `None`. `Scalar::Null` carries no dtype,
-/// so it never fixes one — which is why the result is an `Option` rather than
-/// a `DataType::Null`. Shared by the `Map` evaluator (which falls back to the
-/// leftmost input's dtype, raising only when there is no input at all) and
-/// grouped `agg` (which falls back to the reduction's empty-scope probe).
+/// cell that names a dtype fixes it (`Int` / `Float` / `Bool` / `String` /
+/// the temporal dtypes / `Decimal`, and a `List` / `Struct` only when
+/// `Scalar::named_dtype` says its whole shape is named); an empty cell list,
+/// or one whose every cell is a null or an unnamed nested value, yields
+/// `None`. `Scalar::Null` carries no dtype, and neither does an empty list
+/// (its dtype would spell `List(Null)`) or a struct with a null field — both
+/// fit any dtype of their shape, so they never fix one, which is why the
+/// result is an `Option` rather than a `DataType::Null`. Reading
+/// `Scalar::named_dtype` here is what lets the declared dtype / probe win:
+/// the builder cannot build a column under a dtype that names no type.
+/// Shared by the `Map` evaluator (which falls back to the leftmost input's
+/// dtype, raising only when there is no input at all), the `over` stitch
+/// (which falls back to the per-group dtype) and grouped `agg` (which falls
+/// back to the reduction's empty-scope probe).
 pub fn infer_cells_dtype(cells : Array[@types.Scalar]) -> @types.DataType? {
   for cell in cells {
     match cell {
@@ -102,8 +111,15 @@ pub fn infer_cells_dtype(cells : Array[@types.Scalar]) -> @types.DataType? {
       @types.Scalar::Timestamp(_) => return Some(@types.DataType::Timestamp)
       @types.Scalar::Duration(_) => return Some(@types.DataType::Duration)
       @types.Scalar::Decimal(_) => return Some(@types.DataType::Decimal)
+      // A nested cell fixes the dtype only when its whole shape names one:
+      // an empty list or a struct with a null field names no type, so it is
+      // passed over like a null rather than handing the builder a
+      // `List(Null)` / a null-typed field it would refuse to build.
       @types.Scalar::List(_) | @types.Scalar::Struct(_) =>
-        return Some(cell.dtype())
+        match cell.named_dtype() {
+          Some(d) => return Some(d)
+          None => ()
+        }
       @types.Scalar::Null => ()
     }
   }

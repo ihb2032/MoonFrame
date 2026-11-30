@@ -553,6 +553,7 @@ test "decimal round is the engine's quantize, NaN and infinity passing" {
       Some(@types.Dec128::of_int64_scale(25L, scale=1)),
       Some(@types.Dec128::nan()),
       Some(@types.Dec128::infinity()),
+      Some(@types.Dec128::zero()),
     ]),
   ])
   let out = df.select([@expr.col("d").round(decimals=0).with_alias("r")])
@@ -572,6 +573,16 @@ test "decimal round is the engine's quantize, NaN and infinity passing" {
   )
   assert_true(out.item(3, "r") is @types.Scalar::Decimal(v) && v.is_nan())
   assert_true(out.item(4, "r") is @types.Scalar::Decimal(v) && v.is_infinite())
+  assert_true(out.item(5, "r") is @types.Scalar::Decimal(v) && v.is_zero())
+  // A zero coefficient fits every quantum, so the same zero survives a
+  // quantum finer than the format's digit width — the impossible-target
+  // width check reads significant digits, and a zero has none.
+  let fine = df.select([@expr.col("d").round(decimals=35).with_alias("r")])
+  assert_true(
+    fine.item(5, "r") is @types.Scalar::Decimal(v) &&
+    v.is_zero() &&
+    v.exponent().unwrap() == -35,
+  )
   // A null cell stays null.
   let with_null = DataFrame::DataFrame([
     @series.Series::from_decimals("d", [None, Some(@types.Dec128::of_int64(7L))]),

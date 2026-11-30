@@ -304,7 +304,9 @@ fn latex_position(r : Int32, bold : Bool) -> String {
 ///|
 /// A cell's text: the null's spelling for a null, the escaped text for a
 /// string, the decimal separator in a float's and a decimal's, and the
-/// scalar's own spelling for every other value.
+/// scalar's own spelling for every other value — a nested cell's spelled
+/// text is escaped as a whole, so a `&` / `%` inside a list element or a
+/// struct field cannot break the tabular either.
 fn latex_cell(cell : @types.Scalar, options : LatexOptions) -> String {
   match cell {
     @types.Scalar::Null => options.na_rep
@@ -318,8 +320,8 @@ fn latex_cell(cell : @types.Scalar, options : LatexOptions) -> String {
     @types.Scalar::Date(_) => cell.to_string()
     @types.Scalar::Timestamp(_) => cell.to_string()
     @types.Scalar::Duration(_) => cell.to_string()
-    @types.Scalar::List(_) => cell.to_string()
-    @types.Scalar::Struct(_) => cell.to_string()
+    @types.Scalar::List(_) => latex_text(cell.to_string(), options.escape)
+    @types.Scalar::Struct(_) => latex_text(cell.to_string(), options.escape)
   }
 }
 

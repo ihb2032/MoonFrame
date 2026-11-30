@@ -398,7 +398,7 @@ test "the guide refs carry Off, and a bare family emits an empty object" {
         projection=@chart.VegaProjection::VegaProjection(),
         view=@chart.VegaViewBackground::VegaViewBackground(),
         title=@chart.VegaTitle::Params(
-          @chart.VegaTitleParams::VegaTitleParams(),
+          @chart.VegaTitleParams::VegaTitleParams(text="t"),
         ),
       ),
     ),

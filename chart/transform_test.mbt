@@ -70,6 +70,39 @@ test "VegaAggregateTransform emits its every property under its schema keys" {
 }
 
 ///|
+test "the aggregate transform's op takes the exponential object forms" {
+  // `AggregateFieldOp` is the bare-string list plus the two exponential
+  // objects: a bare "exponential" string is not in the union, while
+  // argmax / argmin stay bare there (the list includes them).
+  assert_eq(
+    transform_array(
+      with_transforms([
+        @chart.VegaTransform::Aggregate(
+          @chart.VegaAggregateTransform::VegaAggregateTransform(aggregate=[
+            @chart.VegaAggField::VegaAggField(
+              op=@chart.VegaAggregate::Exponential(2.0),
+              field="val",
+              as_="exp",
+            ),
+            @chart.VegaAggField::VegaAggField(
+              op=@chart.VegaAggregate::Exponentialb(0.5),
+              field="val",
+              as_="expb",
+            ),
+            @chart.VegaAggField::VegaAggField(
+              op=@chart.VegaAggregate::Argmax,
+              field="val",
+              as_="arg",
+            ),
+          ]),
+        ),
+      ]),
+    ),
+    "[{\"aggregate\":[{\"op\":{\"exponential\":2},\"field\":\"val\",\"as\":\"exp\"},{\"op\":{\"exponentialb\":0.5},\"field\":\"val\",\"as\":\"expb\"},{\"op\":\"argmax\",\"field\":\"val\",\"as\":\"arg\"}]}]",
+  )
+}
+
+///|
 test "VegaBinTransform emits its every property under its schema keys" {
   assert_eq(
     transform_array(
@@ -437,6 +470,30 @@ test "VegaWindowTransform emits its every property under its schema keys" {
       ]),
     ),
     "[{\"window\":[{\"op\":\"sum\",\"field\":\"val\",\"as\":\"running\"}],\"groupby\":[\"grp\"],\"sort\":[{\"field\":\"ts\",\"order\":\"ascending\"}],\"frame\":[null,0],\"ignorePeers\":true}]",
+  )
+}
+
+///|
+test "a window op spells the exponential pair bare" {
+  // `WindowFieldDef.op` is the bare `AggregateOp` union, exponentials
+  // included — unlike the aggregate transform's object form.
+  assert_eq(
+    transform_array(
+      with_transforms([
+        @chart.VegaTransform::Window(
+          @chart.VegaWindowTransform::VegaWindowTransform(window=[
+            @chart.VegaWindowField::VegaWindowField(
+              op=@chart.VegaWindowFieldOp::Aggregate(
+                @chart.VegaAggregate::Exponential(3.0),
+              ),
+              field="val",
+              as_="e",
+            ),
+          ]),
+        ),
+      ]),
+    ),
+    "[{\"window\":[{\"op\":\"exponential\",\"field\":\"val\",\"as\":\"e\"}]}]",
   )
 }
 

@@ -147,11 +147,11 @@ fn risk_of_unary(op : FrameOp, below : RiskAcc) -> RiskAcc {
     Select(exprs) | WithColumns(exprs) =>
       proj_acc(exprs, below, expr_touches_temporal)
     Rename(pairs) => rename_acc(below, pairs)
-    // The closure is total and collect runs it on exactly these column
-    // names, so running it here reads the mapping rather than guessing it.
-    RenameWith(f) => rename_with_acc(below, f)
     Unpivot(_, _, _, value_name) => unpivot_acc(below, value_name)
-    Pivot(_, _, _, _) => pivot_acc(below)
+    // A pivot names its outputs from data, and a rename_with names them
+    // through a caller closure the optimizer must not run — both leave the
+    // names unknowable, so both fence like an opaque node.
+    Pivot(_, _, _, _) | RenameWith(_) => opaque_names_acc(below)
     Filter(_)
     | Sort(_)
     | Head(_)
@@ -261,18 +261,6 @@ fn rename_acc(below : RiskAcc, pairs : Array[(String, String)]) -> RiskAcc {
 }
 
 ///|
-/// The accumulator through a `RenameWith`: the total closure runs on the
-/// family's subset of the stage names — the same calls collect makes, so
-/// this is evaluation, not inspection.
-fn rename_with_acc(below : RiskAcc, f : (String) -> String) -> RiskAcc {
-  let renamed = @set.Set([])
-  for name in below.stage {
-    renamed.add(f(name))
-  }
-  { stage: renamed, union: union_sets(below.union, renamed), any: below.any, }
-}
-
-///|
 /// The accumulator through an `Unpivot`: the folded value columns land
 /// in one `value_name` column; the index side keeps its names, so the
 /// child's stage rides along beside it.
@@ -286,10 +274,15 @@ fn unpivot_acc(below : RiskAcc, value_name : String) -> RiskAcc {
 }
 
 ///|
-/// The accumulator through a `Pivot`: the output column names come from
-/// the data it reshapes, so no name above it is provably outside the
-/// family — the flag fences every checked stage there.
-fn pivot_acc(below : RiskAcc) -> RiskAcc {
+/// The accumulator through a node whose output names are unknowable on the
+/// plan — a `Pivot` (its column names come from the values it reshapes) or a
+/// `RenameWith` (its closure is the caller's, and running it here would call
+/// that closure during optimization as well as at collect, so a stateful
+/// closure would make `collect` differ from the eager verb — the same reason
+/// `optimize_simplify` leaves `Map` / `MapBatches` whole). No name above
+/// either node is provably outside the family, so the flag fences every
+/// checked stage there; the child's stage rides along conservatively.
+fn opaque_names_acc(below : RiskAcc) -> RiskAcc {
   {
     stage: below.stage,
     union: union_sets(below.union, below.stage),

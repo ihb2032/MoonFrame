@@ -206,6 +206,7 @@ fn corpus_specs() -> Array[(String, @chart.ChartSpec)] {
               orient=@chart.VegaAxisOrient::Bottom,
               grid=false,
               label_angle=-30.0,
+              label_bound=@chart.VegaLabelBound::Amount(2.0),
               label_overlap=@chart.VegaLabelOverlap::Parity,
               tick_count=@chart.VegaTickInterval::Step(
                 @chart.VegaTimeInterval::Month,
@@ -639,6 +640,119 @@ fn corpus_specs() -> Array[(String, @chart.ChartSpec)] {
             ),
           ),
         ],
+      ),
+    ),
+    (
+      "channel_aggregate_forms.json",
+      // The four aggregate variants whose schema arm is an object: the arg
+      // extrema name the channel's own field (`{"argmax": field}`), the
+      // exponential pair carries its required scale parameter
+      // (`{"exponential": n}`) — the bare strings are in neither union.
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Bar,
+        x=@chart.field("cat"),
+        y=@chart.field("val", aggregate=@chart.VegaAggregate::Argmax),
+        color=@chart.field("grp", aggregate=@chart.VegaAggregate::Argmin),
+        size=@chart.field(
+          "val",
+          aggregate=@chart.VegaAggregate::Exponential(2.5),
+        ),
+        opacity=@chart.field(
+          "val",
+          aggregate=@chart.VegaAggregate::Exponentialb(0.5),
+        ),
+      ),
+    ),
+    (
+      "transform_aggregate_forms.json",
+      // The aggregate transform's `op` union: the exponential pair as
+      // objects, the arg extrema bare (NonArgAggregateFieldOp lists them).
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Bar,
+        x=@chart.field("cat"),
+        y=@chart.VegaChannel::count(),
+        transform=[
+          @chart.VegaTransform::Aggregate(
+            @chart.VegaAggregateTransform::VegaAggregateTransform(
+              aggregate=[
+                @chart.VegaAggField::VegaAggField(
+                  op=@chart.VegaAggregate::Exponential(2.0),
+                  field="val",
+                  as_="smooth",
+                ),
+                @chart.VegaAggField::VegaAggField(
+                  op=@chart.VegaAggregate::Exponentialb(0.5),
+                  field="val",
+                  as_="smooth_b",
+                ),
+                @chart.VegaAggField::VegaAggField(
+                  op=@chart.VegaAggregate::Argmax,
+                  field="val",
+                  as_="top",
+                ),
+              ],
+              groupby=["grp"],
+            ),
+          ),
+        ],
+      ),
+    ),
+    (
+      "channel_value_arms.json",
+      // One constant per value-definition family the schema types
+      // differently: a number on the error / order / far-corner channels,
+      // a string on the text / href / color channels, a number array on
+      // strokeDash. The schema walker holds each to its own arm.
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Point,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        x_error=@chart.constant(Json::number(0.5)),
+        order=@chart.constant(Json::number(1)),
+        latitude2=@chart.constant(Json::number(10)),
+        text=@chart.constant(Json::string("point")),
+        href=@chart.constant(Json::string("https://example.com")),
+        color=@chart.constant(Json::string("steelblue")),
+        stroke_dash=@chart.constant(
+          Json::array([Json::number(4), Json::number(2)]),
+        ),
+      ),
+    ),
+    (
+      "channel_modifier_narrowing.json",
+      // Modifiers outside the channel's own arm set are dropped: `order`'s
+      // sort is the bare sort-order enum (a by-field sort is dropped), a
+      // secondary channel's bin arm is null alone, and the time channel
+      // carries its full Sort union but no "binned" marker.
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Bar,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        order=@chart.field(
+          "val",
+          sort=@chart.VegaChannelSort::ByField("grp", None),
+        ),
+        x2=@chart.field("val", bin=@chart.VegaBin::Binned),
+        time=@chart.field(
+          "ts",
+          sort=@chart.VegaChannelSort::values([Json::string("a")]),
+          bin=@chart.VegaBin::Binned,
+        ),
+      ),
+    ),
+    (
+      "channel_geoposition.json",
+      // The latitude / longitude field definition (`LatLongFieldDef`) types
+      // its field the "quantitative" const and carries a null-only bin arm,
+      // so a set bin is dropped; the far corners are secondary channels.
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Point,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        latitude=@chart.field("val", bin=@chart.VegaBin::Binned),
+        longitude=@chart.field("val"),
+        latitude2=@chart.constant(Json::number(1)),
+        longitude2=@chart.constant(Json::number(2)),
       ),
     ),
   ]

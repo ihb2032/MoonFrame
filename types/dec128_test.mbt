@@ -336,6 +336,18 @@ test "quantize passes the exceptionals and refuses impossible targets" {
   let z = wide.quantize(places=-80)
   assert_true(z.is_zero())
   assert_eq(z.exponent().unwrap(), 80)
+  // A zero coefficient has no significant digit to overflow, so it is the
+  // zero at *any* quantum the format admits — including a quantum far
+  // finer than the zero's own 0 exponent (the 34-digit width bound says
+  // nothing about a coefficient that is all zeros). The sign rides along.
+  let zfine = @types.Dec128::zero().quantize(places=35)
+  assert_true(zfine.is_zero())
+  assert_false(zfine.is_nan())
+  assert_eq(zfine.exponent().unwrap(), -35)
+  let zneg = @types.Dec128::zero(neg=true).quantize(places=35)
+  assert_true(zneg.is_zero())
+  assert_true(zneg.is_negative())
+  assert_eq(zneg.exponent().unwrap(), -35)
 }
 
 ///|

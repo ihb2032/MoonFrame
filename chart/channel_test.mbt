@@ -45,11 +45,51 @@ fn y_key(spec : String, key : String) -> String {
 }
 
 ///|
-test "each VegaAggregate variant emits the schema's own aggregate string" {
+/// `format_vega_lite` of a bar whose `y` is `field("val", aggregate=op)`.
+fn aggregate_spec(
+  df : @frame.DataFrame,
+  op : @chart.VegaAggregate,
+) -> String raise @types.DataError {
+  @chart.format_vega_lite(
+    df,
+    @chart.Chart::of(
+      @chart.ChartSpec::bar(
+        @chart.field("cat"),
+        @chart.field("val", aggregate=op),
+      ),
+    ),
+  )
+}
+
+///|
+/// The stringified JSON of one key of the `y` channel (or `<missing>`) —
+/// the reader for values that are objects rather than bare strings.
+fn y_json(spec : String, key : String) -> String {
+  let parsed = @json.parse(spec) catch { _ => return "<unparsable>" }
+  match parsed {
+    Object(obj) =>
+      match obj.get("encoding") {
+        Some(Object(enc)) =>
+          match enc.get("y") {
+            Some(Object(c)) =>
+              match c.get(key) {
+                Some(v) => v.stringify()
+                None => "<missing>"
+              }
+            _ => "<missing>"
+          }
+        _ => "<missing>"
+      }
+    _ => "<unparsable>"
+  }
+}
+
+///|
+test "each VegaAggregate variant emits its schema aggregate form" {
   let df = channel_df()
-  let cases = [
-    (@chart.VegaAggregate::Argmax, "argmax"),
-    (@chart.VegaAggregate::Argmin, "argmin"),
+  // The argument-free operations are the schema's bare-string
+  // `NonArgAggregateOp` list.
+  let bare = [
     (@chart.VegaAggregate::Average, "average"),
     (@chart.VegaAggregate::Count, "count"),
     (@chart.VegaAggregate::Distinct, "distinct"),
@@ -71,20 +111,10 @@ test "each VegaAggregate variant emits the schema's own aggregate string" {
     (@chart.VegaAggregate::Values, "values"),
     (@chart.VegaAggregate::Variance, "variance"),
     (@chart.VegaAggregate::Variancep, "variancep"),
-    (@chart.VegaAggregate::Exponential, "exponential"),
-    (@chart.VegaAggregate::Exponentialb, "exponentialb"),
   ]
-  for case in cases {
+  for case in bare {
     let (op, expected) = case
-    let spec = @chart.format_vega_lite(
-      df,
-      @chart.Chart::of(
-        @chart.ChartSpec::bar(
-          @chart.field("cat"),
-          @chart.field("val", aggregate=op),
-        ),
-      ),
-    )
+    let spec = aggregate_spec(df, op)
     assert_eq(y_key(spec, "aggregate"), expected)
     // The aggregation is declared, not applied: dtype inference stands
     // untouched, and the field key survives — except for Count, the one
@@ -96,6 +126,51 @@ test "each VegaAggregate variant emits the schema's own aggregate string" {
       assert_eq(y_key(spec, "field"), "<missing>")
     }
   }
+  // The arg extrema leave the string arm for the schema's object form,
+  // naming the channel's own field (`ArgmaxDef` / `ArgminDef` require one).
+  assert_eq(
+    y_json(aggregate_spec(df, @chart.VegaAggregate::Argmax), "aggregate"),
+    "{\"argmax\":\"val\"}",
+  )
+  assert_eq(
+    y_json(aggregate_spec(df, @chart.VegaAggregate::Argmin), "aggregate"),
+    "{\"argmin\":\"val\"}",
+  )
+  // The exponential pair carries its required scale parameter; the bare
+  // string is in neither the channel union nor the transform's `op` union.
+  assert_eq(
+    y_json(
+      aggregate_spec(df, @chart.VegaAggregate::Exponential(2.5)),
+      "aggregate",
+    ),
+    "{\"exponential\":2.5}",
+  )
+  assert_eq(
+    y_json(
+      aggregate_spec(df, @chart.VegaAggregate::Exponentialb(0.5)),
+      "aggregate",
+    ),
+    "{\"exponentialb\":0.5}",
+  )
+  // An arg extremum on a channel with no field (a repeat reference) has no
+  // name the required object could carry.
+  let unnamed = Ok(
+    @chart.format_vega_lite(
+      df,
+      @chart.Chart::of(
+        @chart.ChartSpec::bar(
+          @chart.field("cat"),
+          @chart.VegaChannel::repeat(
+            repeat_ref=@chart.VegaRepeatRef::Column,
+            aggregate=@chart.VegaAggregate::Argmax,
+          ),
+        ),
+      ),
+    ),
+  ) catch {
+    e => Err(e)
+  }
+  assert_true(unnamed is Err(@types.DataError::InvalidOperation(_)))
 }
 
 ///|
@@ -1064,6 +1139,277 @@ test "channel modifiers follow the schema's per-channel field definition" {
     ),
   )
   assert_true(!text_sorted.contains("\"sort\":\"descending\""))
+}
+
+///|
+/// A bar spec carrying `ch` on the channel named `key` (the families the
+/// channel-union tests below name); an unknown key lands on `detail`.
+fn channel_named(key : String, ch : @chart.VegaChannel) -> @chart.ChartSpec {
+  match key {
+    "x" =>
+      @chart.ChartSpec::of(@chart.ChartKind::Bar, x=ch, y=@chart.field("val"))
+    "x2" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Bar,
+        x=@chart.field("cat"),
+        x2=ch,
+        y=@chart.field("val"),
+      )
+    "x_error" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Point,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        x_error=ch,
+      )
+    "order" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Bar,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        order=ch,
+      )
+    "latitude2" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Point,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        latitude2=ch,
+      )
+    "latitude" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Point,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        latitude=ch,
+      )
+    "text" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Text,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        text=ch,
+      )
+    "href" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Point,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        href=ch,
+      )
+    "color" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Bar,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        color=ch,
+      )
+    "stroke_dash" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Point,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        stroke_dash=ch,
+      )
+    "shape" => @chart.ChartSpec::of(@chart.ChartKind::Geoshape, shape=ch)
+    "size" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Point,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        size=ch,
+      )
+    "time" =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Bar,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        time=ch,
+      )
+    _ =>
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Bar,
+        x=@chart.field("cat"),
+        y=@chart.field("val"),
+        detail=ch,
+      )
+  }
+}
+
+///|
+/// `format_vega_lite` of `channel_named(key, ch)` over `df`.
+fn format_channel(
+  df : @frame.DataFrame,
+  key : String,
+  ch : @chart.VegaChannel,
+) -> String raise @types.DataError {
+  @chart.format_vega_lite(df, @chart.Chart::of(channel_named(key, ch)))
+}
+
+///|
+test "a constant must fit its channel's schema value arm" {
+  let df = channel_df()
+  // One accepted shape per value-definition family.
+  let accepted = [
+    ("x_error", @chart.constant(Json::number(2))),
+    ("order", @chart.constant(Json::number(1))),
+    ("latitude2", @chart.constant(Json::number(3))),
+    ("text", @chart.constant(Json::string("label"))),
+    (
+      "text",
+      @chart.constant(Json::array([Json::string("a"), Json::string("b")])),
+    ),
+    ("href", @chart.constant(Json::string("https://example.com"))),
+    ("color", @chart.constant(Json::string("#336699"))),
+    ("color", @chart.constant(Json::null())),
+    // A gradient object is the color family's third arm.
+    (
+      "color",
+      @chart.constant(
+        Json::object({
+          "gradient": Json::string("linear"),
+          "stops": Json::array([
+            Json::object({
+              "offset": Json::number(0),
+              "color": Json::string("white"),
+            }),
+          ]),
+        }),
+      ),
+    ),
+    ("shape", @chart.constant(Json::string("circle"))),
+    ("size", @chart.constant(Json::number(60))),
+    (
+      "stroke_dash",
+      @chart.constant(Json::array([Json::number(4), Json::number(2)])),
+    ),
+  ]
+  for entry in accepted {
+    let (key, ch) = entry
+    assert_true(format_channel(df, key, ch).contains("\"value\":"))
+  }
+  // The shapes each arm refuses: a number-only arm takes no string or
+  // boolean, `text` takes no number and no non-string array, the gradient
+  // arms take no number, `shape` no boolean, `strokeDash` no string and no
+  // non-number array.
+  let refused = [
+    ("x_error", @chart.constant(Json::string("2"))),
+    ("x_error", @chart.constant(Json::boolean(true))),
+    ("order", @chart.constant(Json::string("ascending"))),
+    ("latitude2", @chart.constant(Json::boolean(true))),
+    ("text", @chart.constant(Json::number(7))),
+    ("text", @chart.constant(Json::array([Json::number(1)]))),
+    ("href", @chart.constant(Json::number(7))),
+    ("color", @chart.constant(Json::number(7))),
+    ("shape", @chart.constant(Json::boolean(true))),
+    ("size", @chart.constant(Json::string("large"))),
+    ("stroke_dash", @chart.constant(Json::string("dash"))),
+    ("stroke_dash", @chart.constant(Json::array([Json::string("4")]))),
+  ]
+  for entry in refused {
+    let (key, ch) = entry
+    let result = Ok(format_channel(df, key, ch)) catch { e => Err(e) }
+    assert_true(result is Err(@types.DataError::InvalidOperation(_)))
+  }
+}
+
+///|
+test "a type override outside the channel's type union refuses" {
+  let df = channel_df()
+  // `geojson` is a shape-channel field type alone; no other field
+  // definition's StandardType lists it, and shape's TypeForShape lists
+  // nothing quantitative / temporal.
+  let refused = [
+    ("x", @chart.field("val", type_override=@chart.VegaType::Geojson)),
+    ("time", @chart.field("ts", type_override=@chart.VegaType::Geojson)),
+    ("order", @chart.field("val", type_override=@chart.VegaType::Geojson)),
+    ("text", @chart.field("cat", type_override=@chart.VegaType::Geojson)),
+    ("detail", @chart.field("cat", type_override=@chart.VegaType::Geojson)),
+    ("latitude", @chart.field("val", type_override=@chart.VegaType::Temporal)),
+    ("latitude", @chart.field("cat", type_override=@chart.VegaType::Nominal)),
+    ("shape", @chart.field("cat", type_override=@chart.VegaType::Quantitative)),
+    ("shape", @chart.field("cat", type_override=@chart.VegaType::Temporal)),
+  ]
+  for entry in refused {
+    let (key, ch) = entry
+    let result = Ok(format_channel(df, key, ch)) catch { e => Err(e) }
+    assert_true(result is Err(@types.DataError::InvalidOperation(_)))
+  }
+  // The latitude / longitude field definition is the "quantitative" const:
+  // a string column still types quantitative, its bin arm drops any set
+  // bin, and only a Quantitative override fits.
+  let lat = format_channel(
+    df,
+    "latitude",
+    @chart.field("cat", bin=@chart.VegaBin::Binned),
+  )
+  assert_true(lat.contains("\"type\":\"quantitative\""))
+  assert_true(!lat.contains("\"bin\""))
+  let lat_override = format_channel(
+    df,
+    "latitude",
+    @chart.field("val", type_override=@chart.VegaType::Quantitative),
+  )
+  assert_true(lat_override.contains("\"type\":\"quantitative\""))
+  // The arms the shape union does list survive.
+  let geojson = format_channel(
+    df,
+    "shape",
+    @chart.field("cat", type_override=@chart.VegaType::Geojson),
+  )
+  assert_true(geojson.contains("\"type\":\"geojson\""))
+  let nominal = format_channel(
+    df,
+    "shape",
+    @chart.field("cat", type_override=@chart.VegaType::Nominal),
+  )
+  assert_true(nominal.contains("\"type\":\"nominal\""))
+  // And a non-shape channel keeps the overrides its StandardType lists.
+  let temporal = format_channel(
+    df,
+    "x",
+    @chart.field("val", type_override=@chart.VegaType::Temporal),
+  )
+  assert_true(temporal.contains("\"type\":\"temporal\""))
+}
+
+///|
+test "bin and sort keep only the arms the channel's definition carries" {
+  let df = channel_df()
+  // `order`'s sort is the bare sort-order enum: a by-field sort is dropped, an
+  // order survives.
+  let by_field = format_channel(
+    df,
+    "order",
+    @chart.field("val", sort=@chart.VegaChannelSort::ByField("grp", None)),
+  )
+  assert_true(!by_field.contains("\"sort\""))
+  let descending = format_channel(
+    df,
+    "order",
+    @chart.field("val", sort=@chart.VegaChannelSort::Descending),
+  )
+  assert_true(descending.contains("\"sort\":\"descending\""))
+  // A secondary channel's bin arm is null alone.
+  let secondary = format_channel(
+    df,
+    "x2",
+    @chart.field("val", bin=@chart.VegaBin::Binned),
+  )
+  assert_true(!secondary.contains("\"bin\""))
+  // The time channel carries boolean / params binning but no "binned".
+  let time_binned = format_channel(
+    df,
+    "time",
+    @chart.field("ts", bin=@chart.VegaBin::Binned),
+  )
+  assert_true(!time_binned.contains("\"bin\""))
+  let time_on = format_channel(
+    df,
+    "time",
+    @chart.field("ts", bin=@chart.VegaBin::On),
+  )
+  assert_true(time_on.contains("\"bin\":true"))
 }
 
 ///|

@@ -932,19 +932,14 @@ pub fn ChartSpec::of(
 /// JSON `null`). A frame with the encoded columns but zero rows yields
 /// `"data":{"values":[]}`.
 ///
-/// Each field channel's `type` follows its column's dtype — the single
-/// statement of the dtype→type rule: a numeric column (`Int` / `Float` /
-/// `Decimal`) is `"quantitative"`, a `Date` / `Timestamp` column is
-/// `"temporal"` (its ISO cells — `data.values`' date units, via the JSON
-/// records' ISO mapping — sort chronologically, and a temporal axis
-/// orders by time rather than by first appearance), a `Duration` column
-/// is `"quantitative"` (its `data.values` cells leave as microsecond
-/// counts, `chart_data_values`'s one departure from the shared JSON
-/// records walk — Vega's temporal has no ISO-duration parser, so a
-/// temporal type would hand the runtime strings it cannot read), and
-/// every other dtype is `"nominal"` — unless the channel carries an
-/// explicit `type_override`. A count channel reads no column and is
-/// `"quantitative"`.
+/// Each field channel's `type` follows its column's dtype through the
+/// dtype→type rule `vega_type_of_dtype` states — a numeric column (`Int` /
+/// `Float` / `Decimal`) is `"quantitative"`, a `Date` / `Timestamp` column
+/// is `"temporal"`, a `Duration` column is `"quantitative"` (its
+/// `data.values` cells leave as microsecond counts — Vega's temporal has no
+/// ISO-duration parser), and every other dtype is `"nominal"` — unless the
+/// channel carries an explicit `type_override` its field definition admits.
+/// A count channel reads no column and is `"quantitative"`.
 ///
 /// The spec's channels are resolved in the fixed order the `ChartSpec`
 /// doc states (`x` first through `order` last), and the first name
@@ -954,17 +949,32 @@ pub fn ChartSpec::of(
 /// - `ColumnNotFound` — a channel column, a facet channel's column, or a
 ///   repeat field-list name absent from `df` (the composition halves are
 ///   resolved ahead of their children, in the order they are written).
-/// - `InvalidOperation` — a constant a position channel's value
-///   definition refuses (not a number or `"width"` / `"height"`), a
-///   constant on an offset channel that is not a number, a channel
-///   carrying both a `field` and a repeat reference, a facet sort keyed
-///   on another channel (the bare-channel form), and a composition shape
-///   the schema rejects: a layer member or a facet's spec that is not a
-///   single view or a layer, or a layer / concat / facet / repeat with
-///   nothing to compose (see `chart_emit`).
+/// - `InvalidOperation` — a constant or datum on a channel whose
+///   definition union has no such branch; a constant whose JSON shape the
+///   channel's value definition refuses (a position / far-corner channel
+///   takes a number or `"width"` / `"height"`, an offset channel, an error
+///   channel and `order` a number, `text` a string or string array, the
+///   string and color families a string / `null` / object, `shape` a
+///   string / `null`, `strokeDash` a number array, the numeric mark
+///   properties a number); a `type_override` outside the channel's type
+///   union (only a `shape` channel takes `geojson`; `latitude` /
+///   `longitude` take `quantitative` alone); an argmax / argmin
+///   aggregate on a channel with no field to name; a channel carrying both
+///   a `field` and a repeat reference; a facet sort keyed on another
+///   channel (the bare-channel form); a nested variable parameter (the
+///   top-level host alone carries one); a non-finite number anywhere in
+///   the emitted tree (the schema has no JSON spelling for `NaN` /
+///   `±Infinity`); and a composition shape the schema rejects: a layer
+///   member or a facet's spec that is not a single view or a layer, or a
+///   layer / concat / facet / repeat with nothing to compose (see
+///   `chart_emit`).
 ///
-/// The declared modifiers are not computed here —
-/// the Vega-Lite runtime evaluates them at render time. The emitted text
+/// The declared modifiers are not computed here — a modifier outside its
+/// channel's field-definition union is dropped, as the `field` builder's
+/// doc states, for example `order`'s sort keeps only the bare ascending /
+/// descending arms — and the
+/// Vega-Lite runtime evaluates the emitted modifiers at render time. The
+/// emitted text
 /// is always valid JSON (it is built through `@json` and stringified),
 /// so it round-trips through any standards-compliant JSON / Vega-Lite
 /// reader.
@@ -1493,13 +1503,19 @@ fn resolve_facet(
 ///|
 /// One facet channel's JSON: the emitted field definition plus its
 /// `type`, which a facet channel carries like any encoding channel —
-/// inferred from the column dtype, or overridden; a count facet channel
+/// inferred from the column dtype through the shared dtype→type rule, or
+/// overridden within the schema's `FacetFieldDef` type union
+/// (`StandardType`, so a `Geojson` override raises `InvalidOperation`); a
+/// count facet channel
 /// carries no `type`. The field name is escaped the way an encoding
 /// channel's is (`escape_vega_field`), so a column literally named
 /// `a.b` facets on `a.b` and not on a nested path. The facet host has
 /// no bare-channel sort form, so `ByChannel` raises `InvalidOperation`
 /// here rather than emitting a string the schema's `FacetFieldDef.sort`
-/// would reject.
+/// would reject; its `bin` arm has no `"binned"` marker (the same union
+/// the `time` channel carries), so a `Binned` is dropped, and an
+/// aggregate emits the schema's object forms for the arg extrema and the
+/// exponential pair exactly as an encoding channel does.
 fn facet_channel_json(
   channel : VegaFacetChannel,
   dtype : @types.DataType?,
@@ -1515,17 +1531,16 @@ fn facet_channel_json(
           // count facet channel carries neither — `resolve_facet`
           // hands back no dtype for one, so this arm is the
           // present-field case alone.
-          let inferred : String = if channel.type_override is Some(t) {
-            vega_type_string(t)
-          } else if d.is_numeric() ||
-            d is @types.DataType::Decimal(_) ||
-            d is @types.DataType::Duration {
-            "quantitative"
-          } else if d is @types.DataType::Date ||
-            d is @types.DataType::Timestamp {
-            "temporal"
-          } else {
-            "nominal"
+          let inferred : String = match channel.type_override {
+            Some(t) =>
+              if t is Geojson {
+                raise @types.DataError::InvalidOperation(
+                  "a facet channel's type is the schema's StandardType (quantitative / nominal / ordinal / temporal); geojson belongs to a shape encoding channel",
+                )
+              } else {
+                vega_type_string(t)
+              }
+            None => vega_type_of_dtype(d)
           }
           ch["type"] = Json::string(inferred)
         }
@@ -1534,9 +1549,11 @@ fn facet_channel_json(
     None => ()
   }
   if channel.aggregate is Some(op) {
-    ch["aggregate"] = Json::string(aggregate_string(op))
+    // The same `Aggregate` union an encoding channel carries, so the arg
+    // extrema and the exponential pair take their object forms.
+    ch["aggregate"] = channel_aggregate_json(op, channel.field)
   }
-  if channel.bin is Some(bin) {
+  if channel.bin is Some(bin) && bin_fits_channel("facet", bin) {
     ch["bin"] = bin_json(bin)
   }
   if channel.time_unit is Some(unit) {

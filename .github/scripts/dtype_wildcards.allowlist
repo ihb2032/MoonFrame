@@ -112,7 +112,6 @@ series/null.mbt Series::fill_null the inner gate raises TypeMismatch (loud); the
 series/reduce.mbt reduce_arith closure-parameter lines inside the fold drivers (k =>), not match arms — the scanner is deliberately lexical
 series/series.mbt Series::has_nan the wildcard is every non-floating dtype: Float and Decimal each scan their own buffer for NaN
 chart/chart.mbt chart_data_values the column is Duration-dtyped (checked above), so its cells are Duration or Null; the wildcard is the null
-chart/emit.mbt encoding_channel the position-value contract is number|"width"|"height" (the schema's PositionValueDef); the wildcard arm is the raise
 internal/column/builtin_cast.mbt BuiltinColumn::to_int the unreachable-buffer arm (the wire-type refusal the dispatch gate keeps from running — the fence a mislabeled buffer would answer) — arm 260
 internal/column/builtin_cast.mbt BuiltinColumn::to_int the unreachable-buffer arm (the wire-type refusal the dispatch gate keeps from running) — arm 285
 internal/column/builtin_cast.mbt BuiltinColumn::to_decimal the unreachable-buffer arm (the identity gate keeps a same-dtype column from reaching here) — arm 382

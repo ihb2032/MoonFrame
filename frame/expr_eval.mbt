@@ -360,8 +360,9 @@ fn eval_expr(
             // the same way. Dtype / null / `NaN` rules: `Sum` `Int → Int`,
             // `Float → Float`, nulls skipped, `NaN` propagates, empty /
             // all-null sums to the additive identity, and a `Decimal` sum
-            // whose total leaves the `Int64` range refuses (the exact
-            // dtype's contract); `Mean` always `Float`
+            // rides the engine's value arithmetic (an overflow is ±∞, a
+            // `+∞` + `−∞` pair a `NaN` — no value refuses); `Mean` always
+            // `Float`
             // with an empty / all-null window yielding a **null cell**
             // (deliberately not `Series::mean`'s
             // `InvalidOperation`, a per-group reduction must produce a value

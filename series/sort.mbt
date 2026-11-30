@@ -7,7 +7,7 @@
 
 ///|
 /// Resolve a column into a typed `SortKey`, matching on the concrete backing
-/// array via `storage.data()` — `ColumnData`'s four variants are exhaustive,
+/// array via `storage.data()` — `ColumnData`'s variant set is exhaustive,
 /// so there's no fallback branch to `unwrap`.
 /// Missingness (`Null` — a `Float` `NaN` is a value, ordered by the total
 /// order, not missing) is pre-computed into a

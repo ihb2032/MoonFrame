@@ -128,9 +128,11 @@ test "output_names: rename replays its pairs sequentially, as the verb does" {
 }
 
 ///|
-test "output_names: rename_with runs its closure on the real names" {
+test "output_names: rename_with gives up without running its closure" {
+  // The closure is the caller's and must not run at optimize time, so the
+  // output names are unknowable — a join above one declines to split.
   let plan = LazyFrame::LazyFrame(names_frame()).rename_with(name => name + "_c").plan
-  assert_output_names(plan, ["a_c", "b_c", "c_c"])
+  assert_true(plan.output_names() is None)
 }
 
 ///|

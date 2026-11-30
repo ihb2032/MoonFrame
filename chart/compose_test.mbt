@@ -201,6 +201,68 @@ test "a facet channel's by-channel sort raises rather than emits" {
 }
 
 ///|
+test "a facet channel keeps the facet field union" {
+  let df = compose_df()
+  // The facet field definition carries no "binned" bin marker, so the
+  // marker is dropped while the type still infers.
+  let binned = @chart.format_vega_lite(
+    df,
+    @chart.Chart::Facet(
+      @chart.VegaFacet::VegaFacet(
+        @chart.Chart::of(
+          @chart.ChartSpec::bar(@chart.field("cat"), @chart.field("val")),
+        ),
+        row=@chart.VegaFacetChannel::VegaFacetChannel(
+          field="grp",
+          bin=@chart.VegaBin::Binned,
+        ),
+      ),
+    ),
+  )
+  assert_true(!binned.contains("\"bin\""))
+  assert_true(
+    binned.contains("\"row\":{\"field\":\"grp\",\"type\":\"nominal\""),
+  )
+  // Its type is StandardType: a geojson override has no arm there.
+  let refused = Ok(
+    @chart.format_vega_lite(
+      df,
+      @chart.Chart::Facet(
+        @chart.VegaFacet::VegaFacet(
+          @chart.Chart::of(
+            @chart.ChartSpec::bar(@chart.field("cat"), @chart.field("val")),
+          ),
+          row=@chart.VegaFacetChannel::VegaFacetChannel(
+            field="grp",
+            type_override=@chart.VegaType::Geojson,
+          ),
+        ),
+      ),
+    ),
+  ) catch {
+    e => Err(e)
+  }
+  assert_true(refused is Err(@types.DataError::InvalidOperation(_)))
+  // Its aggregate is the same `Aggregate` union an encoding channel
+  // carries, so the arg extrema take the object form too.
+  let argmaxed = @chart.format_vega_lite(
+    df,
+    @chart.Chart::Facet(
+      @chart.VegaFacet::VegaFacet(
+        @chart.Chart::of(
+          @chart.ChartSpec::bar(@chart.field("cat"), @chart.field("val")),
+        ),
+        row=@chart.VegaFacetChannel::VegaFacetChannel(
+          field="val",
+          aggregate=@chart.VegaAggregate::Argmax,
+        ),
+      ),
+    ),
+  )
+  assert_true(argmaxed.contains("\"aggregate\":{\"argmax\":\"val\"}"))
+}
+
+///|
 test "a count facet channel reads no column and carries no type" {
   let spec = @chart.format_vega_lite(
     compose_df(),

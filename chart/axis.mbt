@@ -33,12 +33,14 @@ fn vega_label_flush_emit_json(v : VegaLabelFlush) -> Json {
 }
 
 ///|
-/// A label-bound culling setting: the boolean, a pixel radius, or `Flush` (flush only).
+/// A label-bound culling setting: the boolean, or a pixel tolerance. The
+/// schema's `Axis.labelBound` union is number / boolean (plus an
+/// expression, which the params stage owns) — there is no `"flush"` arm;
+/// flush alignment is the separate `labelFlush` setting above.
 #derive(Eq, Debug)
 pub(all) enum VegaLabelBound {
   Bool(Bool)
   Amount(Double)
-  Flush
 }
 
 ///|
@@ -53,7 +55,6 @@ fn vega_label_bound_emit_json(v : VegaLabelBound) -> Json {
   match v {
     Bool(b) => Json::boolean(b)
     Amount(n) => Json::number(n)
-    Flush => Json::string("flush")
   }
 }
 

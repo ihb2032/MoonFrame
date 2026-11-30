@@ -26,23 +26,36 @@ fn channel_dtype(
 ///|
 /// Build one Vega-Lite encoding-channel object. A constant channel emits
 /// only its `value` (the schema's value definition carries no `type`; the
-/// `constant` builder sets nothing else) — and on a position channel the
-/// value must be a number or the strings `"width"` / `"height"` (the
-/// schema's `PositionValueDef` allows nothing else), while on an offset
-/// channel (`xOffset` / `yOffset`) it must be a number alone (the
-/// schema's `OffsetDef` value arm is the number-only `ValueDef<number>`,
-/// with no `"width"` / `"height"` exception); any other JSON value
-/// raises `InvalidOperation` rather than emitting a constant the schema
-/// would reject. A datum channel emits its `datum`. A field channel
+/// `constant` builder sets nothing else), and the value must fit the
+/// channel's own `ValueDef` arm — see `constant_fits_channel`: a position
+/// channel (and the far geo corners) takes a number or `"width"` /
+/// `"height"`, an offset channel a number alone, the four error channels
+/// and `order` a number alone, `text` a string or an array of strings, the
+/// other string-bearing channels a string / `null` / object, the color
+/// family a string / `null` / object (a gradient), `shape` a string or
+/// `null`, `strokeDash` an array of numbers, and the numeric mark
+/// properties a number. Any other JSON shape raises `InvalidOperation`
+/// rather than emitting a constant the schema would reject. A datum
+/// channel emits its `datum`. A field channel
 /// emits `{"field": <name>, "type": <vega-type>}` plus its declared
 /// modifiers — `aggregate`, `bin`, `timeUnit`, `sort`, `stack`,
-/// `bandPosition`, `title`, `format` — each present only when set; a
-/// repeat-reference channel emits the schema's placeholder object in the
+/// `bandPosition`, `title`, `format` — each present only when set *and*
+/// admitted by the channel's own field definition: `order`'s sort is the
+/// bare sort-order enum (ascending / descending) alone, a secondary channel
+/// carries no bin at all, the `time` channel and a facet's field definition
+/// carry no `"binned"` marker, a `latitude` / `longitude` channel carries
+/// no bin and types its field `"quantitative"` by the schema's const, and
+/// `geojson` is a `shape`-channel field type alone (the other field
+/// definitions spell `StandardType`); a
+/// modifier outside its channel's union is dropped at emission, as the
+/// `field` builder's contract states. A repeat-reference channel emits the
+/// schema's placeholder object in the
 /// `field` slot (`{"field": {"repeat": "row"|"column"}}`) with the same
 /// modifiers, and a channel carrying both a `field` and a `repeat_ref`
 /// raises `InvalidOperation` (the slot holds one or the other); a
 /// `Count` aggregate emits no `field` key (its aggregate tallies rows per
-/// group) and its ignored `field` never reaches the spec. The `type`
+/// group) and its ignored `field` never reaches the spec, while `Argmax` /
+/// `Argmin` require one (the schema's object form names it). The `type`
 /// follows the dtype→type rule — a numeric column (`Int` / `Float` /
 /// `Decimal`) is `"quantitative"`, a `Date` / `Timestamp` column is
 /// `"temporal"` (its ISO cells sort chronologically, and a temporal axis
@@ -50,7 +63,10 @@ fn channel_dtype(
 /// is `"quantitative"` (its `data.values` cells leave as microsecond
 /// counts — Vega's temporal has no ISO-duration parser), and every other
 /// dtype is `"nominal"` — unless the channel carries an explicit
-/// `type_override`; a channel with no column to read (count, a repeat
+/// `type_override` the channel's field definition admits (a `shape`
+/// channel's `TypeForShape` is nominal / ordinal / geojson; every other
+/// field definition is `StandardType`, so `Geojson` there raises
+/// `InvalidOperation`); a channel with no column to read (count, a repeat
 /// reference, and anything the builders cannot build) is
 /// `"quantitative"` — a row count is a quantity by definition.
 fn encoding_channel(
@@ -70,38 +86,17 @@ fn encoding_channel(
         "channel \{key} has no value definition in the Vega-Lite schema; a constant cannot stand in for its field",
       )
     }
-    if is_position_key(key) {
-      // The position value definition: a number, or the plot's own
-      // width / height by name — the schema's PositionValueDef allows
-      // nothing else, and a constant of any other shape is refused
-      // loudly rather than silently shipped.
-      match value {
-        Number(_, ..) => ()
-        String(s) =>
-          if s != "width" && s != "height" {
-            raise @types.DataError::InvalidOperation(
-              "a constant on the position channel \{key} must be a number or the string \"width\" / \"height\" (the schema's PositionValueDef allows nothing else)",
-            )
-          }
-        _ =>
-          raise @types.DataError::InvalidOperation(
-            "a constant on the position channel \{key} must be a number or the string \"width\" / \"height\" (the schema's PositionValueDef allows nothing else)",
-          )
-      }
+    // The value definition: the constant must fit the channel's own
+    // `ValueDef` arm — the schema's union is per channel, so the check is
+    // too. A shape outside it is refused loudly rather than silently
+    // shipped.
+    if !constant_fits_channel(key, value) {
+      raise @types.DataError::InvalidOperation(
+        "a constant on channel \{key} must be \{constant_arms(key)} (the schema's value definition for this channel allows nothing else)",
+      )
     }
-    if is_offset_key(key) {
-      // The offset value definition: a number alone — the schema's
-      // OffsetDef value arm is ValueDef<number>, so even the position
-      // channels' "width" / "height" strings are refused here.
-      if !(value is Number(_, ..)) {
-        raise @types.DataError::InvalidOperation(
-          "a constant on the offset channel \{key} must be a number (the schema's OffsetDef allows nothing else — not even \"width\" / \"height\")",
-        )
-      }
-    }
-    // The value definition: the constant itself, nothing else — the
-    // `constant` builder sets no modifiers, and the schema's ValueDef
-    // carries no `type`.
+    // The constant itself, nothing else — the `constant` builder sets no
+    // modifiers, and the schema's ValueDef carries no `type`.
     ch["value"] = value
     return Json::object(ch)
   }
@@ -130,15 +125,18 @@ fn encoding_channel(
     ch["field"] = Json::object(ref_obj)
   }
   if channel.aggregate is Some(op) {
-    ch["aggregate"] = Json::string(aggregate_string(op))
+    // The channel `aggregate` union is not the bare string list: the arg
+    // extrema and the exponential pair take object forms (the helper
+    // raises for an arg extremum with no field to name).
+    ch["aggregate"] = channel_aggregate_json(op, channel.field)
   }
-  if channel.bin is Some(bin) {
+  if channel.bin is Some(bin) && bin_fits_channel(key, bin) {
     ch["bin"] = bin_json(bin)
   }
   if channel.time_unit is Some(unit) {
     ch["timeUnit"] = Json::string(time_unit_string(unit))
   }
-  if channel.sort is Some(sort) && allows_sort_key(key) {
+  if channel.sort is Some(sort) && sort_fits_channel(key, sort) {
     ch["sort"] = sort_json(sort)
   }
   if channel.stack is Some(stack) && allows_stack_key(key) {
@@ -169,9 +167,134 @@ fn encoding_channel(
     ch["condition"] = vega_condition_emit_json(condition)
   }
   if !is_secondary_key(key) {
-    ch["type"] = Json::string(channel_type_string(channel, dtype))
+    ch["type"] = Json::string(channel_type_string(key, channel, dtype))
   }
   Json::object(ch)
+}
+
+///|
+/// The schema's `aggregate` value for a channel's field definition, which
+/// is the `Aggregate` union rather than the bare-string `AggregateOp`:
+/// `Argmax` / `Argmin` emit the object form naming the channel's own field
+/// (`{"argmax": field}` — the schema's `ArgmaxDef` requires a field name,
+/// so a channel without one raises `InvalidOperation`), `Exponential` /
+/// `Exponentialb` emit their required scale parameter as
+/// `{"exponential": n}` / `{"exponentialb": n}`, and every other operation
+/// (the argument-free list and the `Count` that carries no field) stays a
+/// bare string.
+fn channel_aggregate_json(
+  op : VegaAggregate,
+  field : String?,
+) -> Json raise @types.DataError {
+  match exponential_def_json(op) {
+    Some(json) => json
+    None =>
+      match op {
+        Argmax | Argmin => {
+          let name = match field {
+            Some(name) => name
+            None =>
+              raise @types.DataError::InvalidOperation(
+                "the \{aggregate_string(op)} aggregate names the field it ranks (the schema's object form requires a field name); give the channel a field",
+              )
+          }
+          let obj : Map[String, Json] = Map([])
+          obj[aggregate_string(op)] = Json::string(escape_vega_field(name))
+          Json::object(obj)
+        }
+        _ => Json::string(aggregate_string(op))
+      }
+  }
+}
+
+///|
+/// Whether a constant on `key` fits the channel's own schema `ValueDef`
+/// arm. The arms are the schema's per-channel unions: the primary
+/// positions and the far geo corners take a number or `"width"` /
+/// `"height"` (`PositionValueDef`), offsets a number alone (`OffsetDef`),
+/// the error channels and `order` a number alone (`ValueDef<number>` /
+/// `OrderValueDef`), `text` a string or an array of strings (`Text`), the
+/// other string-bearing channels a string / `null` / object (`Gradient`
+/// included), the color family a string / `null` / object, `shape` a
+/// string or `null`, `strokeDash` an array of numbers, and the numeric
+/// mark properties a number.
+fn constant_fits_channel(key : String, value : Json) -> Bool {
+  let is_number = value is Number(_, ..)
+  if is_position_key(key) || key == "latitude2" || key == "longitude2" {
+    match value {
+      Number(_, ..) => true
+      String(s) => s == "width" || s == "height"
+      _ => false
+    }
+  } else if is_offset_key(key) ||
+    key == "xError" ||
+    key == "xError2" ||
+    key == "yError" ||
+    key == "yError2" ||
+    key == "order" {
+    is_number
+  } else if key == "text" {
+    match value {
+      String(_) => true
+      Array(items) => items.all(item => item is String(_))
+      _ => false
+    }
+  } else if is_string_key(key) {
+    // `tooltip` / `href` / `url` / `description`: a string, null, or the
+    // schema's gradient object (their value definition reuses the mark
+    // property arm), never a number or a bare boolean.
+    match value {
+      String(_) | Null | Object(_) => true
+      _ => false
+    }
+  } else if key == "color" || key == "fill" || key == "stroke" {
+    match value {
+      String(_) | Null | Object(_) => true
+      _ => false
+    }
+  } else if key == "shape" {
+    match value {
+      String(_) | Null => true
+      _ => false
+    }
+  } else if key == "strokeDash" {
+    match value {
+      Array(items) => items.all(item => item is Number(_, ..))
+      _ => false
+    }
+  } else {
+    // `angle` / `size` / the opacities / the widths.
+    is_number
+  }
+}
+
+///|
+/// The arms a constant on `key` may take, as the refusal message spells
+/// them — the prose half of `constant_fits_channel`, category for
+/// category.
+fn constant_arms(key : String) -> String {
+  if is_position_key(key) || key == "latitude2" || key == "longitude2" {
+    "a number or the string \"width\" / \"height\""
+  } else if is_offset_key(key) ||
+    key == "xError" ||
+    key == "xError2" ||
+    key == "yError" ||
+    key == "yError2" ||
+    key == "order" {
+    "a number"
+  } else if key == "text" {
+    "a string or an array of strings"
+  } else if is_string_key(key) {
+    "a string, null, or a gradient object"
+  } else if key == "color" || key == "fill" || key == "stroke" {
+    "a string, null, or a gradient object"
+  } else if key == "shape" {
+    "a string or null"
+  } else if key == "strokeDash" {
+    "an array of numbers"
+  } else {
+    "a number"
+  }
 }
 
 ///|
@@ -179,9 +302,10 @@ fn encoding_channel(
 /// primary's scale (`x2`, `y2`, `theta2`, `radius2`, the four error
 /// channels, the far geo corners). The schema's field definition for one
 /// (`SecondaryFieldDef`) carries no `type` (the primary's scale decides
-/// it), no `sort`, no `format`, no `stack`, and no `condition` — a
-/// modifier of those names set on a secondary channel is dropped here
-/// rather than emitted into a spec the schema would reject.
+/// it), no `sort`, no `format`, no `stack`, no `condition`, and a `bin`
+/// that is `null` alone — a modifier of those names set on a secondary
+/// channel is dropped here rather than emitted into a spec the schema
+/// would reject.
 fn is_secondary_key(key : String) -> Bool {
   key == "x2" ||
   key == "y2" ||
@@ -193,6 +317,56 @@ fn is_secondary_key(key : String) -> Bool {
   key == "yError2" ||
   key == "longitude2" ||
   key == "latitude2"
+}
+
+///|
+/// Whether the channel is one of the two geographic position channels,
+/// whose field definition (`LatLongFieldDef`) types its field
+/// `"quantitative"` as a `const` and carries a `null`-only `bin` arm.
+fn is_latlong_key(key : String) -> Bool {
+  key == "latitude" || key == "longitude"
+}
+
+///|
+/// Whether a channel's field definition admits this `bin` form. A
+/// secondary channel's `bin` arm is `null` alone, and so does a
+/// `latitude` / `longitude` channel's (`LatLongFieldDef`), so any set bin
+/// is dropped there; the `time` channel's and a facet channel's arms (the
+/// `facet` key this function also takes) are boolean / `BinParams` /
+/// `null` (no `"binned"` marker), so a `Binned` there is dropped; every
+/// other field definition carries the full boolean / `BinParams` /
+/// `"binned"` / `null` union.
+fn bin_fits_channel(key : String, bin : VegaBin) -> Bool {
+  if is_secondary_key(key) || is_latlong_key(key) {
+    false
+  } else if key == "time" || key == "facet" {
+    match bin {
+      On | Params(_) => true
+      Binned => false
+    }
+  } else {
+    true
+  }
+}
+
+///|
+/// Whether a channel's field definition admits this `sort` form. `order`'s
+/// definition (`OrderFieldDef`) types its `sort` as the bare enum —
+/// `"ascending"` / `"descending"` alone — while every channel
+/// `allows_sort_key` names otherwise carries the schema's full `Sort`
+/// union. A form outside the channel's union is dropped at emission, the
+/// same rule the other per-channel modifiers follow.
+fn sort_fits_channel(key : String, sort : VegaChannelSort) -> Bool {
+  if !allows_sort_key(key) {
+    false
+  } else if key == "order" {
+    match sort {
+      Ascending | Descending => true
+      ByChannel(_, _) | ByField(_, _) | Values(_) | Off => false
+    }
+  } else {
+    true
+  }
 }
 
 ///|
@@ -236,8 +410,9 @@ fn allows_condition_key(key : String) -> Bool {
 ///|
 /// Whether the channel's field definition admits a `sort`: the primary
 /// positions, the offsets, the polar pair, the time channel, the
-/// mark-property family, and `order`. A secondary, lat/long, string, or
-/// detail / key definition has no `sort` property.
+/// mark-property family, and `order` (whose definition admits the bare
+/// sort-order arms alone — `sort_fits_channel` narrows it). A secondary,
+/// lat/long, string, or detail / key definition has no `sort` property.
 fn allows_sort_key(key : String) -> Bool {
   key == "x" ||
   key == "y" ||
@@ -372,32 +547,98 @@ fn allows_legend_key(key : String) -> Bool {
 }
 
 ///|
-/// The field `type` of a channel: an explicit `type_override` wins;
-/// otherwise the dtype→type rule over the channel's column, or
-/// `"quantitative"` when there is no column to read. A `Duration`
-/// column is `"quantitative"`: its `data.values` cells leave as their
-/// microsecond count (see `chart_data_values`), and a number is what a
-/// quantitative scale reads — Vega's temporal has no ISO-duration
-/// parser, so typing it temporal would hand the runtime strings it
-/// cannot parse.
+/// The dtype→type rule every field channel reads: a numeric column (`Int` /
+/// `Float` / `Decimal`) and a `Duration` column are `"quantitative"` (a
+/// duration's `data.values` cells leave as their microsecond count — see
+/// `chart_data_values` — and a number is what a quantitative scale reads;
+/// Vega's temporal has no ISO-duration parser), a `Date` / `Timestamp`
+/// column is `"temporal"`, and every other dtype is `"nominal"`. The single
+/// statement of the rule: the encoding channels and the facet channels both
+/// reach it through `channel_type_string` / `facet_channel_json`.
+fn vega_type_of_dtype(d : @types.DataType) -> String {
+  if d.is_numeric() ||
+    d is @types.DataType::Decimal(_) ||
+    d is @types.DataType::Duration {
+    "quantitative"
+  } else if d is @types.DataType::Date || d is @types.DataType::Timestamp {
+    "temporal"
+  } else {
+    "nominal"
+  }
+}
+
+///|
+/// The field `type` of a channel: an explicit `type_override` wins when the
+/// channel's own field definition admits it; otherwise the dtype→type rule
+/// over the channel's column, or `"quantitative"` when there is no column
+/// to read. The schema spells a field channel's type as `StandardType`
+/// (quantitative / nominal / ordinal / temporal) except `shape`, whose
+/// `TypeForShape` is nominal / ordinal / geojson, and `latitude` /
+/// `longitude`, whose `LatLongFieldDef.type` is the `"quantitative"` const
+/// — so `Geojson` on any other channel, `Quantitative` / `Temporal` on
+/// `shape`, and any non-quantitative override on a geographic position
+/// raise `InvalidOperation` rather than emitting a string the schema
+/// rejects.
 fn channel_type_string(
+  key : String,
   channel : VegaChannel,
   dtype : @types.DataType?,
-) -> String {
+) -> String raise @types.DataError {
   if channel.type_override is Some(t) {
+    guard type_override_fits_channel(key, t) else {
+      raise @types.DataError::InvalidOperation(
+        "the type override \{vega_type_string(t)} is not in channel \{key}'s schema type union (\{channel_type_arms(key)}); the field definition's type is fixed per channel",
+      )
+    }
     vega_type_string(t)
-  } else if dtype is Some(d) {
-    if d.is_numeric() ||
-      d is @types.DataType::Decimal(_) ||
-      d is @types.DataType::Duration {
-      "quantitative"
-    } else if d is @types.DataType::Date || d is @types.DataType::Timestamp {
-      "temporal"
-    } else {
-      "nominal"
+  } else if is_latlong_key(key) {
+    // `LatLongFieldDef.type` is the const `"quantitative"`: a geographic
+    // coordinate always types quantitative, whatever the column's dtype.
+    "quantitative"
+  } else {
+    match dtype {
+      Some(d) => vega_type_of_dtype(d)
+      None => "quantitative"
+    }
+  }
+}
+
+///|
+/// Whether a channel's field definition admits a `type_override` value: a
+/// `shape` channel is the schema's `TypeForShape` (nominal / ordinal /
+/// geojson), a `latitude` / `longitude` channel is the `"quantitative"`
+/// const alone, and every other field definition is `StandardType`
+/// (quantitative / nominal / ordinal / temporal).
+fn type_override_fits_channel(key : String, t : VegaType) -> Bool {
+  if key == "shape" {
+    match t {
+      Nominal | Ordinal | Geojson => true
+      Quantitative | Temporal => false
+    }
+  } else if is_latlong_key(key) {
+    match t {
+      Quantitative => true
+      Nominal | Ordinal | Temporal | Geojson => false
     }
   } else {
+    match t {
+      Quantitative | Nominal | Ordinal | Temporal => true
+      Geojson => false
+    }
+  }
+}
+
+///|
+/// The arms a channel's field `type` spells, for the refusal message above:
+/// `shape`'s `TypeForShape`, the latitude / longitude `"quantitative"`
+/// const, or the `StandardType` every other channel uses.
+fn channel_type_arms(key : String) -> String {
+  if key == "shape" {
+    "nominal / ordinal / geojson"
+  } else if is_latlong_key(key) {
     "quantitative"
+  } else {
+    "quantitative / nominal / ordinal / temporal"
   }
 }
 

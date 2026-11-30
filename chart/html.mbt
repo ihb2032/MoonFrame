@@ -41,10 +41,14 @@
 /// same full set of reasons `format_vega_lite`'s doc enumerates — the
 /// `ColumnNotFound` family (a channel column, a facet channel's column,
 /// a repeat field-list name) and the `InvalidOperation` family (a
-/// constant a position or offset channel's value definition refuses, a
-/// channel carrying both a `field` and a repeat reference, a facet sort
-/// keyed on another channel, a composition child of an illegal shape
-/// for its host, and a composition with nothing to compose); the spec
+/// constant or datum on a channel whose definition union has no such
+/// branch, a constant whose JSON shape the channel's value definition
+/// refuses, a type override outside the channel's type union, an
+/// argmax / argmin aggregate with no field to name, a channel carrying
+/// both a `field` and a repeat reference, a facet sort keyed on another
+/// channel, a nested variable parameter, a non-finite number, a
+/// composition child of an illegal shape for its host, and a composition
+/// with nothing to compose); the spec
 /// emission underneath is the shared one. Before embedding, every
 /// literal `<` in the emitted JSON
 /// is rewritten to its `\u003c` JSON escape, and the U+2028 / U+2029

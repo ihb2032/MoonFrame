@@ -97,13 +97,26 @@ test "the column dtype is read off the first cell that names one" {
   assert_eq(s.dtype(), lists_of_ints())
   assert_eq(s.get(1), lv([]))
   assert_eq(s.get(2), lv([@types.Scalar::Null]))
-  // A struct's dtype is its first named cell's.
+  // A struct's dtype is its first cell whose *every* field names one — a
+  // struct with a typed field beside a null field names no dtype (a
+  // struct's dtype spells each field), so it is passed over and the later
+  // fully-named cell decides; the null field then stays a null.
   let t = Series::from_scalars("s", [
     sv(@types.Scalar::Null, @types.Scalar::Null),
     sv(@types.Scalar::Int(1), @types.Scalar::String("y")),
   ])
   assert_eq(t.dtype(), two_fields())
   assert_eq(t.get(0), sv(@types.Scalar::Null, @types.Scalar::Null))
+  let partial = Series::from_scalars("s", [
+    sv(@types.Scalar::Int(1), @types.Scalar::Null),
+    sv(@types.Scalar::Int(2), @types.Scalar::String("x")),
+  ])
+  assert_eq(partial.dtype(), two_fields())
+  assert_eq(partial.get(0), sv(@types.Scalar::Int(1), @types.Scalar::Null))
+  assert_eq(
+    partial.get(1),
+    sv(@types.Scalar::Int(2), @types.Scalar::String("x")),
+  )
 }
 
 ///|

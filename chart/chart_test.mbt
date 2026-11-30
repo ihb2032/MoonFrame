@@ -143,8 +143,9 @@ test "format_vega_lite: a `.` in a column name is escaped in the Vega field path
 test "format_vega_lite: a type_override replaces the color channel's inferred type" {
   // A numeric grouping column ("g") would infer `quantitative` (a
   // continuous gradient); the channel's type_override forces the chosen
-  // type. Covers all five VegaType variants — geojson never comes from
-  // inference, only from an override.
+  // type. Covers the four StandardType variants on a mark-property
+  // channel; geojson belongs to a shape channel's type union, so it is
+  // overridden there (and refused here).
   let df = @frame.DataFrame::DataFrame([
     @series.Series::from_strings("cat", ["x"]),
     @series.Series::from_ints("val", [1]),
@@ -155,7 +156,6 @@ test "format_vega_lite: a type_override replaces the color channel's inferred ty
     (@chart.VegaType::Nominal, "nominal"),
     (@chart.VegaType::Ordinal, "ordinal"),
     (@chart.VegaType::Temporal, "temporal"),
-    (@chart.VegaType::Geojson, "geojson"),
   ]
   for case in cases {
     let (vt, expected) = case
@@ -171,6 +171,17 @@ test "format_vega_lite: a type_override replaces the color channel's inferred ty
     )
     assert_eq(channel_key(spec, "color", "type"), expected)
   }
+  // Geojson is the shape channel's arm (TypeForShape), so it lands there.
+  let geojson = @chart.format_vega_lite(
+    df,
+    @chart.Chart::of(
+      @chart.ChartSpec::of(
+        @chart.ChartKind::Geoshape,
+        shape=@chart.field("cat", type_override=@chart.VegaType::Geojson),
+      ),
+    ),
+  )
+  assert_eq(channel_key(geojson, "shape", "type"), "geojson")
 }
 
 ///|

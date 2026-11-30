@@ -239,11 +239,13 @@ pub fn Series::slice_series(
 /// `String` one, and so on — each returning `Some(v)` for a value or `None`
 /// for a null slot.
 ///
-/// This is the single 4-arm `match data() -> from_*_options` skeleton behind
+/// This is the single `match data() -> from_*_options` skeleton behind
 /// `gather_series`' nullable path, `gather_series_opt`, and `coalesce_columns`:
 /// the per-caller cell logic is all that differs between them, so it is all
-/// each caller supplies. The `match` stays exhaustive over the four dtypes —
-/// every arm is the live path for a column of that dtype, so none is dead.
+/// each caller supplies. The `match` is exhaustive over the storage
+/// variants — every scalar dtype's arm is the live path for a column of
+/// that dtype, so none is dead — and the nested variants refuse, since
+/// `rebuild_nested` is their path.
 ///
 /// The rebuilt column is **canonicalised** (`try_column_to_numeric`): a row /
 /// cell selection that leaves an Int / Float column all-valid lands on the
@@ -257,9 +259,10 @@ pub fn Series::slice_series(
 /// content, so two columns holding the same cells are equal whichever backend
 /// they sit on. It is the reason the backend can be asserted at all.
 ///
-/// Package-private, deliberately: the four closures receive the source own
-/// typed data (the Utf8Array hands out decoded cells, never its byte buffer),
-/// so anything holding this could at most read the column it came from.
+/// Package-private, deliberately: the cell closures receive the source
+/// own typed data (the Utf8Array hands out decoded cells, never its byte
+/// buffer), so anything holding this could at most read the column it came
+/// from.
 /// Every caller is in this package — the row gathers and `coalesce_columns` —
 /// and the seam other packages get is the finished `Series`.
 fn Series::rebuild_options(

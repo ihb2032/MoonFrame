@@ -156,26 +156,6 @@ fn Cursor::eat(self : Cursor, code : Int32) -> Bool {
 }
 
 ///|
-/// A run of exactly `count` digits as a number; nothing when the next
-/// `count` code units are not all digits or there are fewer than that.
-fn Cursor::fixed(self : Cursor, count : Int32) -> Int32? {
-  let end = self.at + count
-  if end > self.units.length() {
-    return None
-  }
-  let mut value = 0
-  for i in self.at..<end {
-    let code = self.units[i].to_int()
-    if !is_digit(code) {
-      return None
-    }
-    value = value * 10 + (code - 0x30)
-  }
-  self.at = end
-  Some(value)
-}
-
-///|
 /// A run of digits as a count; nothing when none follows or more than
 /// eighteen do, so a count never overflows what carries it.
 fn Cursor::count(self : Cursor) -> Int64? {
@@ -227,44 +207,128 @@ const DAY_MICROS : Int64 = 86400000000L
 const MOST_MICROS : Int64 = 9223372036854775807L
 
 ///|
-/// A clock from a cursor — hours, a colon and minutes, then a colon,
-/// seconds and a fraction optionally — in microseconds since midnight;
-/// nothing when the cursor is not at a clock, or the clock has 24 hours
-/// or more.
-fn take_clock(c : Cursor) -> Int64? {
-  let hours = match c.count() {
-    Some(hours) => hours
-    None => return None
+/// Whether `t` starts with the ODS date's extended `YYYY-MM-DD`: four year
+/// digits, the two dashes, and the month and day two digits each. The
+/// shared parser also reads the basic form and expanded years; the format's
+/// lexical space has only this shape, so it is checked first.
+fn date_shape(t : String) -> Bool {
+  if t.length() < 10 {
+    return false
   }
-  if !c.eat(0x3A) {
-    return None
-  }
-  let minutes = match c.fixed(2) {
-    Some(minutes) => minutes
-    None => return None
-  }
-  let mut seconds = 0
-  let mut micros = 0L
-  if c.eat(0x3A) {
-    seconds = match c.fixed(2) {
-      Some(seconds) => seconds
-      None => return None
-    }
-    if c.eat(0x2E) {
-      micros = match c.fraction() {
-        Some(micros) => micros
-        None => return None
+  for i in 0..<10 {
+    let c = t[i]
+    if i == 4 || i == 7 {
+      if c != '-' {
+        return false
       }
+    } else if c < '0' || c > '9' {
+      return false
     }
   }
-  if hours > 23L || minutes > 59 || seconds > 59 {
+  true
+}
+
+///|
+/// The clock text with its parts the way the shared parser spells them: a
+/// one-digit hour padded, and a missing seconds field added as `:00`. The
+/// format's own grammar is hours (one or two digits), minutes and seconds
+/// (two digits each), and a fraction of one or more digits; anything else
+/// is not a clock reading.
+fn clock_prefix(t : String, from : Int32) -> (String, Int32)? {
+  let units = t.code_units()
+  let length = units.length()
+  let mut at = from
+  let start = at
+  while at < length && at - start < 2 && is_digit(unit(units, at)) {
+    at = at + 1
+  }
+  if at == start || at >= length || unit(units, at) != 0x3A {
     return None
   }
-  Some(
-    (hours * 60L + minutes.to_int64()) * 60000000L +
-    seconds.to_int64() * 1000000L +
-    micros,
-  )
+  let hour = if at - start == 1 {
+    unit(units, start) - 0x30
+  } else {
+    (unit(units, start) - 0x30) * 10 + (unit(units, start + 1) - 0x30)
+  }
+  if hour > 23 {
+    return None
+  }
+  let hour_text = if at - start == 1 {
+    "0\{t[start:at].to_owned()}"
+  } else {
+    t[start:at].to_owned()
+  }
+  at = at + 1
+  if at + 2 > length ||
+    !is_digit(unit(units, at)) ||
+    !is_digit(unit(units, at + 1)) {
+    return None
+  }
+  let minutes = (unit(units, at) - 0x30) * 10 + (unit(units, at + 1) - 0x30)
+  if minutes > 59 {
+    return None
+  }
+  let minutes_text = t[at:at + 2].to_owned()
+  at = at + 2
+  let mut seconds_text : String = "00"
+  let mut fraction = ""
+  if at < length && unit(units, at) == 0x3A {
+    at = at + 1
+    if at + 2 > length ||
+      !is_digit(unit(units, at)) ||
+      !is_digit(unit(units, at + 1)) {
+      return None
+    }
+    let seconds = (unit(units, at) - 0x30) * 10 + (unit(units, at + 1) - 0x30)
+    if seconds > 59 {
+      return None
+    }
+    seconds_text = t[at:at + 2].to_owned()
+    at = at + 2
+    if at < length && unit(units, at) == 0x2E {
+      at = at + 1
+      let begin = at
+      while at < length && is_digit(unit(units, at)) {
+        at = at + 1
+      }
+      if at == begin {
+        return None
+      }
+      fraction = "." + t[begin:at].to_owned()
+    }
+  }
+  Some(("\{hour_text}:\{minutes_text}:\{seconds_text}\{fraction}", at))
+}
+
+///|
+/// Whether `zone` is the ODS date's offset — `Z`, `z`, or a sign, two
+/// hour digits, a colon and two minute digits — or empty (no offset). The
+/// shared parser also reads the basic offset spelling; the format's
+/// lexical space has only the colon form.
+fn zone_shape(zone : String) -> Bool {
+  if zone.length() == 0 {
+    return true
+  }
+  if zone.length() == 1 {
+    return zone[0] == 'Z' || zone[0] == 'z'
+  }
+  if zone.length() != 6 {
+    return false
+  }
+  if zone[0] != '+' && zone[0] != '-' {
+    return false
+  }
+  let units = zone.code_units()
+  if !is_digit(unit(units, 1)) ||
+    !is_digit(unit(units, 2)) ||
+    unit(units, 3) != 0x3A ||
+    !is_digit(unit(units, 4)) ||
+    !is_digit(unit(units, 5)) {
+    return false
+  }
+  let hours = (unit(units, 1) - 0x30) * 10 + (unit(units, 2) - 0x30)
+  let minutes = (unit(units, 4) - 0x30) * 10 + (unit(units, 5) - 0x30)
+  hours <= 23 && minutes <= 59
 }
 
 ///|
@@ -275,77 +339,65 @@ fn take_clock(c : Cursor) -> Int64? {
 /// fraction's digits past the sixth are dropped. A date with neither a
 /// clock nor an offset is a `Day`; every other is the `Instant` it names.
 fn parse_date(text : String, attr : Attr) -> OdsValue raise @types.DataError {
-  let c = cursor(text)
-  let year = match c.fixed(4) {
-    Some(year) => year
-    None => raise attr.refusal("is not a date")
+  let wrong = attr.refusal("is not a date")
+  let t = text.trim().to_owned()
+  if !date_shape(t) {
+    raise wrong
   }
-  if !c.eat(0x2D) {
-    raise attr.refusal("is not a date")
-  }
-  let month = match c.fixed(2) {
-    Some(month) => month
-    None => raise attr.refusal("is not a date")
-  }
-  if !c.eat(0x2D) {
-    raise attr.refusal("is not a date")
-  }
-  let day = match c.fixed(2) {
-    Some(day) => day
-    None => raise attr.refusal("is not a date")
-  }
-  let y = year.to_int64()
-  let m = month.to_int64()
-  let d = day.to_int64()
-  let days = @types.days_from_civil(y, m, d)
-  if @types.date_days_to_civil(days) != (y, m, d) {
-    raise attr.refusal("is not a date")
-  }
-  let mut clock = 0L
-  let next = c.peek()
-  if next == 0x54 || next == 0x74 || next == 0x20 {
-    c.at += 1
-    clock = match take_clock(c) {
-      Some(clock) => clock
-      None => raise attr.refusal("is not a date")
+  let date = t[0:10].to_owned()
+  let rest = t[10:t.length()].to_owned()
+  let normalized = if rest.length() == 0 {
+    date
+  } else if rest[0] == 'Z' || rest[0] == 'z' || rest[0] == '+' || rest[0] == '-' {
+    // A date carrying a zone but no clock is midnight where that zone runs.
+    if !zone_shape(rest) {
+      raise wrong
     }
-  }
-  let mut offset = 0L
-  let mut zoned = false
-  let next = c.peek()
-  if next == 0x5A || next == 0x7A {
-    c.at += 1
-    zoned = true
-  } else if next == 0x2B || next == 0x2D {
-    c.at += 1
-    let west = next == 0x2D
-    let hours = match c.fixed(2) {
-      Some(hours) => hours
-      None => raise attr.refusal("is not a date")
+    "\{date}T00:00:00\{rest}"
+  } else if rest[0] == 'T' || rest[0] == 't' || rest[0] == ' ' {
+    match clock_prefix(t, 11) {
+      Some((clock, end)) => {
+        let zone = t[end:t.length()].to_owned()
+        if !zone_shape(zone) {
+          raise wrong
+        }
+        "\{date}T\{clock}\{zone}"
+      }
+      None => raise wrong
     }
-    if !c.eat(0x3A) {
-      raise attr.refusal("is not a date")
-    }
-    let minutes = match c.fixed(2) {
-      Some(minutes) => minutes
-      None => raise attr.refusal("is not a date")
-    }
-    if hours > 23 || minutes > 59 {
-      raise attr.refusal("is not a date")
-    }
-    offset = (hours * 60 + minutes).to_int64() * 60000000L
-    if west {
-      offset = -offset
-    }
-    zoned = true
-  }
-  if !c.done() {
-    raise attr.refusal("is not a date")
-  }
-  if zoned || clock != 0L {
-    OdsValue::Instant(days * DAY_MICROS + clock - offset)
   } else {
-    OdsValue::Day(days)
+    raise wrong
+  }
+  let moment = @moondate.parse(normalized) catch { _ => raise wrong }
+  ods_value_of(moment, wrong)
+}
+
+///|
+/// The value a date attribute's moment names: a `Day` when no clock — or
+/// only a sub-microsecond fraction — is present, the `Instant` otherwise.
+/// A clock alone is not a date value: the shape check refuses it before
+/// the parser could return one, and this arm keeps the refusal.
+fn ods_value_of(
+  moment : @moondate.Moment,
+  wrong : @types.DataError,
+) -> OdsValue raise @types.DataError {
+  match moment {
+    @moondate.Moment::Day(date~) => OdsValue::Day(date.days().to_int64())
+    @moondate.Moment::Plain(date~, time~) => {
+      let micros = time.nanos() / 1000L
+      if micros == 0L {
+        OdsValue::Day(date.days().to_int64())
+      } else {
+        OdsValue::Instant(date.days().to_int64() * DAY_MICROS + micros)
+      }
+    }
+    @moondate.Moment::Zoned(date~, time~, zone~) =>
+      OdsValue::Instant(
+        date.days().to_int64() * DAY_MICROS +
+        time.nanos() / 1000L -
+        zone.nanos() / 1000L,
+      )
+    @moondate.Moment::Clock(_) => raise wrong
   }
 }
 
@@ -467,14 +519,35 @@ fn parse_clock_text(
   text : String,
   byte : Int32,
 ) -> Int64 raise @types.DataError {
-  let c = cursor(text)
   let wrong = "ods: content.xml byte \{byte}: the text of a time cell, \"\{cut(text, 32)}\", is not a clock reading"
-  let micros = match take_clock(c) {
-    Some(micros) => micros
+  let t = text.trim().to_owned()
+  let normalized = match clock_prefix(t, 0) {
+    Some((clock, end)) => {
+      if end != t.length() {
+        raise bad(wrong)
+      }
+      clock
+    }
     None => raise bad(wrong)
   }
-  if !c.done() {
-    raise bad(wrong)
+  let parsed = Ok(@moondate.parse(normalized)) catch { e => Err(e) }
+  clock_micros_of(parsed, wrong)
+}
+
+///|
+/// The micros a time cell's parsed moment names: a clock reading. A refused
+/// parse or a moment of another shape is not one — the shape check above
+/// rules both out, and the arms keep the refusal explicit.
+fn clock_micros_of(
+  parsed : Result[@moondate.Moment, @moondate.Refused],
+  wrong : String,
+) -> Int64 raise @types.DataError {
+  let moment = match parsed {
+    Ok(m) => m
+    Err(_) => raise bad(wrong)
   }
-  micros
+  match moment {
+    @moondate.Moment::Clock(time~) => time.nanos() / 1000L
+    _ => raise bad(wrong)
+  }
 }

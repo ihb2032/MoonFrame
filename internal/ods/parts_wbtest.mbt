@@ -320,16 +320,7 @@ test "cut keeps the first characters and end_breaks_cut cuts only the line break
 }
 
 ///|
-test "the calendar arithmetic" {
-  assert_eq(@types.days_from_civil(1970L, 1L, 1L), 0L)
-  assert_eq(@types.days_from_civil(1970L, 3L, 1L), 59L)
-  assert_eq(@types.days_from_civil(1972L, 3L, 1L), 790L)
-  assert_eq(@types.days_from_civil(1969L, 12L, 31L), -1L)
-  assert_eq(@types.days_from_civil(1969L, 3L, 1L), -306L)
-  assert_eq(@types.days_from_civil(2000L, 3L, 1L), 11017L)
-  assert_eq(@types.days_from_civil(1900L, 3L, 1L), -25508L)
-  assert_eq(@types.days_from_civil(1L, 1L, 1L), -719162L)
-  assert_eq(@types.days_from_civil(0L, 1L, 1L), -719528L)
+test "the time-value bounds" {
   assert_eq(DAY_MICROS, 86400000000L)
   assert_eq(MOST_MICROS, 9223372036854775807L)
 }

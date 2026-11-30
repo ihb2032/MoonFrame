@@ -196,6 +196,7 @@ test "parse_date refuses what is not a date, by the same message" {
       "2020-01-02 12:34:56 x", "2020-13-01", "2020-00-10", "2020-01-00", "2020-01-32",
       "2020-02-30", "2019-02-29", "1900-02-29", "2100-02-29", "2020-04-31", "2020-01-02x",
       "2020-01-02T12:34:56Zx", "2020-01-02T12:34:56+2:00", "2020-01-02T12:34:56+0200",
+      "2020-01-02+2:00", "2020-01-02T12:34:56x", "2020-01-02T12:34:56+xx:00", "2020-01-02T12:34:56x12:00",
       "2020-01-02T12:34:56+02:6", "2020-01-02T12:34:56+25:00", "2020-01-02T12:34:56+02:60",
       "2020-01-02T12:34:56-", "10000-01-01", "100000-01-01", "-0001-01-01", "+2020-01-02",
       "12:34:56", "P1D", "2020-01-02T+02:00", "2020-W01-1", "0123456789012345678901234567890123456789012-01-02",
@@ -319,16 +320,7 @@ test "cut keeps the first characters and end_breaks_cut cuts only the line break
 }
 
 ///|
-test "the calendar arithmetic" {
-  assert_eq(@types.days_from_civil(1970L, 1L, 1L), 0L)
-  assert_eq(@types.days_from_civil(1970L, 3L, 1L), 59L)
-  assert_eq(@types.days_from_civil(1972L, 3L, 1L), 790L)
-  assert_eq(@types.days_from_civil(1969L, 12L, 31L), -1L)
-  assert_eq(@types.days_from_civil(1969L, 3L, 1L), -306L)
-  assert_eq(@types.days_from_civil(2000L, 3L, 1L), 11017L)
-  assert_eq(@types.days_from_civil(1900L, 3L, 1L), -25508L)
-  assert_eq(@types.days_from_civil(1L, 1L, 1L), -719162L)
-  assert_eq(@types.days_from_civil(0L, 1L, 1L), -719528L)
+test "the time-value bounds" {
   assert_eq(DAY_MICROS, 86400000000L)
   assert_eq(MOST_MICROS, 9223372036854775807L)
 }

@@ -22,6 +22,7 @@ import {
   "ihb2032/MoonFrame/types",
   "moonbit-community/NyaCSV" @nyacsv,
   "moonbitstack/moondb",
+  "moonbitstack/moondate",
   "moonbitlang/mbtexcel/xlsx",
   "moonbitlang/core/compress/gzip",
   "moonbitlang/core/debug",
@@ -40,6 +41,7 @@ import {
   "moonbitlang/core/quickcheck" @gen,
   "ihb2032/MoonFrame/expr",
   "moonbitstack/moondb",
+  "moonbitstack/moondate",
 } for "test"
 
 // `core/compress/gzip` is still marked experimental upstream; the reader's

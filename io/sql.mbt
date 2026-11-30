@@ -130,81 +130,70 @@ fn sql_column(
 /// clock alone is its time of day on the epoch day (the library has no
 /// time-of-day type); a numeric zone offset is normalized to UTC.
 fn parse_sql_time_micros(text : String) -> Int64? {
-  let mut t = text.trim().to_owned()
-  if t.length() > 10 && t[10] == ' ' {
-    t = "\{t[0:10].to_owned()}T\{t[11:t.length()].to_owned()}"
+  let t = text.trim().to_owned()
+  let moment = @moondate.parse(sql_normalized(t)) catch { _ => return None }
+  sql_micros_of(moment)
+}
+
+///|
+/// The micros a SQL time text's moment names: a date at midnight, a
+/// wall-clock reading, or a zoned instant; a clock alone has no date to
+/// sit on (the caller supplies the epoch day before parsing).
+fn sql_micros_of(moment : @moondate.Moment) -> Int64? {
+  match moment {
+    @moondate.Moment::Day(date~) =>
+      checked_sql_micros(date.days().to_int64(), 0L)
+    @moondate.Moment::Plain(date~, time~) =>
+      checked_sql_micros(date.days().to_int64(), time.nanos() / 1000L)
+    @moondate.Moment::Zoned(date~, time~, zone~) =>
+      checked_sql_micros(
+        date.days().to_int64(),
+        time.nanos() / 1000L - zone.nanos() / 1000L,
+      )
+    @moondate.Moment::Clock(_) => None
   }
-  // A clock alone starts at index 2 with ':'; its offset, if any, is then
-  // before the index a full date's clock begins at.
-  let from = if t.length() > 2 && t[2] == ':' { 0 } else { 11 }
-  let mut cut = -1
+}
+
+///|
+/// The text as the shared parser reads it: a clock alone sits on the epoch
+/// day, and an offset whose driver left out the colon (`+05`, `+0530`)
+/// takes one — the spellings moondb's normalized text admits.
+fn sql_normalized(t : String) -> String {
+  let base = if t.length() >= 3 && t[2] == ':' { "1970-01-01T\{t}" } else { t }
+  let from = if base.length() >= 3 && base[2] == ':' { 0 } else { 11 }
+  let mut zone_at = -1
   let mut i = from
-  while i < t.length() {
-    let c = t[i]
-    if c == '+' || c == '-' {
-      cut = i
+  while i < base.length() {
+    let c = base[i]
+    if c == 'Z' || c == 'z' || c == '+' || c == '-' {
+      zone_at = i
       break
     }
     i = i + 1
   }
-  if cut >= 0 {
-    let base = t[0:cut].to_owned()
-    let zone = t[cut:t.length()].to_owned()
-    let wall = match sql_datetime_micros(base) {
-      Some(v) => v
-      None => return None
-    }
-    let offset = match sql_zone_micros(zone) {
-      Some(v) => v
-      None => return None
-    }
-    return Some(wall - offset)
+  if zone_at < 0 || base[zone_at] == 'Z' || base[zone_at] == 'z' {
+    return base
   }
-  sql_datetime_micros(t)
-}
-
-///|
-/// The microsecond count a zone-free SQL date-time text names: a full
-/// timestamp, a date at midnight, or a clock on the epoch day.
-fn sql_datetime_micros(t : String) -> Int64? {
-  match @types.parse_timestamp_micros_opt(t) {
-    Some(v) => return Some(v)
-    None => ()
-  }
-  match @types.parse_timestamp_micros_opt("\{t}T00:00:00") {
-    Some(v) => return Some(v)
-    None => ()
-  }
-  @types.parse_timestamp_micros_opt("1970-01-01T\{t}")
-}
-
-///|
-/// The microseconds a numeric zone offset names: `+HH`, `+HHMM` or
-/// `+HH:MM`, negated for `-`.
-fn sql_zone_micros(zone : String) -> Int64? {
-  if zone.length() < 2 {
-    return None
-  }
-  // The caller split the text at a sign, so the first byte is one.
-  let sign : Int64 = if zone[0] == '-' { -1L } else { 1L }
-  let body = zone[1:zone.length()].to_owned()
-  let flat = body.replace_all(old=":", new="")
-  let value = match @text.parse_decimal_int_opt(flat) {
-    Some(v) => v
-    None => return None
-  }
-  let digits = flat.length()
-  let (hours, minutes) = if digits <= 2 {
-    (value, 0L)
-  } else if digits == 4 {
-    (value / 100L, value % 100L)
+  let head = base[0:zone_at].to_owned()
+  let sign = base[zone_at:zone_at + 1].to_owned()
+  let zone = base[zone_at + 1:base.length()].to_owned()
+  if zone.length() == 2 {
+    "\{head}\{sign}\{zone}:00"
+  } else if zone.length() == 4 {
+    "\{head}\{sign}\{zone[0:2].to_owned()}:\{zone[2:4].to_owned()}"
   } else {
-    return None
+    base
   }
-  if hours > 23L || minutes > 59L {
-    return None
+}
+
+///|
+/// The micros of `days` whole days plus `within_day`, refusing a count the
+/// 64-bit microseconds cannot carry (a date past the representable span).
+fn checked_sql_micros(days : Int64, within_day : Int64) -> Int64? {
+  match @numeric.mul_checked(days, 86_400_000_000L) {
+    Some(day_us) => @numeric.add_checked(day_us, within_day)
+    None => None
   }
-  Some(sign * (hours * 3_600L + minutes * 60L) * 1_000_000L)
 }
 
 ///|

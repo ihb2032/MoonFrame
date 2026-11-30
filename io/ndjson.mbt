@@ -80,6 +80,7 @@ pub fn parse_ndjson_str(
 /// column filter — so a projected read fails on a malformed or non-object line
 /// exactly as a full read does; only a parse error confined to a dropped column
 /// goes unraised — that column is never built.
+#warnings("-deprecated")
 fn parse_ndjson_str_projected(
   content : String,
   options : JsonReadOptions,

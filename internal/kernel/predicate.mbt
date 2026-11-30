@@ -144,7 +144,7 @@ fn try_fast_is_in(
         match m {
           @types.Scalar::Float(v) =>
             if !v.is_nan() {
-              set.add(if v == 0.0 { 0.0 } else { v })
+              set.insert(if v == 0.0 { 0.0 } else { v })
             }
           @types.Scalar::Null => ()
           _ => return None

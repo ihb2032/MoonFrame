@@ -359,6 +359,7 @@ priv struct ColumnPlan {
 /// not a record, a bytes or fixed field without a decimal logical type, a
 /// map field, a union of more than a null and one type, a nanosecond
 /// timestamp, a decimal cell past 34 significant digits).
+#warnings("-deprecated")
 pub fn read_avro_frame(
   bytes : Bytes,
   projection : Array[String]?,

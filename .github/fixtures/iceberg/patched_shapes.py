@@ -420,7 +420,7 @@ def metadata_shapes(base: dict, location: str) -> list:
         ("metadata_leading_dot", lambda: b'{"format-version": .5}', refuses("ParseError", "the metadata is not JSON: Invalid character '.' at line 1, column 19")),
         ("metadata_ident_tail", lambda: b'{"a": nulll}', refuses("ParseError", "the metadata is not JSON: Invalid character 'l' at line 1, column 10")),
         ("metadata_duplicate_key", lambda: b'{"format-version": 2, "format-version": 3}', refuses("ParseError", 'the metadata is not JSON: Duplicate key "format-version" at line 1, column 22')),
-        ("metadata_too_deep", lambda: b'{"format-version": 2, "x": ' + b"[" * 129 + b"]" * 129 + b"}", refuses("ParseError", "the metadata is not JSON: Depth limit exceeded, please increase the max_nesting_depth parameter")),
+        ("metadata_too_deep", lambda: b'{"format-version": 2, "x": ' + b'{"a": ' * 129 + b"0" + b"}" * 129 + b"}", refuses("ParseError", "the metadata is not JSON: Depth limit exceeded, please increase the max_nesting_depth parameter")),
     ]
     return shapes
 

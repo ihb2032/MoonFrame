@@ -29,7 +29,7 @@ permissions:
 # gate (moon check --deny-warn && moon fmt --check && moon info && moon test)
 # first.
 env:
-  MOONBIT_INSTALL_VERSION: "0.10.22+124d61d05"
+  MOONBIT_INSTALL_VERSION: "1.0.0-rc1+3c0520448"
 
 jobs:
   build:

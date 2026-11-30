@@ -398,14 +398,16 @@ pub fn DataFrame::iter2(self : DataFrame) -> Iter2[String, Series] {
   let cols = self.columns
   let len = cols.length()
   let mut i = 0
-  Iter2::new(
-    fn() {
-      guard i < len else { None }
-      let col = cols[i]
-      i += 1
-      Some((col.name(), col))
-    },
-    size_hint=len,
+  Iter2(
+    Iter(
+      fn() {
+        guard i < len else { None }
+        let col = cols[i]
+        i += 1
+        Some((col.name(), col))
+      },
+      size_hint=len,
+    ),
   )
 }
 

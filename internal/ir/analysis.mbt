@@ -26,7 +26,7 @@ pub fn ExprNode::referenced_columns(self : ExprNode) -> @set.Set[String] {
       None => break
       Some(e) => {
         match e {
-          Col(name) => acc.add(name)
+          Col(name) => acc.insert(name)
           _ => ()
         }
         push_children_reversed(stack, e)

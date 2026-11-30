@@ -17,7 +17,7 @@ test "the standalone walk steps an aggregate-all plan" {
 ///|
 test "the risk accumulators fold non-empty stage sets" {
   let stage = @set.Set([])
-  stage.add("ts")
+  stage.insert("ts")
   let below = leaf_acc(stage)
   // Rename moves the family's name; the union folds both spellings.
   let renamed = rename_acc(below, [("ts", "moment")])

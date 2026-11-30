@@ -102,14 +102,16 @@ pub fn Schema::iter2(self : Schema) -> Iter2[String, DataType] {
   let fields = self.fields
   let len = fields.length()
   let mut i = 0
-  Iter2::new(
-    fn() {
-      guard i < len else { None }
-      let field = fields[i]
-      i += 1
-      Some((field.name, field.dtype))
-    },
-    size_hint=len,
+  Iter2(
+    Iter(
+      fn() {
+        guard i < len else { None }
+        let field = fields[i]
+        i += 1
+        Some((field.name, field.dtype))
+      },
+      size_hint=len,
+    ),
   )
 }
 

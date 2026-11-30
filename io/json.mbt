@@ -166,6 +166,7 @@ pub fn parse_json_str(
 /// read fails on malformed input exactly as a full one does; only a parse
 /// error confined to a dropped column or row goes unraised, because those
 /// cells are never built.
+#warnings("-deprecated")
 fn parse_json_str_projected(
   content : String,
   options : JsonReadOptions,

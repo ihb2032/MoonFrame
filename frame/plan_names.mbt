@@ -60,7 +60,7 @@ fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
       Scan(InMemory(df)) => {
         let names = @set.Set([])
         for name in df.columns() {
-          names.add(name)
+          names.insert(name)
         }
         values.push(Some(names))
       }
@@ -92,11 +92,11 @@ fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
                 (Some(r), Some(l)) => {
                   let on_keys = bare_on_key_names(options)
                   let merged = @set.Set([])
-                  r.each(name => merged.add(name))
+                  r.each(name => merged.insert(name))
                   l.each(name => {
                     match
                       left_output_spelling(name, r, on_keys, options.suffix) {
-                      Some(spelling) => merged.add(spelling)
+                      Some(spelling) => merged.insert(spelling)
                       None => ()
                     }
                   })
@@ -118,7 +118,7 @@ fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
                   // direction: it only declines a sink.
                   let on_keys = bare_on_key_names(options)
                   let merged = @set.Set([])
-                  l.each(name => merged.add(name))
+                  l.each(name => merged.insert(name))
                   // A clash-free right column keeps its name; a clashing one is
                   // output under the suffixed spelling only — the exact output
                   // vocabulary, since the joins read this set for positive
@@ -126,7 +126,7 @@ fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
                   r.each(name => {
                     match
                       right_output_spelling(name, l, on_keys, options.suffix) {
-                      Some(spelling) => merged.add(spelling)
+                      Some(spelling) => merged.insert(spelling)
                       None => ()
                     }
                   })
@@ -144,10 +144,10 @@ fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
         let _below = pop_top(values)
         let names = @set.Set([])
         for expr in keys {
-          names.add(expr.output_name())
+          names.insert(expr.output_name())
         }
         for expr in exprs {
-          names.add(expr.output_name())
+          names.insert(expr.output_name())
         }
         values.push(Some(names))
       }
@@ -175,7 +175,7 @@ fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? 
     Select(exprs) => {
       let names = @set.Set([])
       for expr in exprs {
-        names.add(expr.output_name())
+        names.insert(expr.output_name())
       }
       Some(names)
     }
@@ -184,7 +184,7 @@ fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? 
         None => None
         Some(names) => {
           for expr in exprs {
-            names.add(expr.output_name())
+            names.insert(expr.output_name())
           }
           Some(names)
         }
@@ -209,10 +209,10 @@ fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? 
         Some(names) => {
           let dropped = @set.Set([])
           for expr in exprs {
-            dropped.add(expr.output_name())
+            dropped.insert(expr.output_name())
           }
           let kept = @set.Set([])
-          names.each(name => if !dropped.contains(name) { kept.add(name) })
+          names.each(name => if !dropped.contains(name) { kept.insert(name) })
           Some(kept)
         }
       }
@@ -233,7 +233,7 @@ fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? 
       match below {
         None => None
         Some(names) => {
-          names.add(name)
+          names.insert(name)
           Some(names)
         }
       }
@@ -256,7 +256,7 @@ fn bare_on_key_names(options : JoinOptions) -> @set.Set[String] {
   let names = @set.Set([])
   for key in options.on_keys() {
     match key.node() {
-      @ir.ExprNode::Col(name) => names.add(name)
+      @ir.ExprNode::Col(name) => names.insert(name)
       _ => ()
     }
   }
@@ -330,7 +330,7 @@ fn sequential_rename(
   pairs : Array[(String, String)],
 ) -> @set.Set[String]? {
   let out = @set.Set([])
-  names.each(name => out.add(name))
+  names.each(name => out.insert(name))
   // Indexed access rather than a tuple pattern: the coverage reporter's
   // parser cannot parse a tuple pattern in a `for` header, and a source it
   // cannot parse fails the coverage gate.
@@ -344,7 +344,7 @@ fn sequential_rename(
       return None
     }
     out.remove(old_name)
-    out.add(new_name)
+    out.insert(new_name)
   }
   Some(out)
 }

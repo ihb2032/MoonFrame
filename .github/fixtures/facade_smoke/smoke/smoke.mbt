@@ -5,12 +5,14 @@
 // typical pipelines; `moon check` here fails if the facade ever stops
 // re-exporting a symbol a downstream program needs to *name*.
 //
-// The two deliberate extra imports are `@io` for the string-level serialisers
+// The three deliberate extra imports are `@io` for the string-level serialisers
 // (`format_csv` / `parse_csv_str`): the facade intentionally does not
 // re-export that family — building a frame from in-memory text is reached
 // through the `io` package directly — so this fixture mirrors the qualified
-// spelling a facade caller is expected to use for them; and `@fs`, to hand
-// a written file's bytes to the byte-level parser the way a caller would.
+// spelling a facade caller is expected to use for them; `@moondb`, whose
+// `MockDriver` exercises the SQL entries over the caller-supplied driver
+// contract; and `@fs`, to hand a written file's bytes to the byte-level
+// parser the way a caller would.
 //
 // It deliberately chains through the fluent intermediates — `when().then()
 // .otherwise()`, `group_by().agg()`, and their lazy twins — without ever

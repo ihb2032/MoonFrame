@@ -13,7 +13,7 @@
 # matches, or a bump an open PR from a previous run already proposes, is left
 # alone — the run is idempotent.
 #
-# Usage: .github/scripts/open_update_prs.sh [--dry-run]
+# Usage: .github/scripts/open_update_prs.sh [--dry-run] [repo-root]
 #   --dry-run   report what would be proposed and exit; nothing is pushed,
 #               committed, or opened. Exit 0 always.
 # Without it, each proposal is a branch + one conventional commit + a PR whose

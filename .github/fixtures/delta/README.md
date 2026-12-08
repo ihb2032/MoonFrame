@@ -12,7 +12,7 @@ strings with the positions each decodes to or the refusal; and
 `sweep.json`, the reference's answer on every case of the malformed-input
 sweeps, which the tests draw again from the same seeds.
 
-The corpus is in three parts. Twenty-nine tables the reference wrote or
+The corpus is in two parts. Twenty-nine tables the reference wrote or
 that were derived from one it wrote: appends, an overwrite, a delete
 rewritten in place, string, date and mixed partitions, a schema evolution
 between versions, every carried type, nested lists and structs, names and
@@ -40,7 +40,9 @@ beginning and compares both references' answers with the file. A table's
 random identifiers and clock stamps are re-spelled by the generator, so
 the corpus is the same bytes from one `make` to the next, but for the four
 data files of the column-mapped tables, whose column names the writer
-chooses at random; no test reads them.
+chooses at random (excluded from `corpus_digest.py`; `io/delta_test.mbt` still
+reads the readable `mapping_name` table and checks its rows against the
+sidecar).
 
 To regenerate them, from the repository root, in this order:
 

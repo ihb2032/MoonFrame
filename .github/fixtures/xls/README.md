@@ -10,15 +10,18 @@ writer never spells (`syn_*.xls` — the two `RK` spellings it leaves out,
 `LABEL`, `INDEX` and `DBCELL` records, a formula's other cached values, a
 mini stream, a sector size of 4096, a workbook of no sheet); and the
 files broken in one place each (`broken_*.xls`), with the refusal each
-must meet. Two files are no `.xls` at all — a ZIP, and an `.xlsx` — for
-the refusals they must meet.
+must meet — including `broken_zip_container.xls` (a ZIP archive, as an `.xlsx`
+workbook is one, under an `.xls` name) and other non-compound-file inputs.
 
 A sidecar holds what the reference reader itself got from its file: its
 sheets in workbook order, the date mode, and every cell that is not empty.
 Two cells are the generator's word against the reader's and are marked so:
 a formula whose cached value is the blank string, which the reader answers
 as an empty text and the codec as no cell, and a continued `LABEL`
-record, which the reader truncates. `index.json` lists the corpus, and
+record, which the reader truncates; three hand-built workbooks that `xlrd`
+cannot open (`syn_formula_tableop.xls`, `syn_runs_split.xls`, and
+`syn_sector_4096.xls`, marked `reference_opens: false`) also carry the
+generator's expected cells. `index.json` lists the corpus, and
 `sweep.json` records the reference reader's answer on every case of the
 malformed-input test's replacement sweep.
 

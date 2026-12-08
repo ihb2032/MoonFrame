@@ -5,7 +5,7 @@ directory as the reference wrote it — `_versions/`, `data/`, `_deletions/`
 where it has one — a JSON sidecar beside it holding what the reference
 reader answered for it, and `index.json` listing both. The reference is
 [pylance](https://lancedb.github.io/lance/) (pylance 14.0.3, with pyarrow 26.0.1);
-the version is recorded in the generator and in each sidecar's `origin`.
+the pylance version is recorded in `gen_fixtures.py`.
 
 The corpus holds 48 datasets over 228 files (1,120,478 bytes): 34 the
 codec reads — every carried type, nested lists and structs, a

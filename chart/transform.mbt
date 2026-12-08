@@ -37,17 +37,24 @@ pub fn VegaAggField::VegaAggField(
 
 ///|
 /// The emitted JSON object, every set property under its
-/// schema key. The `op` is the aggregate transform's `AggregateFieldOp`
-/// union: the bare-string list (which includes the arg extrema) plus the
-/// two exponential object forms — a bare `"exponential"` string is not in
-/// it, so the exponential variants emit `{"exponential": n}`.
-fn vega_agg_field_emit_json(x : VegaAggField) -> Json {
+/// schema key. When `bare_op` is `false` (the default, for `AggregatedFieldDef`),
+/// `op` is the aggregate transform's `AggregateFieldOp` union: the bare-string
+/// list (which includes the arg extrema) plus the two exponential object forms
+/// — a bare `"exponential"` string is not in it, so the exponential variants
+/// emit `{"exponential": n}`. When `bare_op` is `true` (for
+/// `JoinAggregateFieldDef`), `op` is the plain `AggregateOp` string enum, so
+/// every variant emits its string spelling.
+fn vega_agg_field_emit_json(x : VegaAggField, bare_op~ : Bool = false) -> Json {
   let obj : Map[String, Json] = Map([])
   {
     let v = x.op
-    obj["op"] = match exponential_def_json(v) {
-      Some(json) => json
-      None => Json::string(aggregate_string(v))
+    obj["op"] = if bare_op {
+      Json::string(aggregate_string(v))
+    } else {
+      match exponential_def_json(v) {
+        Some(json) => json
+        None => Json::string(aggregate_string(v))
+      }
     }
   }
   if x.field is Some(v) {
@@ -1077,7 +1084,7 @@ fn vega_join_aggregate_transform_emit_json(
   {
     let v = x.joinaggregate
     obj["joinaggregate"] = Json::array(
-      v.map(fn(e) { vega_agg_field_emit_json(e) }),
+      v.map(fn(e) { vega_agg_field_emit_json(e, bare_op=true) }),
     )
   }
   if x.groupby is Some(v) {

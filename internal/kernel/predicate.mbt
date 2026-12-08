@@ -26,11 +26,11 @@
 /// whose dtype cannot compare with the column raises `TypeMismatch` from
 /// `eval_compare`, exactly as `col.eq(lit(member))` would.
 ///
-/// A `String` / `Bool` / `Int` / `Float` column — or an I64-rider column
-/// (`Date` / `Timestamp` / `Decimal`) whose members all carry the column's
-/// own rider dtype and scale — takes the O(n + m) `try_fast_is_in` fast
-/// path instead; a cross-type comparison (`Int` vs `Float` members) and any
-/// cross-scale rider mismatch stay on the exact general path.
+/// A `String` / `Bool` / `Int` / `Float` / `Date` / `Timestamp` / `Decimal`
+/// column whose members all carry the column's own dtype takes the O(n + m)
+/// `try_fast_is_in` fast path instead (decimal members match by canonical
+/// value through `dec_key_string`); cross-type comparisons (`Int` vs `Float`
+/// members), `Duration`, and nested columns stay on the exact general path.
 pub fn eval_is_in(
   operand : Series,
   members : ArrayView[@types.Scalar],
@@ -58,9 +58,9 @@ pub fn eval_is_in(
 
 ///|
 /// Fast `is_in` for the dtypes where membership is plain equality:
-/// a `String`, `Bool`, `Int`, or `Float` column whose members are **all**
-/// of that same dtype, or an I64-rider column whose members all carry its
-/// rider dtype. Builds an exact membership structure over the (non-null)
+/// a `String`, `Bool`, `Int`, `Float`, `Date`, `Timestamp`, or `Decimal`
+/// column whose members are **all** of that same dtype. Builds an exact
+/// membership structure over the (non-null)
 /// members once, then tests every cell in a single pass — O(n + m) instead
 /// of the general kernel's O(n·m) time and per-member column allocation.
 /// `Some(result)` on that fast path; `None` — deferring to the exact
@@ -217,7 +217,8 @@ fn try_fast_is_in(
 }
 
 ///|
-/// The hash-set membership both dtype-keyed arms of `try_fast_is_in` run:
+/// The hash-set membership the three hash-keyed arms of `try_fast_is_in`
+/// (`Utf8`, `Int`, and `Date` / `Timestamp`) run:
 /// build the set over the members — a null member is skipped, a member whose
 /// dtype is not the column's own abandons the fast path (`None`, deferring to
 /// the exact kernel where cross-type semantics live) — then answer every

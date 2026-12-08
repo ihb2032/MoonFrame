@@ -1,12 +1,11 @@
-// The checked `Int64` arithmetic the decimal dtype rides: a decimal cell's
-// magnitude must stay exact (the dtype's whole point), so every widening
-// step — an add that leaves the range, a multiply, a rescale's shift —
-// either holds or reports `None`, never wraps into a confidently wrong
-// value the way plain `Int64` arithmetic (total, documented as wrapping for
-// the `Int` dtype) would. Each check is one range test on the result,
-// spelled once here beside its siblings; this package is self-contained,
-// so the refusal is an `Option` and the error vocabulary belongs to the
-// kernel that asks.
+// Checked `Int64` arithmetic used by temporal arithmetic, date/timestamp
+// casts, and date/timestamp parsing: every widening step — an add, subtract,
+// or multiply that leaves the `Int64` range — either holds or reports `None`,
+// never wraps into a confidently wrong value the way plain `Int64` arithmetic
+// (total, documented as wrapping for the `Int` dtype) would. Each check is one
+// range test on the result, spelled once here beside its siblings; this package
+// is self-contained, so the refusal is an `Option` and the error vocabulary
+// belongs to the caller that asks.
 
 ///|
 /// The exact sum of two `Int64` magnitudes, or `None` when the sum leaves

@@ -166,8 +166,8 @@ pub fn BatchCursor::capped(self : BatchCursor, cap : Int32) -> BatchCursor {
 ///|
 /// One readable source: a label for the plan renderer and the batched
 /// read itself. Implementations live beside the format they read (io's
-/// CSV / NDJSON / JSON / Parquet drivers); the lazy engine sees only
-/// this record.
+/// CSV / NDJSON / JSON / Parquet / Arrow IPC / ORC / SQL drivers); the lazy
+/// engine sees only this record.
 pub struct ScanDriver {
   /// The format-facing part of the plan label — the format token and the
   /// origin, with the path already escaped (e.g. `CSV "a,b.csv"`). The

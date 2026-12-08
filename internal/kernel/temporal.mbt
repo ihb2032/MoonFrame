@@ -16,8 +16,7 @@
 /// so the folds read the boxed cells and rebuild through the
 /// dtype-carrying constructors, and every widening step is checked — an
 /// instant or difference that leaves `Int64` fails the whole column at
-/// once (`InvalidOperation`, never a wrap), like the decimal
-/// arithmetic's own overflow refusal.
+/// once (`InvalidOperation`, never a wrap).
 fn temporal_arith(
   left : Series,
   right : Series,
@@ -122,7 +121,7 @@ fn temporal_arith(
 
 ///|
 /// The checked instant shift: `a ± d` — the numeric package's own
-/// checked add / subtract / multiply over the microsecond counts.
+/// checked add / subtract over the microsecond counts.
 fn shift_us(a : Int64, d : Int64, add : Bool) -> Int64? {
   if add {
     @numeric.add_checked(a, d)

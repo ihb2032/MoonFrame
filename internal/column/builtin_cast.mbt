@@ -18,8 +18,8 @@
 /// times the microseconds a day holds, checked — a day count whose product
 /// leaves `Int64` raises `ParseError`), and `Timestamp` → `Date` (the
 /// microsecond count floored to whole days, total at every `Int64`). Every
-/// other target — `Bool`, `Null`, `Decimal`, a temporal target from a
-/// non-temporal source — `raise`s `Unsupported`; the `Bool` refusal is
+/// other non-identity target — `Bool`, `Null`, `List`, `Struct`, a temporal
+/// target from a non-temporal source — `raise`s `Unsupported`; the `Bool` refusal is
 /// because the true / false spelling belongs to the read-side probes
 /// (`parse_bool_opt` and friends), and silently guessing an acceptance set
 /// for `1` / `0` / text is a semantic decision no consumer has asked for
@@ -113,9 +113,8 @@ fn BuiltinColumn::cast_date_to_timestamp(
     // of `cast` on a mismatched construction would see.
     F64(_) | Bool(_) | Utf8(_) | Dec(_) =>
       raise @types.DataError::Unsupported("cast from Date")
-    // A nested column casts nowhere: the dispatcher refuses it as a
-    // source (and as a target) before any conversion runs, so the arm
-    // answers that same refusal.
+    // Unreachable through `cast` (only `Date` reaches here); answers the
+    // nested-source refusal defensively.
     List(_) | Struct(_) =>
       raise @types.DataError::Unsupported("cast from \{self.dtype()}")
   }
@@ -140,9 +139,8 @@ fn BuiltinColumn::cast_timestamp_to_date(
     // The unreachable-buffer arm, as above.
     F64(_) | Bool(_) | Utf8(_) | Dec(_) =>
       raise @types.DataError::Unsupported("cast from Timestamp")
-    // A nested column casts nowhere: the dispatcher refuses it as a
-    // source (and as a target) before any conversion runs, so the arm
-    // answers that same refusal.
+    // Unreachable through `cast` (only `Timestamp` reaches here); answers the
+    // nested-source refusal defensively.
     List(_) | Struct(_) =>
       raise @types.DataError::Unsupported("cast from \{self.dtype()}")
   }
@@ -196,6 +194,8 @@ fn[U] BuiltinColumn::cast_cells(
 ///   grouping are rejected, as are leading/trailing whitespace, non-numeric
 ///   suffixes, empty strings, and decimal integers that overflow 64-bit
 ///   `Int64`.
+/// - `Decimal`: truncated towards zero (`Dec128::trunc`), refusing NaN, ±∞,
+///   and values outside `Int64` with `ParseError`.
 ///
 /// An `Int` source never reaches here (the cast entry's identity gate
 /// returns it before dispatch), and neither does a non-numeric I64 rider
@@ -297,9 +297,8 @@ fn BuiltinColumn::to_int(
         0,
         b => I64(b),
       )
-    // A nested column casts nowhere: the dispatcher refuses it as a
-    // source (and as a target) before any conversion runs, so the arm
-    // answers that same refusal.
+    // A nested column only casts to itself (handled by the identity gate in
+    // `cast`); every non-identity target refuses here.
     List(_) | Struct(_) =>
       raise @types.DataError::Unsupported("cast from \{self.dtype()}")
   }
@@ -318,6 +317,7 @@ fn BuiltinColumn::to_int(
 ///   slots return `ParseError`;
 ///   finite values beyond the `Double` range collapse to `±Infinity` per
 ///   IEEE 754.
+/// - `Decimal`: correctly rounded via `Dec128::to_double`.
 ///
 /// A `Float` source never reaches here (the cast entry's identity gate
 /// returns it before dispatch, and the `F64` buffer has no riders), so the
@@ -369,9 +369,8 @@ fn BuiltinColumn::to_float(
       self.cast_cells(@types.DataType::Float, i => a[i].to_double(), 0.0, b => {
         F64(b)
       })
-    // A nested column casts nowhere: the dispatcher refuses it as a
-    // source (and as a target) before any conversion runs, so the arm
-    // answers that same refusal.
+    // A nested column only casts to itself (handled by the identity gate in
+    // `cast`); every non-identity target refuses here.
     List(_) | Struct(_) =>
       raise @types.DataError::Unsupported("cast from \{self.dtype()}")
   }
@@ -433,9 +432,8 @@ fn BuiltinColumn::to_decimal(
         @types.Dec128::nan(),
         b => Dec(b),
       )
-    // A nested column casts nowhere: the dispatcher refuses it as a
-    // source (and as a target) before any conversion runs, so the arm
-    // answers that same refusal.
+    // A nested column only casts to itself (handled by the identity gate in
+    // `cast`); every non-identity target refuses here.
     List(_) | Struct(_) =>
       raise @types.DataError::Unsupported("cast from \{self.dtype()}")
   }
@@ -447,12 +445,11 @@ fn BuiltinColumn::to_decimal(
 /// `Bool(true)` → `"true"`). Null slots get an empty placeholder and
 /// remain null in the validity bitmap.
 ///
-/// Near-total: every dtype has a value-form rendering, so there is no
-/// per-cell failure path (unlike `to_int` / `to_float`, which can fail on
-/// out-of-range or malformed input). The one refusal is the buffer's: a
-/// result whose payload bytes pass the string layout's `2^31 - 1` bound
-/// raises `InvalidOperation` (`Utf8Array::from_strings`'s bound), reachable
-/// only by rendering billions of cells.
+/// Supported sources (`Int`, `Float`, `Bool`, `Decimal`, `String`) have no
+/// per-cell parse failure (unlike `to_int` / `to_float`), raising only on the
+/// string layout's `2^31 - 1` payload bound (`InvalidOperation` from
+/// `Utf8Array::from_strings`); temporal riders are refused by `cast`'s gate,
+/// and nested `List` / `Struct` sources raise `Unsupported` below.
 fn BuiltinColumn::to_string_column(
   self : BuiltinColumn,
 ) -> BuiltinColumn raise @types.DataError {
@@ -485,9 +482,8 @@ fn BuiltinColumn::to_string_column(
       ) raise @types.DataError {
         Utf8(@buffer.Utf8Array::from_strings(b))
       })
-    // A nested column casts nowhere: the dispatcher refuses it as a
-    // source (and as a target) before any conversion runs, so the arm
-    // answers that same refusal.
+    // A nested column only casts to itself (handled by the identity gate in
+    // `cast`); converting one to `String` refuses here.
     List(_) | Struct(_) =>
       raise @types.DataError::Unsupported("cast from \{self.dtype()}")
   }

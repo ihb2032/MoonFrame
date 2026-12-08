@@ -127,10 +127,10 @@ pub fn infer_cells_dtype(cells : Array[@types.Scalar]) -> @types.DataType? {
 }
 
 ///|
-/// Whether the map result cells mix `Int` and `Float` — the one heterogeneity
-/// the engine resolves by promotion (`Int -> Float`, as in `eval_arith` /
-/// `eval_ternary`) rather than by nulling the minority type. `Bool` / `String`
-/// never promote, so a mix involving them is not flagged here.
+/// Whether the map result cells contain both `Int` and `Float` — the one
+/// heterogeneity the engine resolves by promotion (`Int -> Float`, as in
+/// `eval_arith` / `eval_ternary`) rather than by nulling the minority type.
+/// `Bool` / `String` and other dtypes never participate in promotion.
 fn map_mixes_int_and_float(cells : Array[@types.Scalar]) -> Bool {
   let mut has_int = false
   let mut has_float = false
@@ -156,8 +156,9 @@ fn map_mixes_int_and_float(cells : Array[@types.Scalar]) -> Bool {
 /// Promote a mixed `Int`/`Float` cell list to all-`Float` — the engine's
 /// `Int -> Float` unification (as in `eval_arith` / `eval_ternary`) — so the
 /// minority type is promoted rather than nulled by the first-non-null-cell
-/// projection in `infer_cells_dtype`. A mix involving `Bool` / `String` never
-/// promotes and is returned unchanged.
+/// projection in `infer_cells_dtype`. Non-`Int`/`Float` cells are left
+/// untouched (and when `Int` and `Float` are not both present, `cells` is
+/// returned unchanged).
 pub fn promote_mixed_int_float(
   cells : Array[@types.Scalar],
 ) -> Array[@types.Scalar] {

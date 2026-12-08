@@ -4,9 +4,11 @@
 // the one place compressed files change shape: a read whose bytes carry the
 // gzip magic is decompressed before the UTF-8 decode (under the output cap
 // below), and a write to a `.gz`-suffixed path compresses the encoded
-// bytes — every text reader and writer, and the text lazy scans, inherit
-// both through the two choke points below. The parquet reader and writer
-// move raw bytes and are not in this path.
+// bytes — the UTF-8 text readers (CSV, JSON, NDJSON, FWF, HTML), the text
+// writers and sinks, and the text lazy scans inherit both through the two
+// choke points below. Binary/table/SQL formats (and `read_xml`, which handles
+// its own declared encoding after `gunzip_bytes`) move raw bytes outside this
+// path.
 //
 // The per-format suites and the surrogate-refusal corpus cover this shared
 // plumbing end to end (file-backed `read_csv` / `write_csv` / `write_json` /
@@ -18,7 +20,8 @@
 ///|
 /// Read a whole file as a string, mapping a file-system `IOError` to
 /// `DataError::IoError` and a byte sequence that is not UTF-8 to
-/// `DataError::ParseError`. Shared by every `read_*` entry point. A file
+/// `DataError::ParseError`. Shared by the UTF-8 text `read_*` entry points
+/// (CSV, JSON, NDJSON, FWF, HTML, and the text lazy scans). A file
 /// whose first two bytes are the gzip magic (`1f 8b`) is decompressed
 /// first, so a compressed source reads exactly like its plain twin. The
 /// decode is strict on purpose: a lenient decoder merges a stray byte with
@@ -110,8 +113,9 @@ fn gunzip_bytes_capped(
 
 ///|
 /// Write a string to a file, mapping a file-system `IOError` to
-/// `DataError::IoError`. Shared by every `write_*` entry point — io's own
-/// and the chart package's `write_vega_lite`, whose cross-package reach is
+/// `DataError::IoError`. Shared by the text `write_*` / `sink_*` entry points
+/// — io's own text writers and sinks and the chart package's `write_vega_lite`
+/// / `write_vega_html`, whose cross-package reach is
 /// why this is an `#internal(engine)` seam (hidden from the interface,
 /// flagged for downstream callers) rather than package-private: the
 /// unpaired-surrogate refusal below is a guard, and a guard that exists in

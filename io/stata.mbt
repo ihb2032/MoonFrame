@@ -8,10 +8,11 @@
 /// column under its own name. Raises `InvalidOperation` for a column
 /// whose name the format forbids (one to 32 of ASCII letters, digits and
 /// `_`, not opening with a digit, not a word the Stata language reserves,
-/// not repeated), and for a cell the format cannot carry — an integer too
-/// large for the `double` storage to hold exactly, an infinite float, a
-/// date or a timestamp outside its storage, a string cell holding a lone
-/// UTF-16 surrogate; `Unsupported` for a `Duration`, `Decimal`, `List` or
+/// not repeated), for a frame past 32,767 columns, and for a cell the format
+/// cannot carry — an integer too large for the `double` storage to hold
+/// exactly, an infinite float or a finite float with `|v| >= 2^1023`, a date
+/// or a timestamp outside its storage (or a timestamp not on whole
+/// milliseconds), a string cell holding a lone UTF-16 surrogate; `Unsupported` for a `Duration`, `Decimal`, `List` or
 /// `Struct` column; `IoError` for a path that cannot be written. Nothing
 /// is renamed.
 ///

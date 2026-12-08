@@ -23,8 +23,8 @@ priv enum ExcelCell {
 }
 
 ///|
-/// What the number format of style `id` makes of a number: a builtin one
-/// by its id, a custom one by its code.
+/// What `format` makes of a number: a builtin one by its id, a custom one by
+/// its code, or `Plain` when absent.
 fn excel_format(format : @xlsx.NumberFormat?) -> ExcelFormat {
   match format {
     None => Plain

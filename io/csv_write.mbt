@@ -130,10 +130,10 @@ fn without_header(
 ///   transformation prevents spreadsheet applications from interpreting
 ///   such cells as formulas. It does not affect headers, nulls, numbers,
 ///   booleans, or other strings; the default `false` preserves exact output.
-/// - Raises `InvalidOperation` if `options.delimiter` is a double quote or a
-///   line terminator (`\n` / `\r`): those collide with the hard-coded quote
-///   character and the row terminator, so no escaping could make the output
-///   frame fields unambiguously.
+/// - Raises `InvalidOperation` if `options.delimiter` is a double quote, a
+///   line terminator (`\n` / `\r`), a non-BMP character (`> U+FFFF`), or the
+///   BOM (`U+FEFF`): those collide with CSV framing, UTF-16 code-unit
+///   tokenisation, or BOM stripping.
 /// - Raises `InvalidOperation` for an `N×0` frame — rows but no columns — with
 ///   `N > 0`. CSV frames a row by its fields, so a row with no fields is an
 ///   empty line, and an empty line is exactly what the reader skips: such a

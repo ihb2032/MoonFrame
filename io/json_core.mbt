@@ -96,8 +96,8 @@
 /// `projection` narrows which columns are built: `None` builds every column
 /// (the eager `read_*` behaviour), `Some(names)` builds only the columns whose
 /// header name appears in `names`, in first-seen header order, leaving the rest
-/// uninferred and unbuilt — the projection-pushdown path the lazy `scan_ndjson`
-/// source uses. Record validation and header collection run *before* the
+/// uninferred and unbuilt — the projection-pushdown path the lazy `scan_json`
+/// and `scan_ndjson` sources use. Record validation and header collection run *before* the
 /// filter, so a projected read still fails on a non-object record exactly as a
 /// full read does; only a parse error confined to a dropped column goes
 /// unraised, because that column is never built.
@@ -301,7 +301,7 @@ fn duplicate_key_detail(
 }
 
 ///|
-/// Materialise `df` as an array of flat JSON record objects — one
+/// Materialise `df` as an array of JSON record objects — one
 /// `Json::object` per row, keys in column-declaration order, every cell
 /// mapped through `scalar_to_json` (so nulls and non-finite floats land on
 /// JSON `null`). Shared by the records-shaped emitters: `format_json`
@@ -346,7 +346,9 @@ pub fn df_to_json_records(df : @frame.DataFrame) -> Array[Json] {
 /// back — so it is mapped to `null`, keeping the emitted text valid
 /// JSON. `Bool` lands on the `true` /
 /// `false` variants; `String` passes through and is escaped by the
-/// stringifier; `Null` lands on JSON `null`.
+/// stringifier; `Date` / `Timestamp` / `Duration` / `Decimal` become JSON
+/// strings of their `to_string()` rendering; `List` becomes a JSON array and
+/// `Struct` a JSON object (mapped recursively); `Null` lands on JSON `null`.
 fn scalar_to_json(s : @types.Scalar) -> Json {
   match s {
     @types.Scalar::Null => Json::null()

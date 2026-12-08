@@ -456,8 +456,8 @@ fn sql_insert(
 /// A float cell that is NaN or infinite is bound as it is; whether the
 /// database keeps it is the database's own.
 ///
-/// Raises `Unsupported` for a column of a dtype no SQL type holds (a
-/// list or a struct) and `InvalidOperation` for a table name with an
+/// Raises `Unsupported` for a column of a dtype no SQL type holds (`Null`, a
+/// list, or a struct) and `InvalidOperation` for a table name with an
 /// empty part, a frame with no column or past 999 columns, and a decimal
 /// column with a NaN or infinite cell or past the 38-digit window —
 /// each before a statement is sent. A statement the database refuses
@@ -519,7 +519,7 @@ pub fn write_sql(
 /// Read one table whole into a frame — `read_sql` over `SELECT … FROM
 /// table`, the table's parts quoted for the driver's dialect as
 /// `write_sql` quotes them. `columns`, when given, keeps the columns of
-/// those names in the table's own order; one the table does not carry
+/// those names in the order `columns` lists them; one the table does not carry
 /// is the database's own error. The cell mapping and the errors are
 /// `read_sql`'s.
 pub fn read_sql_table(

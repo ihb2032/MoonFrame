@@ -16,9 +16,9 @@
 ///
 /// Each column's dtype follows its cells: `Bool` → `Bool`, `Int` /
 /// `Int64` → `Int`, `Double` → `Float`, `Text` → `String`, `Time` →
-/// `Timestamp` (its ISO-8601 text parsed by the readers' own parser),
-/// `Numeric` → `Decimal` (exact-decimal text into the decimal128
-/// dtype). A column mixing the integer shapes with `Double` answers
+/// `Timestamp` (parsed via `moondate` across ISO date, time, timestamp, and
+/// offset forms), `Numeric` → `Decimal` (exact-decimal text into the
+/// decimal128 dtype). A column mixing the integer shapes with `Double` answers
 /// `Float` — the numeric lattice the CSV reader already uses — while
 /// any other mix refuses naming both shapes; cast one side in the
 /// query. A column of nothing but `Null` answers `String`: no cell
@@ -198,8 +198,8 @@ fn checked_sql_micros(days : Int64, within_day : Int64) -> Int64? {
 
 ///|
 /// One cell as a scalar: the six shapes a frame column carries convert,
-/// the rider texts parse by the readers' own parsers, and the container
-/// shapes refuse naming the shape.
+/// `Time` texts parse through `moondate`, `Numeric` texts parse through
+/// `Dec128::parse_opt`, and the container shapes refuse naming the shape.
 fn sql_cell(
   name : String,
   v : @moondb.Value,
@@ -239,9 +239,8 @@ fn sql_cell(
 }
 
 ///|
-/// The numeric lattice's lifts: a whole column of `Int` cells rewritten
-/// to `Float` (the one widening), and an integer cell lifted on the
-/// spot.
+/// The numeric lattice's widening lift: rewrite every `Int` cell in a column
+/// to `Float` in place.
 fn lift_column(cells : Array[@types.Scalar]) -> Unit {
   for i in 0..<cells.length() {
     let cell = cells[i]

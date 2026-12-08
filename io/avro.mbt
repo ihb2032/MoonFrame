@@ -34,8 +34,8 @@ pub extend AvroCodec with Debug::{to_repr}
 /// stored as encoded). Raises `InvalidOperation` for a column whose name
 /// is not a name an Avro schema allows (letters, digits and `_`,
 /// starting with a letter or `_`), for a decimal column whose integer
-/// digits and scale together pass the 38 an Avro decimal carries, and
-/// for a date outside the `int` it rides; `Unsupported` for a `Null` or
+/// digits and scale together pass the 38 an Avro decimal carries or that holds
+/// a NaN / infinite cell, and for a date outside the `int` it rides; `Unsupported` for a `Null` or
 /// `Duration` column; `IoError` for a path that cannot be written. A
 /// lone UTF-16 surrogate in a string cell is refused, as every text
 /// writer refuses it.
@@ -102,8 +102,9 @@ pub fn read_avro(
 /// - An array → `List` of what its items read as; a record → `Struct`
 ///   of its fields. A field typed `null` alone reads as an all-null
 ///   `String` column.
-/// - A union of a null and one type reads as that type with the nulls;
-///   the null may come first or last.
+/// - A single-branch union reads as its branch type; a two-branch union of
+///   `null` and one type reads as that type with the nulls (the null may come
+///   first or last).
 ///
 /// Raises `ParseError` (`Message`) for bytes that are not a container
 /// that holds together: a file that does not open with the magic, a
@@ -113,10 +114,10 @@ pub fn read_avro(
 /// holds, an index outside its union branches or enum symbols. Raises
 /// `Unsupported` for what the mapping does not carry, each naming the
 /// field: a block codec other than null / deflate / snappy / zstandard, a
-/// top-level schema that is not a record, a `bytes` or fixed field with
-/// no decimal logical type, a map field, a union of more than a null and
-/// one type, a nanosecond timestamp, a duration, a decimal cell past 34
-/// significant digits.
+/// top-level schema that is not a record, an empty record, a `bytes` or fixed
+/// field with no decimal logical type, a map field, a union that is empty or
+/// has two non-null branches or more than two branches, a nanosecond timestamp,
+/// a duration, a decimal cell past 34 significant digits.
 pub fn parse_avro(
   bytes : Bytes,
   projection? : Array[String],

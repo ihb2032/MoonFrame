@@ -9,12 +9,12 @@
 // Taking the predicate as an `Expr` looks like a layering exception, but
 // only its column names and a row-selection callback reach the reader core:
 // the format never learns the expression language, only *which* columns to
-// resolve and which rows survived. Both drivers extract `ScanBatch` through
-// `DataFrame`'s public accessors — the eager cores they wrap still assemble
+// resolve and which rows survived. All three drivers extract `ScanBatch`
+// through `DataFrame`'s public accessors — the eager cores they wrap still assemble
 // a frame (assembly is the `io → frame` edge's remaining job), and the batch
 // is the driver face on the same result.
 //
-// The push-down contract both drivers honour — a pushed-down read differs
+// The push-down contract all three drivers honour — a pushed-down read differs
 // from an eager read only in the work it skips, never in the frame it
 // yields:
 //

@@ -1,6 +1,6 @@
 // Shared per-column dtype inference and typed-column construction for the
 // CSV and JSON readers, and — where no dtype can be pinned — for the
-// readers whose cells are text (the XML reader, through
+// readers whose cells are text (the XML, HTML, and FWF readers, through
 // `probed_text_column`). Both readers walk an abstract "cell source" (a CSV
 // row matrix indexed by column, or a JSON record array indexed by key) and
 // pick the narrowest dtype that accepts every non-null probe, in the same
@@ -19,7 +19,7 @@
 // One-file-one-test exemption: this shared inference skeleton has no
 // dedicated test file of its own. (doc-guard: unresolved) It is covered
 // through the CSV / JSON / NDJSON reader blackbox tests that drive it, and
-// through the XML reader's for `probed_text_column`.
+// through the XML / HTML / FWF readers' tests for `probed_text_column`.
 
 ///|
 const DEFAULT_INFER_SCHEMA_ROWS : Int32 = 100
@@ -60,8 +60,8 @@ fn copy_dtypes(
 /// parse from cell text, and the three rider dtypes a pin can additionally
 /// carry parse through the value-type layer's rider parsers — the text
 /// forms the writers render, read back exactly. Everything else a
-/// `DataType` can name — `Null` — has no read parser, so pinning it is
-/// refused loudly rather than silently ignored. A `Decimal` pin carries no
+/// `DataType` can name — `Null` and `Duration` — has no read parser, so
+/// pinning either is refused loudly rather than silently ignored. A `Decimal` pin carries no
 /// scale parameter any more; its value reader accepts the writers' text
 /// forms and refuses at the first cell that is not one.
 ///
@@ -283,11 +283,10 @@ fn parse_float_opt(s : String, allow_nonfinite : Bool) -> Double? {
 /// converts a non-null cell to `Some(value)` (or `None` when it doesn't fit
 /// the locked-in dtype), and `build` wraps the option array into a
 /// `Series`. Used for the parseable dtypes (`Int` / `Float` / `Bool`) and
-/// the total-constructor rider pins (`Date` / `Timestamp`); the `Decimal`
-/// pin's value reader runs through the dedicated shell below, and the
-/// `String` fallback goes through the near-total
-/// `build_string_column` below (its `render` never fails, so it needs no
-/// `parse` / `err` / `on_parse_error`).
+/// the temporal rider pins (`Date` / `Timestamp`); the `Decimal` pin's value
+/// reader runs through `build_decimal_pin_column` below, and the `String`
+/// fallback goes through the near-total `build_string_column` below (its
+/// `render` never fails, so it needs no `parse` / `err` / `on_parse_error`).
 ///
 /// A non-null cell that `parse` rejects is handled per `on_parse_error`:
 /// `Raise` surfaces `err(i, c)` (the strict default, failing the read),
@@ -464,15 +463,11 @@ fn[Cell] build_inferred_column(
 }
 
 ///|
-/// The `Decimal` pin's own shell — `build_typed_column`'s shape with the
-/// scale-carrying constructor inlined, because that constructor validates
-/// the envelope and is fallible where the shell's builders are total (the
-/// pin decoded only after the same validation accepted the scale, so the
-/// constructor's refusal cannot fire here; the shell exists so the fallible
-/// call sits in a concretely fallible function rather than behind a
-/// swallowed error). A non-null cell whose text the pin cannot express at
-/// the scale — or a JSON value that is not a string — follows
-/// `on_parse_error` like every other locked-in mismatch.
+/// The `Decimal` pin's own column builder: parses each non-null cell's text
+/// via `Dec128::parse_opt` and builds the column with `Series::from_decimals`.
+/// A non-null cell whose text is not a valid decimal — or a JSON value that is
+/// not a string — follows `on_parse_error` like every other locked-in
+/// mismatch.
 fn[Cell] build_decimal_pin_column(
   name : String,
   n : Int32,
@@ -512,8 +507,9 @@ fn[Cell] build_decimal_pin_column(
 ///|
 /// One column of text cells with no dtype pinned, typed by the narrowest
 /// of `Int`, `Float`, `Bool` and `String` that holds every present cell —
-/// the order `infer_dtype` probes in and the CSV reader's default rule (a
-/// `nan` / `inf` spelling is a `Float`), run over every cell at once with
+/// the order `infer_dtype` probes in (with `allow_nonfinite` gating whether
+/// `nan` / `inf` spellings are accepted as `Float`), run over every cell at
+/// once with
 /// each probe's answer kept, so a cell is parsed once per dtype still in
 /// the running, and none is parsed again once the dtype is settled. An
 /// `Int` cell is held widened for `Float` too, so the column can fall

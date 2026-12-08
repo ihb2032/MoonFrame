@@ -293,6 +293,10 @@ test "the json sinks raise the read's own error and refuse what the writers refu
     e => Err(e)
   }
   assert_true(lone_ndjson is Err(@types.DataError::InvalidOperation(_)))
+  let lone_csv = Ok(ignore(@io.sink_csv(lone, "_build/io_sink_lone.csv"))) catch {
+    e => Err(e)
+  }
+  assert_true(lone_csv is Err(@types.DataError::InvalidOperation(_)))
 }
 
 ///|
@@ -335,10 +339,12 @@ test "a read error past the first batch comes before the surrogate refusal" {
 }
 
 ///|
-test "the json sinks compress a .gz path as the writers do" {
+test "the text sinks compress a .gz path as the writers do" {
   let lf = @frame.LazyFrame::LazyFrame(
     @frame.DataFrame::DataFrame([@series.Series::from_ints("v", [1, 2])]),
   )
+  @io.sink_csv(lf, "_build/io_sink_out_gz.csv.gz")
+  assert_eq(@io.read_csv("_build/io_sink_out_gz.csv.gz").shape(), (2, 1))
   @io.sink_json(lf, "_build/io_sink_out_gz.json.gz")
   assert_eq(@io.read_json("_build/io_sink_out_gz.json.gz").shape(), (2, 1))
   @io.sink_ndjson(lf, "_build/io_sink_out_gz.ndjson.gz")

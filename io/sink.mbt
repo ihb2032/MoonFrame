@@ -96,10 +96,14 @@ pub fn sink_parquet(
 /// file is byte-for-byte `format_csv(collect())` for the same options. A
 /// plan that answers no row writes the header alone — with no column at
 /// all, the header's bare line terminator — and nothing at all when
-/// `options.header` is off. Raises the read's own
-/// `DataError` and the writer's own (the delimiter refusal, the
-/// rows-but-no-columns shape), plus the file write's `IoError`. Nothing
-/// is read until the first batch is pulled.
+/// `options.header` is off. The text goes through the file writer `write_csv`
+/// uses: a path ending in `.gz` receives the gzip-compressed encoding, and a
+/// string cell or column name holding an unpaired UTF-16 surrogate is refused
+/// with `InvalidOperation` rather than written as a file the UTF-8 encoding
+/// would corrupt. Raises the read's own `DataError` and the writer's own (the
+/// delimiter refusal, the rows-but-no-columns shape, the lone-surrogate
+/// refusal), plus the file write's `IoError`. Nothing is read until the first
+/// batch is pulled.
 ///
 ///
 /// `partition` writes the plan's rows as files under the directory `path`
@@ -149,9 +153,7 @@ pub fn sink_csv(
       None => break
     }
   }
-  @fs.write_string_to_file(path, rows.to_string()) catch {
-    @fs.IOError(msg) => raise @types.DataError::IoError(msg)
-  }
+  write_text(path, rows.to_string())
 }
 
 ///|

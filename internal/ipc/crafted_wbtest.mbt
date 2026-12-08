@@ -1117,3 +1117,29 @@ test "a reader skips past its last batch without complaint" {
     "Arrow IPC: no record batch is left to read",
   )
 }
+
+///|
+test "a skipped batch reads preceding dictionaries without decoding its own body" {
+  let schema = crafted_schema([encoded_text()])
+  let (dict_buffers, dict_body) = one_byte_cells("ab")
+  let dict = crafted_dictionary(0L, [(2L, 0L)], dict_buffers, dict_body, false)
+  // A first batch whose index buffer holds an out-of-range dictionary
+  // index (99): decoding it refuses, skipping it does not.
+  let broken = crafted_batch(
+    [(1L, 0L)],
+    [(0L, 0L), (0L, 1L)],
+    Bytes::from_array([b'\x63']),
+  )
+  let valid = crafted_batch(
+    [(2L, 0L)],
+    [(0L, 0L), (0L, 2L)],
+    Bytes::from_array([b'\x01', b'\x00']),
+  )
+  let payload = crafted_stream([schema, dict, broken, valid])
+  let reader = open_ipc(payload, None)
+  reader.skip_batch()
+  assert_eq(reader.take_batch()[0].to_scalars().copy(), [
+    @types.Scalar::String("b"),
+    @types.Scalar::String("a"),
+  ])
+}

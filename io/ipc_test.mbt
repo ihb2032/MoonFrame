@@ -529,6 +529,30 @@ test "a refusal confined to a skipped record batch does not surface" {
     e => Err(e)
   }
   assert_true(reaching is Err(@types.DataError::ParseError(_)))
+  // The other side of the window: corrupt the first batch and read only
+  // the last, so the skipped leading batch is stepped over without decoding.
+  let leading = "_build/io_ipc_skipped_leading_refusal.arrow"
+  ipc_batches(leading, ["alpha", "bravo", "charlie"])
+  let lead_bytes = @fs.read_file_to_bytes(leading)
+  let first_at = match lead_bytes.find(b"alpha") {
+    Some(i) => i
+    None => fail("the first batch's text is not in the payload")
+  }
+  @fs.write_bytes_to_file(
+    leading,
+    Bytes::makei(lead_bytes.length(), i => {
+      if i == first_at {
+        b'\xFF'
+      } else {
+        lead_bytes[i]
+      }
+    }),
+  )
+  let after = @io.scan_ipc(leading).tail(2).collect()
+  assert_eq(after.get_column("s").to_scalars().copy(), [
+    @types.Scalar::String("charlie"),
+    @types.Scalar::String("charlie"),
+  ])
 }
 
 ///|

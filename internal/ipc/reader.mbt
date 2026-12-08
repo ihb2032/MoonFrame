@@ -212,9 +212,13 @@ pub fn IpcReader::take_batch(
 /// A reader that skips a batch and then reads one answers the batches
 /// after it exactly as if it had read the skipped one and dropped it.
 pub fn IpcReader::skip_batch(self : IpcReader) -> Unit raise @types.DataError {
-  match self.step() {
-    None => ()
-    Some(_) => ()
+  while self.at < self.events.length() {
+    let event = self.events[self.at]
+    self.at += 1
+    match event {
+      Dictionary(message) => self.read_dictionary(message)
+      Batch(_) => return
+    }
   }
 }
 

@@ -2,7 +2,8 @@
 // the codec in `internal/parquet` (thrift compact metadata, RLE
 // definition levels, PLAIN values, UNCOMPRESSED / SNAPPY / GZIP / ZSTD
 // compression; the RLE_DICTIONARY encoding reads, the writer emits
-// PLAIN). One row group per write, projection pushed into the read.
+// PLAIN). Configurable row-group sizing on write (`row_group_rows~`),
+// projection pushed into the read.
 //
 // Round-trip caveat: the riders interchange by value (DATE, TIMESTAMP as
 // TIMESTAMP_MICROS, DECIMAL over INT64 precision 18 or, past that

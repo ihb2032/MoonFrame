@@ -1,6 +1,8 @@
 // The lazy file sources: `scan_csv` / `scan_ndjson` / `scan_json` /
-// `scan_parquet` build a `LazyFrame` whose leaf is a deferred read of the
-// path, absorbing the projection and first-predicate push-downs. They live
+// `scan_parquet` (with `scan_ipc`, `scan_orc`, and `scan_sql` beside their
+// own readers) build a `LazyFrame` whose leaf is a deferred read of the
+// path, absorbing projection, first-predicate, and (where supported) window
+// push-downs. They live
 // here — beside the reader cores, the options types, and the drivers they
 // defer — while the plan leaf itself belongs to the lazy engine, reached
 // through the `LazyFrame::file_scan` engine seam. The engine keeps the
@@ -53,9 +55,10 @@ pub fn scan_csv(
   path : String,
   options~ : CsvReadOptions = CsvReadOptions::CsvReadOptions(),
 ) -> @frame.LazyFrame {
-  // The one mutable container in the options — the null-token list — is
-  // already copied by `CsvReadOptions::CsvReadOptions(...)`, the only way to build one, so
-  // the captured plan cannot observe a later mutation of the caller's array.
+  // Both mutable containers in the options — `null_values` and `dtypes` — are
+  // already copied by `CsvReadOptions::CsvReadOptions(...)`, the only way to
+  // build one, so the captured plan cannot observe a later mutation of the
+  // caller's array or map.
   // The driver record is plain data: building it reads nothing, so the
   // builder stays total like every other LazyFrame constructor.
   @frame.LazyFrame::file_scan(
@@ -115,8 +118,9 @@ pub fn scan_ndjson(
 /// own columns. The parse itself is never skipped, which is also why this
 /// is not a *streaming* read. A `ParseError` confined to a dropped column
 /// or to a dropped row therefore does not surface, and the surviving cells
-/// and dtypes match an eager read exactly — the contract the other two
-/// scan sources honour, at the granularity this format allows.
+/// and dtypes match an eager read exactly — the contract the other text
+/// scan sources (`scan_csv` / `scan_ndjson`) honour, at the granularity this
+/// format allows.
 ///
 /// `options` defaults to `JsonReadOptions::JsonReadOptions()`, mirroring eager
 /// `read_json`, and is captured into the plan and applied at collect time;

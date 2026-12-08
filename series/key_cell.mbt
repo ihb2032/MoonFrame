@@ -17,10 +17,6 @@
 // Multi-key injectivity is structural on the `frame` side: a tuple `[a, b]`
 // equals only another `[a, b]`, so distinct key tuples never collide the way a
 // naive delimiter-joined string might.
-//
-// One-file-one-test exemption: this internal encoding has no dedicated
-// test file of its own. (doc-guard: unresolved) It is exercised to full coverage through `n_unique`
-// here and the `group_by` / `join` blackbox tests in `frame` that depend on it.
 
 ///|
 /// One cell of a composite key, normalised for hashing / equality. Kept
@@ -146,11 +142,11 @@ pub fn Series::key_cells(self : Series) -> Array[KeyCell] {
 }
 
 ///|
-/// Normalise one key cell to its `KeyCell`. The per-column path reads the
-/// buffer directly (`Series::key_cells`); this single-cell spelling serves
-/// the one consumer that already holds a boxed cell of its own — `mode`'s
-/// windowed reduction, whose cell read is window-indexed rather than
-/// column-whole — so the one caller lives in this package and the
+/// Normalise one key cell to its `KeyCell`. The per-column path reads flat
+/// buffers directly (`Series::key_cells`); this single-cell spelling serves
+/// consumers that already hold a boxed cell — nested `List` / `Struct` cells
+/// inside `Series::key_cells` (and its own recursion) as well as `mode`'s
+/// window-indexed reduction — so every caller lives in this package and the
 /// spelling stays private. The folds' premises are stated on `key_cells`.
 fn key_cell(sc : @types.Scalar) -> KeyCell {
   match sc {

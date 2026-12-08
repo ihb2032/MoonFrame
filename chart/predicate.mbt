@@ -68,9 +68,10 @@ pub fn VegaPredicate::any_of(
 }
 
 ///|
-/// The JSON of a predicate: the expression / parameter reference as an
-/// object, the field comparisons with their optional `timeUnit`, and
-/// the compositions as their arrays. The comparison fields are escaped
+/// The JSON of a predicate: an expression as a bare JSON string, a parameter
+/// reference as `{"param": name}`, the field comparisons with their optional
+/// `timeUnit`, and the compositions as their arrays. The comparison fields are
+/// escaped
 /// like every other field reference (`escape_vega_field`) — a
 /// comparison against a column literally named `a.b` reads that column,
 /// not a nested path. An `Expr` arm stays verbatim: it is Vega

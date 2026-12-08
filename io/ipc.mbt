@@ -78,11 +78,12 @@ fn ipc_codec(compression : IpcCompression) -> @ipc.BodyCodec? {
 /// record batch. `format` picks the framing (the file format by default),
 /// and `compression` the codec every buffer is compressed with — a buffer
 /// the frame does not make shorter is stored as it is. Raises
-/// `InvalidOperation` for what the interchange does not carry: a NaN or
-/// infinite decimal cell, a decimal column whose cells leave the
-/// 38-digit window, or a column name, a struct field name, or a string
-/// cell holding an unpaired UTF-16 surrogate, which has no UTF-8
-/// spelling to write. Raises `IoError` for the file write.
+/// `InvalidOperation` for what the interchange does not carry: a `Null`
+/// column, a `Date` outside the `Int32` day range, a NaN or infinite decimal
+/// cell, a decimal column whose cells leave the 38-digit window, or a column
+/// name, a struct field name, or a string cell holding an unpaired UTF-16
+/// surrogate, which has no UTF-8 spelling to write. Raises `IoError` for the
+/// file write.
 pub fn write_ipc(
   df : @frame.DataFrame,
   path : String,
@@ -135,8 +136,9 @@ pub fn write_ipc(
 ///   projection names.
 /// - `ParseError(Message(...))` for a malformed payload, a buffer that
 ///   does not inflate, or a cell that is not UTF-8.
-/// - `InvalidOperation` for a null column, or a whole payload, past the
-///   cell budget a column is read within (134,217,728 cells).
+/// - `InvalidOperation` for a null column, or a whole payload with chosen
+///   columns, past the cell budget a column is read within (134,217,728 cells),
+///   or a payload whose total row count exceeds `Int32::MAX`.
 /// - `DuplicateColumn(name)` for two chosen columns of one name.
 /// - `IoError` for the file read.
 pub fn read_ipc(

@@ -44,7 +44,8 @@
 /// The absorbed **predicate** starts empty too: the optimizer moves a filter
 /// sitting on the leaf into the node, and the driver then builds the
 /// predicate's columns, prunes the rows, and parses the rest for the survivors
-/// alone (streaming the file itself is still future work). Unlike the
+/// alone (columnar and SQL sources stream batch by batch through `BatchCursor`,
+/// while textual CSV / NDJSON / JSON sources still read whole). Unlike the
 /// in-memory `Scan`, whose narrowing *inserts* a `Select`, a file source
 /// narrows in place by carrying its own projection. The single-array JSON
 /// shape `[{...}]` is another driver on the same file source (`io`'s
@@ -114,7 +115,7 @@ priv enum ScanSource {
 /// (`write_frame_op_label`), the projection requirement (`frame_op_required`),
 /// and the predicate-crossing rule (in `place_filter`'s descent) — so a new verb
 /// adds a `FrameOp` arm to those few functions rather than a variant to every
-/// plan walk (`plan_children`, `execute`, the two optimizer passes, `render`).
+/// plan walk (`plan_children`, `execute`, the optimizer passes and rules, `render`).
 /// `Filter` is a `FrameOp` like the rest; the predicate pass singles it out by
 /// matching `Unary(_, Filter(_))`.
 priv enum FrameOp {

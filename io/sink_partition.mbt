@@ -14,10 +14,9 @@
 ///
 ///   * `key` — the columns a directory is made per distinct value of, one
 ///     level a column: `path/region=Americas/year=2020/…`. A value is
-///     spelled as its cell renders, with the characters a path component
-///     cannot hold written `%XX` — a space, the hive separator `=`, the
-///     escape `%`, a separator, a control character, and every byte outside
-///     ASCII — and a null as `__HIVE_DEFAULT_PARTITION__`. A present value
+///     spelled as its cell renders, keeping only RFC 3986 unreserved ASCII
+///     bytes (`0-9`, `A-Z`, `a-z`, `-`, `.`, `_`, `~`) raw and writing every
+///     other UTF-8 byte as `%XX` — and a null as `__HIVE_DEFAULT_PARTITION__`. A present value
 ///     that spells the null sentinel itself has its first `_` written
 ///     `%5F`, so its directory differs from the null's. `None` (the
 ///     default) makes one directory of `path` itself.
@@ -503,11 +502,11 @@ fn joined(at : String, component : StringView) -> String {
 }
 
 ///|
-/// A key value as one path component: the characters a path cannot hold
-/// written `%XX` in upper-case hex — a space, the separators `/` and `\`,
-/// the hive separator `=`, the escape `%`, the characters Windows forbids
-/// (`: * ? " < > |`), a control character — and every byte of the value's
-/// UTF-8 encoding that is not ASCII, each spelled the same way.
+/// A key value as one path component: RFC 3986 unreserved ASCII bytes
+/// (`0-9`, `A-Z`, `a-z`, `-`, `.`, `_`, `~`) pass through verbatim, and every
+/// other byte of the value's UTF-8 encoding — spaces, path and hive
+/// separators, Windows-forbidden characters, other ASCII punctuation, control
+/// characters, and non-ASCII bytes — is written `%XX` in upper-case hex.
 fn path_component(text : String) -> String raise @types.DataError {
   match @text.find_unpaired_surrogate(text) {
     Some(i) =>

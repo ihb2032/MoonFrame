@@ -17,7 +17,7 @@
 // and a schoolbook limb product stays far inside Int64 (each limb
 // product is below 10^18, the four-term accumulations below 2^63).
 // Intermediates borrow an eight-limb workspace: a full 34-by-34-digit
-// product is 68 digits, and the adder's 33-digit alignment guard fits
+// product is 68 digits, and the adder's 35-digit alignment guard fits
 // with it.
 
 ///|
@@ -783,7 +783,7 @@ pub fn Dec128::ge(self : Dec128, other : Dec128) -> Bool {
 /// Truncate toward zero — the integer part with the fraction dropped,
 /// the magnitude's own digits kept (no rounding); NaN and ±∞ pass
 /// through, and a value in (−1, 0) keeps its sign on the zero (IEEE
-/// trunc's own −0). The `Float → Int` cast reads this before its range
+/// trunc's own −0). The `Decimal → Int` cast reads this before its range
 /// check, the decimal twin of the double's truncating conversion.
 pub fn Dec128::trunc(self : Dec128) -> Dec128 {
   if self.kind != DEC_KIND_FINITE || self.exp >= 0 {
@@ -852,11 +852,11 @@ fn dec_load(d : Dec128) -> FixedArray[Int64] {
 /// Addition. NaN dominates; a like-signed infinity absorbs (opposing
 /// ones make the NaN); a zero operand keeps the addends' finer
 /// exponent (the preferred exponent) and the round-to-nearest zero
-/// sign. Finite pairs align at 33 digits below the coarser exponent —
-/// every digit a 34-digit sum can read, one spare for the carry — the
-/// digits that fall below the alignment folded into the sticky bit. An
-/// exact sum refines to the addends' finer exponent while the format's
-/// 34 digits hold.
+/// sign. Finite pairs align at 35 digits below the coarser exponent —
+/// `DEC_ALIGN_GUARD` digits below the coarser exponent, with fallen digits
+/// tracked as a signed residual (`+1`, `-1`, or `0`) rather than folded into
+/// the sticky bit. An exact sum refines to the addends' finer exponent while
+/// the format's 34 digits hold.
 pub fn Dec128::add(self : Dec128, other : Dec128) -> Dec128 {
   dec_add_sub(self, other, false)
 }

@@ -34,19 +34,19 @@
 // predicate to a side that lacks its column, and a good plan would break
 // (the suffixed spelling may be perfectly live one join up, reading a
 // genuinely clashing column of *that* join). Resolving coalescing here
-// would duplicate frame's `coalesce_key_names` rule on this side of the
-// package boundary; the coalesced key keeps the left spelling either way
-// (already in the left set), and the under-report pays for that boundary
-// with a declined sink no consumer has asked for.
+// would duplicate `coalesce_key_names` for a static analysis pass; the
+// coalesced key keeps the left spelling either way (already in the left set),
+// and the under-report pays for that simplicity with a declined sink no
+// consumer has asked for.
 
 ///|
 /// The column names a plan stage outputs, or `None` when they are not
 /// statically knowable — a file source (its header exists only at collect),
 /// a pivot or unpivot (column selection or names come from data), a
 /// rename_with (its closure is the caller's and the optimizer must not run
-/// it), a
-/// whole-frame reduction (its one output column is the eager verb's to
-/// name), a whole-scope aggregation (its non-key column list exists only on
+/// it), a whole-frame reduction (conservatively treated as unknown here even
+/// though the eager verb preserves the input columns), a whole-scope
+/// aggregation (its non-key column list exists only on
 /// the collected frame), or anything built above one of those. Total, like
 /// every plan walk: plain data work in every arm, over an explicit
 /// post-order value stack (not the call stack) — this walk rides `collect`
@@ -240,8 +240,8 @@ fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? 
     // The reshapers whose output names are data- or collect-shaped: a
     // pivot's column names come from the values it pivots on, an unpivot's
     // index / value split exists only against the collected frame's real
-    // columns, and a whole-frame reduction names its single column at the
-    // eager verb. Each is a `None` the joins read as "this side's names are
+    // columns, and a whole-frame reduction is conservatively treated as
+    // unknown here. Each is a `None` the joins read as "this side's names are
     // unknown — do not split into it".
     Pivot(_, _, _, _) | Unpivot(_, _, _, _) | Reduce(_) => None
   }

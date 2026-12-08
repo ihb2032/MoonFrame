@@ -46,9 +46,11 @@ priv struct IcebergDeletes {
 ///
 /// A position-delete file removes the positions it names from the data
 /// files of its partition whose sequence number is not above its own. An
-/// equality-delete file, a nested column, a column of a type the library
-/// does not carry, a file that names no field id, and a format version
-/// past 3 refuse by name; nothing is approximated.
+/// equality-delete file, a column of a type the library does not carry, a
+/// file that names no field id (or omits a field id on a kept column), and a
+/// format version past 3 refuse by name; a nested column refuses when a
+/// Parquet data file is read (a table with no data files answers its empty
+/// schema). Nothing is approximated.
 ///
 /// Raises `IoError` for a file that cannot be read, `ParseError` for a
 /// malformed metadata file, manifest list, manifest or data file,
@@ -449,7 +451,7 @@ fn iceberg_absent_column(
 
 ///|
 /// The data file's rows without the positions the delete files strike:
-/// those of its partition whose sequence number is not above the data
+/// those of its partition whose sequence number is at or above the data
 /// file's own.
 fn iceberg_without_positions(
   frame : @frame.DataFrame,

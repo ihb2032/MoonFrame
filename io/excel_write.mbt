@@ -4,7 +4,7 @@
 // boolean the sheet keeps; a `Date` and a `Timestamp` as the serial of
 // their day and instant under a date format, so a spreadsheet shows them
 // as dates; and text as text, whatever it spells — a number's look-alike
-// stays text, as it does in a CSV round trip.
+// stays text (unlike a CSV round trip, where numeric-looking text re-infers).
 
 ///|
 /// The rows a sheet holds, its header among them.

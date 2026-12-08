@@ -3,11 +3,11 @@
 // the corpus guard. Reached through `@chart` qualification — part of the
 // deep mirror family the facade deliberately does not re-export.
 //
-// The static arms of the schema's unions are mirrored here; the arms that
-// carry expressions, conditions, or parameter references (ExprRef /
-// Conditional* / ParameterExtent) land with the params stage, so a union
-// whose remaining arm is a plain value exposes that plain value directly
-// (a `Double` where the schema says `number | ExprRef`).
+// The static arms of the schema's unions are mirrored here; per-property
+// expression / condition / parameter-reference arms (ExprRef / Conditional* /
+// ParameterExtent) are deliberately omitted, so a union whose remaining arm is
+// a plain value exposes that plain value directly (a `Double` where the schema
+// says `number | ExprRef`).
 
 ///|
 /// A label-flush setting: the boolean, or a pixel alignment threshold.
@@ -34,8 +34,8 @@ fn vega_label_flush_emit_json(v : VegaLabelFlush) -> Json {
 
 ///|
 /// A label-bound culling setting: the boolean, or a pixel tolerance. The
-/// schema's `Axis.labelBound` union is number / boolean (plus an
-/// expression, which the params stage owns) — there is no `"flush"` arm;
+/// schema's `Axis.labelBound` union is number / boolean (the `ExprRef` arm is
+/// omitted from this static mirror) — there is no `"flush"` arm;
 /// flush alignment is the separate `labelFlush` setting above.
 #derive(Eq, Debug)
 pub(all) enum VegaLabelBound {

@@ -436,8 +436,8 @@ pub extend VegaConcat with Debug::{to_repr}
 
 ///|
 /// Concatenate the given charts; the array is copied, the rest optional.
-/// `columns` is the wrap count of a `Concat` grid (a `VConcat` /
-/// `HConcat` ignores it — their direction fixes the layout).
+/// `align` and `columns` apply to a wrapped `Concat` grid (`VConcat` /
+/// `HConcat` ignore both — their direction fixes the layout).
 pub fn VegaConcat::VegaConcat(
   concat : Array[Chart],
   align? : VegaAlignMode,

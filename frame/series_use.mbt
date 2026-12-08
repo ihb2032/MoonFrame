@@ -7,9 +7,9 @@
 // here. What the `using` import below binds are the pieces that are *not*
 // methods and cannot become them: the types `Series` / `KeyCell` / `ReduceOp`
 // (method coherence pins a type's methods to its own package, but a bare name
-// for the type itself does not come with the import), the shared reduction
+// for the type itself does not come with the import) and the shared reduction
 // projection (`scalars_to_series`, whose first argument is a dtype rather
-// than a column), and the composite-key cell encoding (`key_cell`). Moving
+// than a column). Moving
 // one of those out would mean either handing the storage upward again or
 // importing `series` from a package `series` imports — which the layering
 // guard refuses in both directions.

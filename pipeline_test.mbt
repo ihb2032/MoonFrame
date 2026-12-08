@@ -5,10 +5,10 @@
 // re-export here surfaces as a type error rather than a silent gap in
 // the public surface. The operator verbs and `to_markdown` are methods
 // on `DataFrame`, reached automatically through the `type DataFrame`
-// re-export. The one deliberate exception: the string-level serialisers
-// (`parse_*_str` / `format_*`) are deliberately not re-exported — building a
-// frame from in-memory text is a slice of the surface reached through the io
-// layer directly — so those calls below are io-qualified,
+// re-export. The one deliberate exception: the CSV / JSON / NDJSON string-level
+// serialisers (`parse_*_str` / `format_{csv,json,ndjson}`) are deliberately not
+// re-exported — reached through the io layer directly — so those calls below
+// are io-qualified,
 // and the facade's exact symbol set, that absence included, is pinned by
 // the facade-surface enumeration.
 

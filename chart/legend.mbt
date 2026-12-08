@@ -3,11 +3,11 @@
 // the corpus guard. Reached through `@chart` qualification — part of the
 // deep mirror family the facade deliberately does not re-export.
 //
-// The static arms of the schema's unions are mirrored here; the arms that
-// carry expressions, conditions, or parameter references (ExprRef /
-// Conditional* / ParameterExtent) land with the params stage, so a union
-// whose remaining arm is a plain value exposes that plain value directly
-// (a `Double` where the schema says `number | ExprRef`).
+// The static arms of the schema's unions are mirrored here; per-property
+// expression / condition / parameter-reference arms (ExprRef / Conditional* /
+// ParameterExtent) are deliberately omitted, so a union whose remaining arm is
+// a plain value exposes that plain value directly (a `Double` where the schema
+// says `number | ExprRef`).
 
 ///|
 /// A legend type: discrete symbols or a continuous gradient.

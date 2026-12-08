@@ -176,12 +176,13 @@ fn scan_iso_date(s : String) -> (Int64, Int64, Int64, Int32)? {
 }
 
 ///|
-/// `Some(within_day)` for the clock suffix `HH:MM:SS.ffffff` starting at
-/// `from` — two range-checked digits per field, a literal separator
-/// between each, exactly six fraction digits, then end-of-string or the
-/// one admitted variant, a trailing `Z`; anything else (an offset, a
-/// shorter or longer fraction, a missing field) is `None`. The validated
-/// ranges bound the answer below one day's microseconds.
+/// `Some(within_day)` for the clock suffix `HH:MM:SS[.f{1,6}][Z]` starting at
+/// `from` — two range-checked digits per field, a literal separator between
+/// each, an optional `.` with one to six fraction digits (shorter fractions
+/// right-pad with zeros), then end-of-string or the one admitted variant, a
+/// trailing `Z`; anything else (an offset, a bare `.`, more than six fraction
+/// digits, a missing field) is `None`. The validated ranges bound the answer
+/// below one day's microseconds.
 fn scan_clock(s : String, from : Int32) -> Int64? {
   match scan_two_digits(s, from) {
     None => None
@@ -288,11 +289,9 @@ fn digit_at(s : String, i : Int32) -> Int64? {
 }
 
 ///|
-/// The checked `Int64` push a digit run accumulates by — the digit
-/// carrying its run's sign, so a negative run descends from zero and
-/// lands on `MIN` where the same digits climbed as positives would
-/// overflow — riding the numeric package's own checked multiply and add
-/// (the layering allows the import; this package once carried line copies
+/// The checked `Int64` push a digit run accumulates by — `v * 10 + d` with
+/// overflow checking — riding the numeric package's own checked multiply and
+/// add (the layering allows the import; this package once carried line copies
 /// of both beside them). A `None` is the parser's refusal (a digit run
 /// whose value leaves `Int64`), never a wrap into a confidently wrong
 /// count.

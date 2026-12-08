@@ -86,8 +86,7 @@ fn classify(node : @ir.ExprNode, kids : Array[ExprProps]) -> ExprProps {
     // whose instant leaves the microsecond domain — is *not* this walk's
     // to carry: the walk is dtype-blind (a `Col` names no dtype), so the
     // value fence's temporal risk set decides it
-    // (`expr_has_temporal_checked_op`), the same division of labour the
-    // decimal refusals take below.
+    // (`expr_has_temporal_checked_op`).
     @ir.ExprNode::Binary(op, _, _) => {
       let combined = kids_and(kids)
       {
@@ -327,13 +326,14 @@ fn row_stable(expr : @ir.ExprNode) -> Bool {
 /// serves; per op it says:
 /// `sum` / `count` / `n_unique` always produce a non-null value, and
 /// `mean` / `min` / `max` are pure functions of their group's cells
-/// (null exactly when an all-null group makes them so) — all four cross
+/// (null exactly when an all-null group makes them so) — all six cross
 /// **only over a `row_stable` operand**, because a `sum(col.cast(Int))` or
 /// `sum(col.map(…))` still raises on the cells its operand meets, so a
 /// value-raising operand (a nested `Cast` / `Map`, or an `Agg` /
 /// `LitSeries`) fences the filter above exactly as a top-level cast does.
-/// The sample statistics (`std` / `var` / `median`) and `first` / `last`
-/// stay fenced as a conservative bound — loosening them wants the same
+/// The remaining reductions (`std` / `var` / `median` / `quantile` /
+/// `arg_min` / `arg_max` / `mode` / `first` / `last`) stay fenced as a
+/// conservative bound — loosening them wants the same
 /// argument per op and no consumer has asked for it.
 /// A `cast`'s rejection is value-dependent, as is a
 /// `map`'s opaque closure (null- or raise-valued on the cells it meets);
@@ -414,7 +414,7 @@ fn preserves_row_count(exprs : Array[@expr.Expr]) -> Bool {
 ///|
 /// The `Select` crossing gate the two descending passes share — a selection
 /// a sinking predicate or window may cross is row-stable, row-preserving,
-/// and value-safe over the value fence (decimal or temporal). Stated once
+/// and value-safe over the temporal value fence. Stated once
 /// here because the predicate pass adds its own `reads_only_bare_columns`
 /// test on top and the slice pass takes the gate as is; two hand-spelled
 /// copies of the shared three would be the shape where one pass gains a

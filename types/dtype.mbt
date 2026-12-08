@@ -22,9 +22,11 @@ pub(all) enum DataType {
   String
   /// A calendar date, stored as whole days since the Unix epoch
   /// (`1970-01-01` = day 0, negative for earlier dates) — an `I64` physical
-  /// buffer with date semantics. Not numeric: arithmetic on days is a
-  /// `TypeMismatch`, comparisons / ordering / grouping are date-wise. Readers
-  /// never infer it (an ISO-shaped CSV column arrives as `String`).
+  /// buffer with date semantics. Not numeric: numeric arithmetic on raw days is
+  /// a `TypeMismatch`, while temporal arithmetic (`Date - Date → Duration`,
+  /// `Date ± Duration → Timestamp`) and comparisons / ordering / grouping are
+  /// date-wise. Readers never infer it (an ISO-shaped CSV column arrives as
+  /// `String`).
   Date
   /// A point in time, stored as microseconds since the Unix epoch
   /// (`1970-01-01T00:00:00` = microsecond 0, negative for earlier instants) —
@@ -67,8 +69,9 @@ pub(all) enum DataType {
   /// promoted to `Timestamp` first). Not numeric; ordering / grouping
   /// compare the raw microsecond spans. Renders as an ISO 8601 duration
   /// (days-and-time form, the second's fraction always six digits); the
-  /// readers have no parser for it — a written-back column reads as
-  /// `String`, and a `dtypes` pin refuses it.
+  /// text readers have no parser for it — a written-back CSV / JSON column
+  /// reads as `String`, and a `dtypes` pin refuses it (columnar readers such
+  /// as Arrow IPC, HDF5, and Lance read `Duration` directly).
   Duration
   Null
   /// A variable-length list of values, every cell holding the element
@@ -79,7 +82,8 @@ pub(all) enum DataType {
   /// Not numeric and not summable, so nothing that computes over a cell
   /// reads one: arithmetic, the statistics (`sum` / `mean` / `std` /
   /// `median` / the quantiles), the logical and string verbs, the running
-  /// and rolling arithmetic, and every cast refuse a nested column. What
+  /// and rolling arithmetic, and every non-identity cast refuse a nested
+  /// column (casting to its own dtype is a no-op). What
   /// moves, compares, or keys cells works on it whole:
   ///
   /// - the row verbs — selecting, renaming, filtering on another column,
@@ -156,10 +160,11 @@ pub fn DataType::is_summable(self : DataType) -> Bool {
 /// arm of its own.
 ///
 /// This is one of three dtype-pair gates in the engine, each with its own
-/// semantics: this one (comparison), the arithmetic gate (the `Decimal`
-/// pair's engine route first, then `is_numeric` on both sides —
-/// `numeric_general_pair` in the kernel, no same-dtype clause, so `Date`
-/// does not subtract from `Date`), and the ternary gate (same dtype — now
+/// semantics: this one (comparison), the arithmetic gate (temporal arithmetic
+/// first — `Date - Date`, `Timestamp - Timestamp`, `Date / Timestamp ±
+/// Duration` — then the `Decimal` pair's engine route, then `is_numeric` on
+/// both sides via `numeric_general_pair` in the kernel), and the ternary gate
+/// (same dtype — now
 /// including `Decimal` — or `Int` with `Float` — `eval_ternary`). The
 /// comparison and ternary gates share the same-dtype clause; the
 /// arithmetic gate reads the registry's numeric flag. Changing a row's

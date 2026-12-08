@@ -5,7 +5,7 @@
 // rebuilds through `with_same_schema` alone and borrows `is_identity_perm`
 // besides. Consumers:
 //
-//   - `from_parts_with_fields` ← select / drop / with_columns / reverse
+//   - `from_parts_with_fields` ← select / drop / with_columns / with_row_index
 //     (and, through it, the `from_parts` seam io builds frames from)
 //   - `with_same_schema`       ← the row-window verbs (head / tail / slice /
 //     gather), fill_null, reverse, unique

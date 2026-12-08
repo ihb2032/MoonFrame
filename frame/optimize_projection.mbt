@@ -21,8 +21,8 @@ priv enum ProjStep {
 /// The projection pass: a top-down required-columns analysis that narrows each
 /// scan source — the in-memory source (by inserting a `Select`) and the file
 /// sources (by writing their driver projection) — to the columns its
-/// consumers provably read. The per-node requirement rules are in
-/// the file header; this walks them iteratively — `Visit` computes each child's
+/// consumers provably read. The per-node requirement rules follow below;
+/// this walks them iteratively — `Visit` computes each child's
 /// requirement and schedules its rebuild, the rebuild pops the rebuilt
 /// child(ren) off an explicit value stack — so a deeply nested plan optimizes
 /// without overflowing and aborting (total at any depth). Every narrowing
@@ -38,9 +38,9 @@ priv enum ProjStep {
 ///   and is insensitive to the node's column order and to extra columns.
 ///   Only the two by-name readers originate this: `Select` and
 ///   `Aggregate`, whose outputs are fully determined by their expression
-///   / key lists. The layout-preserving nodes (`Filter` / `Sort` /
-///   `Head` / `Tail` / `Slice`) pass the requirement through, widened by
-///   the columns they read themselves; `WithColumns` subtracts the names
+///   / key lists. The layout-preserving nodes (`Filter` / `Sort` / `TopK` /
+///   `BottomK` / `Head` / `Tail` / `Slice` / `GatherEvery`) pass the
+///   requirement through, widened by the columns they read themselves; `WithColumns` subtracts the names
 ///   its expressions *define* (those need not exist in its input) and
 ///   adds the names they *read*. `Join` splits the requirement across
 ///   its sides by output-name provenance (`join_requirements`, which also
@@ -57,8 +57,8 @@ priv enum ProjStep {
 /// Deliberately deferred: pruning dead expressions from `Select` /
 /// `WithColumns` lists (changes which expressions evaluate, hence which
 /// *errors* a failing plan reports), sinking filters below `Sort`, and
-/// streaming a file source (the reader still tokenises the whole file;
-/// push-down skips the *typed* build of dropped rows, not the read).
+/// streaming textual file sources (CSV / NDJSON / JSON still tokenise the
+/// whole file, where the columnar and SQL sources stream batch by batch).
 fn LogicalPlan::push_projection(
   self : LogicalPlan,
   required : @set.Set[String]?,
@@ -113,7 +113,7 @@ fn LogicalPlan::push_projection(
           // Barrier: the node aggregates every non-key column of whatever its
           // input produces, and the column list exists only at collect — so
           // nothing below it is provably droppable, and the input keeps its
-          // whole output (`None`, the `Join` sides' treatment).
+          // whole output (`None`, the barrier treatment).
           AggregateAll(input, keys, op) => {
             work.push(Rebuild1(c => AggregateAll(c, keys, op)))
             work.push(Visit(input, None))
@@ -130,11 +130,12 @@ fn LogicalPlan::push_projection(
 /// The column requirement a unary `FrameOp` hands its input — the `Unary`
 /// node's half of `push_projection`, so a new unary verb declares its pruning
 /// behaviour here alone. A by-name originator (`Select`) requires exactly what
-/// it reads; the layout-preserving readers (`Filter` / `Sort`) widen the
-/// parent's requirement by their own reads; `WithColumns` subtracts the names
-/// it defines and adds the ones it reads; a pure row window (`Head` / `Tail` /
-/// `Slice`) passes the requirement through unchanged; every other op is a
-/// barrier whose input keeps its whole output (`None`).
+/// it reads; the layout-preserving readers (`Filter` / `Sort` / `TopK` /
+/// `BottomK`) widen the parent's requirement by their own reads; `WithColumns`
+/// subtracts the names it defines and adds the ones it reads; pure row
+/// selectors (`Head` / `Tail` / `Slice` / `GatherEvery`) pass the requirement
+/// through unchanged; every other op is a barrier whose input keeps its whole
+/// output (`None`).
 fn FrameOp::frame_op_required(
   self : FrameOp,
   req : @set.Set[String]?,

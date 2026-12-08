@@ -377,7 +377,7 @@ fn named_reference(name : String) -> String? {
 ///|
 /// The character reference an `&` at `at` names: its text, and where it
 /// ends. `None` when it names none — no digits, no semicolon, a name this
-/// reader does not decode, a name past thirty-one code units — leaving
+/// reader does not decode, a name past thirty-two code units — leaving
 /// the `&` as text.
 fn reference_at(units : ArrayView[UInt16], at : Int32) -> (String, Int32)? {
   let mut i = at + 1
@@ -434,7 +434,7 @@ fn write(st : Reading, text : StringView) -> Unit {
 }
 
 ///|
-/// The document's text from `from` to `upto`, into the cell open last.
+/// The document's text from `from` to `upto`, into every open cell.
 fn flush(st : Reading, text : String, from : Int32, upto : Int32) -> Unit {
   if upto > from {
     write(st, text[from:upto])
@@ -563,8 +563,8 @@ fn start_cell(
 
 ///|
 /// What a start tag does to the tables being read: the table elements
-/// open, close, and group rows and cells; a line break is written into the
-/// cell open last; every other tag is stepped over.
+/// open, close, and group rows and cells; a line break is written into every
+/// open cell; every other tag is stepped over.
 fn start_tag(
   st : Reading,
   name : String,
@@ -608,7 +608,7 @@ fn end_tag(st : Reading, name : String) -> Unit {
 ///|
 /// The tables a document holds, by where each opens, each read to its
 /// last row. The document is walked once: a tag, a comment, or a character
-/// reference ends the text before it, which goes into the cell open last;
+/// reference ends the text before it, which goes into every open cell;
 /// whatever is still open ends with the document.
 fn html_tables(text : String) -> Array[Table] raise @types.DataError {
   let units = text.code_units()
@@ -986,10 +986,11 @@ pub fn read_html(
 ///   values — `Int`, `Float`, `Bool`, then `String` — the CSV reader's
 ///   rule.
 ///
-/// Raises `ParseError` (`Message`) for a text that is not UTF-8, for a
-/// table whose spans would carry its grid past the positions a table's
-/// grid may hold, and for a table nested more than 64 deep; and
-/// `DuplicateColumn(name)` for a header naming one column twice.
+/// Raises `ParseError` (`Message`) for a table whose spans would carry its
+/// grid past the positions a table's grid may hold, and for a table nested
+/// more than 64 deep (`read_html` also raises `ParseError` when file bytes
+/// are not UTF-8); and `DuplicateColumn(name)` for a header naming one column
+/// twice.
 pub fn parse_html(
   text : String,
 ) -> Array[@frame.DataFrame] raise @types.DataError {

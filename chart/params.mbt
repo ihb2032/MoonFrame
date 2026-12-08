@@ -850,12 +850,8 @@ fn vega_params_emit_json(
 }
 
 ///|
-/// The JSON of a conditional encoding: the predicate and, merged in,
-/// the definition it selects. The emitter runs in `encoding_channel`,
-/// which resolves the arm's dtype from the outer channel (the condition
-/// usually re-references the same field) and holds the recursion at one
-/// level — a condition inside a condition is not a shape the schema
-/// reaches.
+/// The JSON of a conditional encoding: `{"test": <predicate>, "value": <value>}`,
+/// selecting a constant JSON value when the predicate holds.
 fn vega_condition_emit_json(c : VegaCondition) -> Json {
   match c {
     When(predicate, value) => {

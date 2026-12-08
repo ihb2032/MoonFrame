@@ -37,9 +37,9 @@ fn chacha8_seeded(seed : Int32) -> @random.Rand {
 /// `n` raises `InvalidOperation` when negative, and — without replacement —
 /// when it exceeds the row count (that many distinct rows
 /// do not exist, and silently returning the whole frame unshuffled would
-/// also disagree with `shuffle`, which permutes); a 0-row frame
-/// samples zero rows (there is nothing to draw — the with-replacement draw
-/// would divide by zero, so it raises exactly when there is a row to draw).
+/// also disagree with `shuffle`, which permutes); a 0-row frame samples zero
+/// rows when `n == 0` or `fraction` is given, and raises `InvalidOperation`
+/// when `n > 0` (with or without replacement — there is no row to draw).
 ///
 /// The schema is unchanged (a row gather), so the same-schema rebuild
 /// applies and the backend follows the gathered content, as after any

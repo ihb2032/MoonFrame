@@ -598,9 +598,10 @@ fn validate_csv_quotes(
 /// on the wrong boundary. A supplementary-plane (non-BMP) delimiter is rejected
 /// too: the tokenizer matches one UTF-16 code unit at a time, so a delimiter
 /// stored as a surrogate pair is never recognised and every cell would merge
-/// into one column on a round-trip. Shared by `format_csv` and the reader so
-/// both refuse the same configurations up front, rejecting them rather
-/// than corrupt a round-trip silently.
+/// into one column on a round-trip. `U+FEFF` (the UTF-8 BOM) is rejected too
+/// because a leading BOM is stripped before parsing. Shared by `format_csv`
+/// and the reader so both refuse the same configurations up front, rejecting
+/// them rather than corrupt a round-trip silently.
 fn validate_csv_delimiter(delimiter : Char) -> Unit raise @types.DataError {
   if delimiter == '"' || delimiter == '\n' || delimiter == '\r' {
     raise @types.DataError::InvalidOperation(

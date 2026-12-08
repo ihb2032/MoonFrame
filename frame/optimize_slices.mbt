@@ -39,9 +39,9 @@ fn LogicalPlan::push_slices(self : LogicalPlan) -> LogicalPlan {
 /// candidate rather than a floor: the two windows compose into one
 /// (`fuse_windows` states the arithmetic) and the descent continues with
 /// the composite. A file scan whose driver pays for a window is no floor
-/// at all: the window absorbs into the leaf (`absorb_window` states the
-/// conditions), the driver applying it as it reads — skipping the row
-/// groups outside it, for a columnar source. Iterative spine descent like
+/// at all: the window absorbs into the leaf directly below, the driver
+/// applying it as it reads — skipping the row groups outside it, for a
+/// columnar source. Iterative spine descent like
 /// `place_filter` — total at any depth.
 fn LogicalPlan::place_slice(
   self : LogicalPlan,

@@ -1,9 +1,9 @@
-// What every string-level reader (CSV / JSON / NDJSON) shares, kept in one
-// place so the formats cannot drift apart: BOM handling (historically CSV
-// stripped the BOM while JSON / NDJSON did not, so a file saved by Excel read
-// cleanly through one format and failed through the others), and the message
-// spelling of a typed source coordinate — the prefix every reader renders a
-// `Row` / `Line` / `Record` location with.
+// What the string-level readers (CSV / JSON / NDJSON / HTML / XML) share,
+// kept in one place so the formats cannot drift apart: BOM handling
+// (historically CSV stripped the BOM while JSON / NDJSON did not, so a file
+// saved by Excel read cleanly through one format and failed through the
+// others), and the message spelling of a typed source coordinate — the prefix
+// the text readers render a `Row` / `Line` / `Record` location with.
 //
 // One-file-one-test exemption: this shared file has no dedicated test file
 // of its own. (doc-guard: unresolved) It is covered through the per-format

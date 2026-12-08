@@ -16,17 +16,16 @@
 // recovered from the number's preserved `repr` (the shared core's
 // large-`Int64` caveat), even though the `@json` number model is `Double`.
 //
-// Reading is lenient about line endings: lines are split on `\n`, a
-// trailing `\r` (CRLF input) is tolerated as JSON whitespace by
-// `@json.parse`, and blank / whitespace-only lines are skipped — so the
-// writer's trailing newline (and any incidental blank lines) round-trip
-// without producing phantom rows.
+// Reading is lenient about line endings: `\r\n` and lone `\r` are normalised
+// to `\n` before splitting on `\n`, and blank / whitespace-only lines are
+// skipped — so CRLF / CR input, the writer's trailing newline, and any
+// incidental blank lines round-trip without producing phantom rows.
 
 ///|
 /// Parse an NDJSON string (one JSON object per line) into a `DataFrame`.
 ///
 /// Pipeline:
-///   1. Split `content` on `\n`. Each non-blank line is parsed with
+///   1. Normalise `\r\n` and `\r` to `\n`, then split `content` on `\n`. Each non-blank line is parsed with
 ///      `@json.parse`; a malformed line surfaces as
 ///      `ParseError(Message("line N: ..."))` (1-based). Blank / whitespace-only
 ///      lines are skipped, so the writer's trailing newline — and any
@@ -51,6 +50,8 @@
 /// - `ParseError(Cell(...))` — a non-null cell does not fit its inferred
 ///   dtype, unless `options.on_parse_error` is `Null`, which downgrades that
 ///   cell to a null instead.
+/// - `InvalidOperation` — `options.dtypes` names a column absent from the
+///   input or pins an unparseable dtype (`Null` / `Duration`).
 /// - Whatever `DataFrame::from_parts` propagates.
 ///
 /// `projection` narrows the read to the named columns — the same knob the
@@ -113,9 +114,9 @@ fn parse_ndjson_str_projected(
   for i, line in lines {
     // Skip blank / whitespace-only lines: the trailing `\n` the writer
     // emits leaves an empty final segment, and hand-written NDJSON may
-    // carry stray blank lines. `@json.parse` tolerates a trailing `\r`
-    // (CRLF) and surrounding spaces as JSON whitespace, so a real
-    // record needs no trimming before parsing.
+    // carry stray blank lines. Line endings are already normalised to `\n`
+    // above, and `@json.parse` ignores surrounding spaces as JSON whitespace,
+    // so a real record needs no trimming before parsing.
     if line.is_blank() {
       continue
     }
@@ -189,7 +190,7 @@ pub fn read_ndjson(
 }
 
 ///|
-/// Render a `DataFrame` as an NDJSON string: one flat JSON object per
+/// Render a `DataFrame` as an NDJSON string: one JSON object per
 /// row, each terminated by `\n` (including the last, matching the CSV
 /// writer's per-row LF). A 0-row frame
 /// renders the empty string.
@@ -200,9 +201,10 @@ pub fn read_ndjson(
 /// `Float` → JSON number, non-finite (`NaN` /
 /// `±Infinity`) → `null` so each line stays valid JSON; `Bool` →
 /// `true` / `false`; `String` → escaped JSON string; `Date` /
-/// `Timestamp` / `Decimal` → JSON string holding the value-form rendering,
-/// which a `dtypes` pin reads back into its rider dtype (inference never
-/// picks these up on its own).
+/// `Timestamp` / `Duration` / `Decimal` → JSON string holding the value-form
+/// rendering (which a `dtypes` pin reads back for `Date` / `Timestamp` /
+/// `Decimal`; inference never picks these up on its own); `List` → JSON array;
+/// `Struct` → JSON object.
 /// Keys appear in
 /// `df.columns()` order, preserved by the linked-hash-map `Map` backing
 /// each record object.

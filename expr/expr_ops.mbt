@@ -138,11 +138,12 @@ pub fn lit_series(series : @series.Series) -> Expr {
 }
 
 ///|
-/// `a + b` — numeric addition. Evaluation rules:
+/// `a + b` — numeric or temporal addition. Evaluation rules:
 /// `Int + Int → Int`, any `Float` operand promotes to `Float`, a
 /// `Decimal` pair stays `Decimal` (an `Int` lifts exactly; a `Float`
-/// promotes the pair to `Float`), a null on either side nulls the output
-/// cell, non-numeric operands are `TypeMismatch`.
+/// promotes the pair to `Float`), `Timestamp + Duration → Timestamp`,
+/// `Date + Duration → Timestamp`, a null on either side nulls the output
+/// cell, and any other operand pair is `TypeMismatch`.
 pub impl Add for Expr with fn add(self, other) {
   Expr::of_node(@ir.ExprNode::Binary(@ir.BinOp::Add, self.node, other.node))
 }
@@ -151,7 +152,9 @@ pub impl Add for Expr with fn add(self, other) {
 pub extend Expr with Add::{add}
 
 ///|
-/// `a - b` — numeric subtraction, same promotion / null rules as `+`.
+/// `a - b` — numeric or temporal subtraction, same promotion / null rules as
+/// `+`, plus `Timestamp - Timestamp → Duration`, `Date - Date → Duration`,
+/// `Timestamp - Duration → Timestamp`, and `Date - Duration → Timestamp`.
 pub impl Sub for Expr with fn sub(self, other) {
   Expr::of_node(@ir.ExprNode::Binary(@ir.BinOp::Sub, self.node, other.node))
 }
@@ -536,8 +539,9 @@ pub fn Expr::ge(self : Expr, other : Expr) -> Expr {
 /// `a.is_in(members)` — a `Bool` column, `true` where the cell equals one of
 /// the literal `members`. Each member is compared exactly as `a.eq(lit(member))`
 /// would — the general path is an OR of `eq` over the set, and a
-/// `String` / `Bool` / `Int` column whose members share its dtype takes an
-/// equivalent single-pass membership test instead: `Int` / `Float`
+/// `String` / `Bool` / `Int` / `Float` / `Date` / `Timestamp` / `Decimal`
+/// column whose members share its dtype takes an equivalent single-pass
+/// membership test instead: `Int` / `Float`
 /// members compare across types exactly (no `2^53` collision), and a member
 /// whose dtype cannot compare with the column raises `TypeMismatch`. A `Null`
 /// member matches nothing (it has no value to equal), an empty set is `false`

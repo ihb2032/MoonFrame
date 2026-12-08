@@ -77,8 +77,9 @@ pub fn Dec128::of_unscaled(
 
 ///|
 /// The unscaled integer a decimal carries under `scale` fraction digits:
-/// its magnitude as a low and a high 64-bit half, and whether it is
-/// negative. The value is lifted by the power of ten the scale names and
+/// its magnitude as a high and a low 64-bit half `(hi, lo, negative)`, and
+/// whether it is negative. The value is lifted by the power of ten the scale
+/// names and
 /// its digits accumulate into 128 bits. `None` when the decimal is not a
 /// finite number, when the lifted value is not a whole number, or when
 /// that whole number needs more than 38 digits — past the precision a

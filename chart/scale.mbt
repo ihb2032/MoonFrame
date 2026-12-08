@@ -3,11 +3,11 @@
 // the corpus guard. Reached through `@chart` qualification — part of the
 // deep mirror family the facade deliberately does not re-export.
 //
-// The static arms of the schema's unions are mirrored here; the arms that
-// carry expressions, conditions, or parameter references (ExprRef /
-// Conditional* / ParameterExtent) land with the params stage, so a union
-// whose remaining arm is a plain value exposes that plain value directly
-// (a `Double` where the schema says `number | ExprRef`).
+// The static arms of the schema's unions are mirrored here; per-property
+// expression / condition / parameter-reference arms (ExprRef / Conditional* /
+// ParameterExtent) are deliberately omitted, so a union whose remaining arm is
+// a plain value exposes that plain value directly (a `Double` where the schema
+// says `number | ExprRef`).
 
 ///|
 /// A scale type, one variant per schema value.
@@ -276,8 +276,6 @@ pub extend VegaTickInterval with Eq::{equal, not_equal}
 pub extend VegaTickInterval with Debug::{to_repr}
 
 ///|
-
-///|
 /// The shared `Step` payload of the tick-interval and nice settings: the
 /// interval string beside its step multiplier, one object.
 fn interval_step_json(interval : VegaTimeInterval, step : Double) -> Json {
@@ -288,7 +286,6 @@ fn interval_step_json(interval : VegaTimeInterval, step : Double) -> Json {
 }
 
 ///|
-/// The JSON of each form, per the schema's union arms.
 /// The JSON of each form, per the schema's union arms.
 fn vega_tick_interval_emit_json(v : VegaTickInterval) -> Json {
   match v {
@@ -551,8 +548,8 @@ fn vega_range_bound_emit_json(v : VegaRangeBound) -> Json {
 /// round, the numeric-typed extras (an exponent, a log base, a symlog
 /// constant), the band geometry (align, paddings), and explicit bins. Each
 /// property is optional; unset ones fall to the runtime's defaults. The
-/// array-carrying ones (`domain` values, `range` values, `bins` values) are
-/// copied at construction and copied again on read.
+/// array-carrying union builders (`VegaDomain`, `VegaRange`, `VegaBins`) copy
+/// their input arrays when constructed through their builder methods.
 #derive(Eq, Debug)
 pub struct VegaScale {
   type_ : VegaScaleType?
@@ -587,9 +584,7 @@ pub extend VegaScale with Eq::{equal, not_equal}
 pub extend VegaScale with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaScale::VegaScale(
   type_? : VegaScaleType,
   domain? : VegaDomain,

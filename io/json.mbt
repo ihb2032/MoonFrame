@@ -284,12 +284,15 @@ pub fn read_json(
 /// - `String` → JSON string (escaping `"`, `\`, control chars via the
 ///   builtin stringifier — we deliberately do **not** roll our own
 ///   escape so any future Unicode spec tweaks land transparently)
-/// - `Date` / `Timestamp` / `Decimal` → JSON string holding the cell's
-///   value-form rendering (ISO calendar text / ISO instant / the decimal
-///   value spelling); the readers never infer these dtypes, so an unpinned
-///   round-trip reads the column back as `String` / `Float` — a `dtypes`
-///   pin reads the string back into its rider dtype, text being the
-///   riders' one carrier in a format with no native type for them.
+/// - `Date` / `Timestamp` / `Duration` / `Decimal` → JSON string holding the
+///   cell's value-form rendering (ISO calendar text / ISO instant / ISO
+///   duration / the decimal value spelling); the readers never infer these
+///   dtypes, so an unpinned round-trip reads the column back as `String` — a
+///   `dtypes` pin reads `Date` / `Timestamp` / `Decimal` strings back into
+///   their rider dtype, text being the riders' one carrier in a format with no
+///   native type for them (`Duration` has no text parser).
+/// - `List` → JSON array of its elements (mapped recursively).
+/// - `Struct` → JSON object of its fields in schema order (mapped recursively).
 ///
 /// Keys appear in the column declaration order, preserved by the
 /// builtin `Map` (linked-hash-map) used for each record object.

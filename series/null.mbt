@@ -8,7 +8,7 @@
 
 ///|
 /// Build the fill buffer for `fill_null`: keep each valid cell, replace
-/// every null slot (`valid[i] == false`) with `v`. The four per-dtype
+/// every null slot (`valid[i] == false`) with `v`. The eight per-dtype
 /// arms share this closure instead of repeating the `mapi` verbatim.
 fn[T] fill_buffer(data : ArrayView[T], valid : Array[Bool], v : T) -> Array[T] {
   data.mapi((i, x) => if valid[i] { x } else { v })

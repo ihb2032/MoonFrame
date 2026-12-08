@@ -588,9 +588,9 @@ pub fn read_xml(
 ///   column of nothing but missing cells is `String`.
 ///
 /// Raises `ParseError` (`Message`) for a document that is not well-formed,
-/// naming the line and column; `Unsupported` for a declared encoding other
-/// than UTF-8, UTF-16, and ISO-8859-1; and `InvalidOperation` for a path
-/// this reader does not take.
+/// naming the line and column, and `InvalidOperation` for a path this reader
+/// does not take (`read_xml` additionally raises `Unsupported` for a declared
+/// byte encoding other than UTF-8, UTF-16, and ISO-8859-1).
 pub fn parse_xml(
   text : String,
   xpath~ : String = ".//row",

@@ -65,7 +65,8 @@ pub fn read_orc(
 /// a PostScript, Footer or stripe footer the file cuts short, a count,
 /// length or offset outside the file or its stripe, a stripe declaring more
 /// rows than its streams can spell, a block that does not decompress, and a
-/// stream that ends inside a value.
+/// stream that ends inside a value. Raises `InvalidOperation` when a read
+/// exceeds the ORC cell budget.
 pub fn parse_orc(
   bytes : Bytes,
   projection? : Array[String],

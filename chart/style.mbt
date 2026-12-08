@@ -31,7 +31,7 @@ fn vega_align_string(v : VegaAlign) -> String {
 }
 
 ///|
-/// A text baseline: the alphabetic default and the three named baselines.
+/// A text baseline: the alphabetic default and the five named baselines.
 #derive(Eq, Debug)
 pub(all) enum VegaBaseline {
   Alphabetic

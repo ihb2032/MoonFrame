@@ -24,8 +24,9 @@
 /// expressed entirely in logical `DataType`s — so exposing it would pin the
 /// physical layout into the public compatibility surface.
 ///
-/// Carries no `Show` / `Debug` / `Eq`: a caller *matches* on a physical tag
-/// (`series`' empty-column dispatch is the only one), and nothing renders or
+/// Carries no `Show` / `Debug` / `Eq`: callers *match* on a physical tag
+/// (`series`' empty-column dispatch and `internal/column`'s cast gate), and
+/// nothing renders or
 /// compares one. Deriving or hand-writing a trait here would publish it —
 /// MoonBit promotes a trait impl's methods to regular methods, so an impl this
 /// package needs to keep visible cannot avoid putting `to_string` / `to_repr` /
@@ -48,11 +49,14 @@ pub(all) enum PhysicalType {
 /// the accessors below, so the row layout can grow (an FFI tag column, cast
 /// targets) without touching a reader.
 priv struct DTypeProfile {
-  /// The `Show` spelling of the dtype (the `display` rendering, e.g. `Date`;
-  /// no dtype is parameterised today, so every row is a literal).
+  /// The `Show` spelling of a flat dtype (the `display` rendering, e.g.
+  /// `Date`); parameterised dtypes (`List` / `Struct`) format their payloads
+  /// in `Show for DataType`.
   display : String
   /// The buffer kind the dtype's columns materialise into; `None` for the
-  /// value-level `Null`, which has no storable representation.
+  /// value-level `Null` (which has no storable representation) and for the
+  /// nested `List` / `Struct` dtypes (which hold child columns rather than a
+  /// single flat buffer).
   physical : PhysicalType?
   /// Whether numeric kernels (arithmetic, sum / mean / std / var / median)
   /// accept the dtype. `Date` is `false`: its `I64` cells are days, and
@@ -174,11 +178,12 @@ fn DataType::dtype_profile(self : DataType) -> DTypeProfile {
 }
 
 ///|
-/// The physical buffer a logical `DataType` needs, or `None` for `Null`. `Null`
-/// deliberately has **no** `PhysicalType`: it is a value-level concept (a
-/// missing cell, `Scalar::Null`), not a storable column kind, which is why a
-/// `Null`-dtype column cannot be built — the storage dispatch reads that as "no
-/// physical backend" rather than a special-cased variant.
+/// The physical buffer a logical `DataType` needs, or `None` for `Null` and
+/// for the nested `List` / `Struct` dtypes. `Null` deliberately has **no**
+/// `PhysicalType`: it is a value-level concept (a missing cell, `Scalar::Null`),
+/// not a storable column kind, which is why a `Null`-dtype column cannot be
+/// built — while `List` / `Struct` store offsets and child columns rather than
+/// a single flat buffer.
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn DataType::physical(self : DataType) -> PhysicalType? {

@@ -636,9 +636,8 @@ pub fn Series::storage(self : Series) -> @column.ColumnStorage {
 ///|
 #coverage.skip
 /// The decimal projection's cell screen: `Some` for a decimal cell,
-/// `None` for anything else. The `_ => None` arm exists for
-/// exhaustiveness — `typed_cells` refuses an off-dtype cell before
-/// this ever sees one, so the arm cannot run.
+/// `None` for anything else — `typed_cells` turns a `None` into the
+/// off-dtype `TypeMismatch` refusal.
 fn dec_cell(cell : @types.Scalar) -> @types.Dec128? {
   if cell is @types.Scalar::Decimal(v) {
     Some(v)

@@ -28,19 +28,20 @@
 // `JoinType` / `JoinOptions`, the HTML `HtmlOptions`, the Chart `ChartKind` /
 // `ChartSpec` / `VegaChannel` and its `VegaType` / `VegaAggregate` /
 // `VegaSort`, …) plus every free function a caller reaches by name — the
-// expression constructors, the frame's column selectors, the io layer's
-// file-level readers and writers, the chart's channel builder, its
-// spec / HTML export, and the plot entry. (The chart package keeps a second, deliberate
-// surface off this facade: the deep Vega mirror family — the
-// spec-object trees behind `@chart.VegaSides` and its kin — is reached
-// through `@chart` qualification alone, the way io's string-level
-// serialisers are; the facade-surface guard pins that line both ways.)
-// The string-level
+// expression constructors, the io layer's readers, writers, scans, and sinks,
+// the chart's channel builder, its spec / HTML export, and the plot entry.
+// (The chart package keeps a second, deliberate surface off this facade: the
+// deep Vega mirror family — the spec-object trees behind `@chart.VegaSides`
+// and its kin — is reached through `@chart` qualification alone, the way io's
+// CSV/JSON/NDJSON string-level serialisers are; the facade-surface guard pins
+// that line both ways.) The CSV / JSON / NDJSON string-level
 // serialisers (`parse_csv_str` / `parse_json_str` / `parse_ndjson_str` /
 // `format_csv` / `format_json` / `format_ndjson`) are deliberately NOT
-// re-exported: building a frame from in-memory text is a slice of the
-// surface, reached through the io layer directly, not part of the first-contact
-// face. (`GroupedDataFrame::agg` is reached the other way —
+// re-exported: building a frame from in-memory CSV / JSON / NDJSON text is a
+// slice of the surface reached through the io layer directly, not part of the
+// first-contact face (whereas `format_xml`, `parse_fwf`, `parse_html`, and
+// `parse_xml` ride the facade beside the byte-level `parse_*` parsers).
+// (`GroupedDataFrame::agg` is reached the other way —
 // by chaining off `group_by`'s return, not by naming the type.)
 // (The text / literal helpers that once lived in the value-type package —
 // `compare_string_lex`, `is_decimal_int_literal`, `format_scalar` — are now
@@ -84,8 +85,8 @@
 // `type LazyFrame` (and its constructor) from the frame block above — the
 // deferred plan is executed by the same engine that owns the eager verbs;
 // its `scan_csv` / `scan_ndjson` / `scan_json` / `scan_parquet` /
-// `scan_ipc` file sources live in the io layer, listed there, beside the
-// readers and drivers they defer.
+// `scan_ipc` / `scan_orc` / `scan_sql` sources live in the io layer, listed
+// there, beside the readers and drivers they defer.
 
 ///|
 pub using @types {

@@ -265,7 +265,7 @@ same way.
   `parse_fwf`'s docstring states the rules and the refusals.
 - **Hold lists and structs** — a column of lists (`DataType::List`) or of
   records (`DataType::Struct`), built with `Series::from_scalars` or read
-  from a JSON field of arrays / objects, and carried whole through the
+  from JSON / NDJSON, Arrow IPC, Avro, ORC, or Lance, and carried whole through the
   row verbs, the comparisons, `sort`, `group_by`, `join`, and `unique`;
   arithmetic, the scalar statistics (`mean` / `std` / …), and casts refuse
   one, while `min` / `max` read the same total order `sort` does. The
@@ -301,10 +301,11 @@ same way.
   `sink_parquet` / `sink_ipc` to the columnar ones — write a plan's result
   straight from its batches without building the collected frame; a text
   sink's file is byte-for-byte its `format_*` rendering of `collect()`.
-  `PartitionBy` turns a sink's target into a directory instead: a
+  `PartitionBy` turns a target of `sink_csv` / `sink_ndjson` / `sink_parquet` /
+  `sink_ipc` into a directory instead (`sink_json` writes a single file): a
   directory a distinct value of the key columns (`region=Americas/`),
   and a file per so many rows.
-- **Join** — the full `inner` / `left` / `right` / `outer` / `cross` matrix on
+- **Join** — the full `inner` / `left` / `right` / `outer` / `cross` / `semi` / `anti` matrix on
   expression keys, e.g.
   `orders.join(customers, JoinOptions::on([col("customer_id")]))` — or, for
   differently-named or derived keys,
@@ -463,12 +464,12 @@ internal/buffer/   the raw buffer primitives — the Arrow validity bitmap and t
 internal/scan/     the scan-driver seam — what one readable source (CSV, NDJSON, JSON, Parquet, Arrow IPC, ORC, SQL) implements so the lazy engine executes, narrows, and renders it format-agnostically
 internal/column/   Arrow-style storage — validity bitmap + Builtin/Numeric backends; wrapped by Series and read by internal/kernel (which packages may name it is enforced by check_layering.sh)
 internal/kernel/   the vectorized expression kernels — Series broadcasting, arithmetic / logic / comparison / string ops, ternary, map, and the dtype inference behind a computed column; called by frame's evaluator
-internal/text/     shared text primitives — lexicographic compare, debug escaping, decimal literal parsing, and the JSON nesting bound
-internal/numeric/  shared numeric primitives — exact Int64/Double comparison and the extremum fold, used from types up through the kernels
+internal/text/     shared text primitives — lexicographic compare, debug escaping, decimal and plain-float literal parsing, Unicode case / whitespace mapping, WTF-8 / surrogate helpers, and the JSON nesting bound
+internal/numeric/  shared numeric primitives — exact Int64/Double comparison, IEEE total double comparison, checked Int64 arithmetic, overflow-safe midpoint, and sum / Welford / extremum folds, used from types up through the kernels
 internal/order/    shared position primitives — the stable index sort behind every sort, and the row-count clamp behind every head / tail / limit
 internal/wire/     the shared wire primitives — the 64-bit LEB128 varint and its zigzag, read by every binary metadata parser
 internal/ir/       module-internal expression AST — ExprNode + the operator tags, walked by the engine
-internal/parquet/  the native parquet codec — thrift compact metadata, RLE definition levels, PLAIN and dictionary values, snappy / gzip page bodies; wrapped by io's read / write / scan_parquet
+internal/parquet/  the native parquet codec — thrift compact metadata, RLE definition levels, PLAIN and dictionary values, snappy / gzip / ZSTD (read) page bodies; wrapped by io's read / write / scan / sink_parquet
 internal/ipc/      the native Arrow IPC codec — hand-written FlatBuffers metadata, the stream and file framings, dictionary batches, LZ4 / Zstandard buffer compression; wrapped by io's read / write / scan_ipc
 internal/avro/     the native Avro codec — the JSON schema with its logical types, the zigzag binary encoding, and the file's blocks under null / deflate / snappy / zstandard; wrapped by io's read / write_avro
 internal/stata/    the native Stata codec — the binary and tagged headers of releases 113 to 119, the row-major data block, and the long-string table; wrapped by io's read / write_stata
@@ -485,8 +486,8 @@ internal/hdf5/     the native HDF5 container reader — the superblock, object h
 internal/lance/    the native Lance dataset reader — the manifest of the current version, its schema and fragment list, each data file's footer, pages and encodings (mini-block, full zip, constant; flat, variable, bit-packed, run-length, FSST, dictionary, general LZ4 / zstandard), and the Arrow and Roaring deletion files; read by io's read_lance
 series/     Series + column-level stats + the shared reduction / rebuild / key-cell kernels
 expr/       opaque Expr handle — constructors, operators, when/then/otherwise builders, to_string rendering
-frame/      DataFrame + the operators (usually one per file) + group_by + join + the expression evaluator (with_columns / select / filter / agg) + to_markdown / to_html + the deferred query plan (LazyFrame builders, collect / explain, predicate + projection pushdown)
-io/         CSV (NyaCSV-backed), fixed-width, JSON, NDJSON, Parquet, Arrow IPC, Avro, Excel (.xlsx read / write, .xlsm / .ods / .xls read), Stata read / write, XML read / write, HTML read, SAS transport read / write, SAS data-set read, SPSS read, ORC read / scan, Iceberg read, Delta Lake read, HDF5 read, Lance read + SQL over the moondb contract (read, write, scan) + their options types + the lazy scan sources (scan_csv / scan_ndjson / scan_json / scan_parquet / scan_ipc / scan_orc / scan_sql)
+frame/      DataFrame + the operators (usually one per file) + group_by + join + the expression evaluator (with_columns / select / filter / agg) + to_markdown / to_html / to_latex + the deferred query plan (LazyFrame builders, collect / collect_batches / explain, slice + predicate + projection pushdown and rewrite rules)
+io/         CSV (NyaCSV-backed), fixed-width, JSON, NDJSON, Parquet, Arrow IPC, Avro, Excel (.xlsx read / write, .xlsm / .ods / .xls read), Stata read / write, XML read / write, HTML read, SAS transport read / write, SAS data-set read, SPSS read, ORC read / scan, Iceberg read, Delta Lake read, HDF5 read, Lance read + SQL over the moondb contract (read, write, scan) + their options types + the lazy scan sources (scan_csv / scan_ndjson / scan_json / scan_parquet / scan_ipc / scan_orc / scan_sql) and sinks (sink_csv / sink_json / sink_ndjson / sink_parquet / sink_ipc + PartitionBy)
 chart/      Vega-Lite v6 typed mirror — the plot(df) fluent chain over plain column names, ChartSpec mark-named builders over VegaChannel (field / constant / datum), the Chart composition layer, the guide trees (scale / axis / legend / header / projection / title), transforms, parameters, and the VegaConfig theme, format_vega_lite / write_vega_lite, a golden corpus schema-walked in CI (shares io's JSON cell conventions)
 moonframe.mbt   the root package — facade over the public API (fluent-chain intermediates stay in their sub-packages)
 ```

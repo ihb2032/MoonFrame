@@ -121,7 +121,7 @@ fi
 #   .github/scripts/     these scripts quote the format
 #
 # A third-party version is not a release of this project, and each kind is
-# recognised by a token the line already carries — see `third_party` below. Add
+# recognised by a token the line already carries — see `third_party_masks` below. Add
 # a line there when a new dependency's version arrives, so the exclusion is a
 # decision someone wrote down. A line that must name a *past* release of this
 # project takes the shared `doc-guard: historical` marker.
@@ -220,7 +220,7 @@ if [ -n "$stray" ]; then
   printf '  numbers to reconcile, so describe `main` and the facade surface\n'
   printf '  instead. A line about a past release takes\n'
   printf '  `doc-guard: historical`; a third-party version needs a line in this\n'
-  printf '  script'"'"'s `third_party` list.\n'
+  printf '  script'"'"'s `third_party_masks` list.\n'
   fail=1
 fi
 

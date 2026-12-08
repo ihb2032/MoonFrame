@@ -1,5 +1,5 @@
 # The registered wildcard arms over dtype-carrying enums, one line per
-# enclosing function: `path function-name reason`. A wildcard not listed here
+# wildcard arm: `path function-name reason`. A wildcard not listed here
 # fails check_dtype_wildcards.py — register it with its reason, or make the
 # match exhaustive. Adding a dtype makes this file the review list: every line
 # below is a place a new variant falls into silently, and its reason says why

@@ -22,9 +22,17 @@ Source-level note:
 - Arrow IPC joins the facade: `read_ipc` / `parse_ipc` / `write_ipc`,
   `scan_ipc` / `sink_ipc`, and the option types `IpcCompression` /
   `IpcFormat` their optional parameters take. No existing call changes.
-- `write_sql`, `read_sql_table`, and `scan_sql` join the facade, over the
-  moondb contract `read_sql` already rides, with the option enum
-  `SqlIfExists` that `write_sql` takes. No existing call changes.
+- `LazyFrame::collect_batches` (with `BatchStream`), the lazy sinks
+  `sink_csv` / `sink_json` / `sink_ndjson` / `sink_parquet`, and `PartitionBy`
+  join the facade (`sink_ipc` is listed with Arrow IPC above). No existing call
+  changes.
+- `read_sql`, `write_sql`, `read_sql_table`, and `scan_sql` join the facade,
+  over the moondb contract, with the option enum `SqlIfExists` that `write_sql`
+  takes. No existing call changes.
+- Fixed-width files join the facade: `read_fwf` / `parse_fwf` and
+  `FwfReadOptions`. No existing call changes.
+- `DataFrame::to_latex` and `LatexOptions` join the facade. No existing call
+  changes.
 - Excel joins the facade: `read_excel` / `parse_excel` / `excel_sheets` /
   `write_excel`, and the option types `ExcelReadOptions` /
   `ExcelWriteOptions` their optional parameters take. No existing call
@@ -43,8 +51,8 @@ Source-level note:
 - SPSS system files join the facade: `read_spss` / `parse_spss`, read
   only, over packages the module already depends on. No existing call
   changes.
-- ORC files join the facade: `read_orc` / `parse_orc`, read only, over
-  packages the module already depends on. No existing call changes.
+- ORC files join the facade: `read_orc` / `parse_orc` / `scan_orc`, read only,
+  over packages the module already depends on. No existing call changes.
 - Iceberg tables join the facade: `read_iceberg`, read only, over
   packages the module already depends on. No existing call changes.
 - Delta Lake tables join the facade: `read_delta`, read only, over
@@ -53,12 +61,14 @@ Source-level note:
   packages the module already depends on. No existing call changes.
 - Lance datasets join the facade: `read_lance`, read only, over packages
   the module already depends on. No existing call changes.
-- MoonFrame depends on `gaato/lz4`, `gaato/zstd`, `gaato/snappy`,
-  `gaato/crc`, `moonbit-community/flate`, and `Milky2018/xml`: the LZ4 /
+- MoonFrame adds dependencies on `moonbitstack/moondb`, `moonbitstack/moondate`,
+  `moonbitlang/mbtexcel`, `gaato/lz4`, `gaato/zstd`, `gaato/snappy`,
+  `gaato/crc`, `moonbit-community/flate`, and `Milky2018/xml`: the SQL
+  interface, the date/time parser, the Excel workbook library, the LZ4 /
   Zstandard / snappy codecs, the CRC-32 behind a snappy block's checksum,
   the raw DEFLATE an Avro block goes through, and the event reader and
-  escaper the XML interchange rides — the last declaring no backends and
-  asking for none. The three codecs declare the backends they build for,
+  escaper the XML interchange rides. `gaato/lz4`, `gaato/zstd`, `gaato/snappy`,
+  `gaato/crc`, and `moonbitlang/mbtexcel` declare the backends they build for,
   and `moon` asks a package that depends on one declaring them to declare
   its own: MoonFrame's packages name the set `moon.mod` already names,
   and a package importing the facade is asked the same — one

@@ -50,8 +50,9 @@ libraries — not a derivative work of either codebase.
   literal and regex matching (`str_contains` / `str_replace` / `str_replace_all`
   take `literal?`; `str_extract` / `str_count_matches` are regex-only), and the
   `map_elements` / `map_batches` / `map_many` UDF escape hatch, the
-  `dt_*` Date components (`dt_year` / `dt_month` / `dt_day` /
-  `dt_day_of_week`, the ISO weekday), and the distinct family
+  `dt_*` Date and Timestamp components (`dt_year` / `dt_month` / `dt_day` /
+  `dt_day_of_week`, the ISO weekday, plus the `Timestamp`-only clock methods
+  `dt_hour` / `dt_minute` / `dt_second` / `dt_microsecond`), and the distinct family
   (`unique_counts` / `is_first_distinct` / `is_last_distinct` / `mode`,
   the last tie-broken first-appearance where Polars lists every tied
   value). Per-operator
@@ -95,7 +96,7 @@ libraries — not a derivative work of either codebase.
   (`maintain_order=True`), dedups on a column subset when given one, and takes
   Polars' `keep` strategies (`First` / `Last` / `None`).
 - **Lazy file sources** — `scan_csv` / `scan_ndjson` / `scan_json` (and the
-  columnar `scan_parquet` and `scan_orc`, covered below) with
+  columnar `scan_parquet`, `scan_ipc`, and `scan_orc`, covered below) with
   both projection and predicate pushdown into the reader. The pushdowns
   prune the *assembly* — only the consumed columns are built, and only the
   surviving rows' cells are parsed past the predicate's own columns. Two
@@ -212,8 +213,9 @@ here today:
   `+` / `-` / `*` / `/` and `sum` over the engine's exact-then-round
   arithmetic, `round` the quantize, a `Float` operand promoting to
   `Float`), and the two nested dtypes `List(element)` / `Struct(schema)`:
-  a column of lists or of records, built from values or read from JSON
-  and carried whole — sorted, compared, grouped, and joined by the rules
+  a column of lists or of records, built from values or read from JSON /
+  NDJSON, Arrow IPC, Avro, ORC, or Lance and carried whole — sorted, compared,
+  grouped, and joined by the rules
   the dtype's docstring states — where Polars also computes into one.
   Still missing: `Categorical`, and the expressions that build a nested
   column from scalar cells (`str.split` into a list, a struct's field
@@ -241,10 +243,10 @@ here today:
   across the boundaries, and row-global verbs (a sort, an aggregation, a
   join) materialise —
   `LazyFrame::collect_batches` hands the batches to the consumer as they
-  answer, and `sink_parquet` / `sink_csv` / `sink_json` / `sink_ndjson` turn
-  the same stream to a file (one row group per batch; the exact
-  `format_csv` / `format_json` / `format_ndjson` bytes), so a plan ending
-  in flow verbs runs in bounded memory. `sink_parquet` / `sink_csv` /
+  answer, and `sink_parquet` / `sink_ipc` / `sink_csv` / `sink_json` /
+  `sink_ndjson` turn the same stream to a file (one row group or record batch
+  per batch; the exact `format_csv` / `format_json` / `format_ndjson` bytes),
+  so a plan ending in flow verbs runs in bounded memory. `sink_parquet` / `sink_csv` /
   `sink_ipc` / `sink_ndjson` take a `PartitionBy` beside the path, as
   Polars' sinks take its partitioning configuration: the rows go to
   files under a directory, one a distinct value of the key columns
@@ -488,7 +490,7 @@ here today:
 - **HDF5** — `read_hdf` reads a table a pandas `HDFStore` file holds under
   the appendable table layout, as pandas' `read_hdf` does over PyTables;
   Polars' I/O reference carries no HDF5 entry. The format is read only
-  here, as in both — pandas' `to_hdf` is not wrapped. A table's columns
+  here (where pandas also offers `to_hdf`, nothing is written here). A table's columns
   read in the frame's own order and its rows positionally: the index
   columns the file stores beside them are not read, where pandas answers
   them as an index. An integer reads as `Int`, a float as `Float` — a NaN
@@ -508,8 +510,8 @@ here today:
   sink, where Polars carries all four. There is no catalog: the path names
   the dataset's directory, and the current version is the greatest
   manifest under `_versions/`; time travel is not carried. Every live data
-  file of the manifest's fragments reads, a deletion file's marked rows
-  among them; a field an older file still carries but the manifest
+  file of the manifest's fragments reads, with a deletion file's marked rows
+  dropped; a field an older file still carries but the manifest
   dropped is read past. A column reads as the manifest's logical type —
   integers as `Int` (a `UInt64` past `Int64` refusing), floats as `Float`,
   text and binary as `String` when UTF-8, dates as `Date`, timestamps and

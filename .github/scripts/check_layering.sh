@@ -307,7 +307,7 @@ if [ "$fail" -ne 0 ]; then
   printf '  The package graph left the shape the architecture docs describe\n'
   printf '  (README, "Contributing"). Move the code,\n'
   printf '  or — if the layering itself should change — change it here first,\n'
-  printf '  in the rule, and then in both documents.\n'
+  printf '  in the rule, and update README.mbt.md if the layer overview changes.\n'
   exit 1
 fi
 

@@ -111,7 +111,7 @@ sh .github/scripts/check_comment_references.sh
 ```
 
 The self-test is the slow one, and slow enough on Windows to look stuck: it runs
-~150 cases, most of them a whole guard over a fixture tree, which is under a
+~190 cases, most of them a whole guard over a fixture tree, which is under a
 minute on the Linux runner and around 25 on Git Bash, where `fork` is emulated.
 While iterating on one guard, run that guard alone — each is seconds — and leave
 the sweep to the push.
@@ -186,8 +186,8 @@ the sweep to the push.
   channel family and its builders, the `plot` entry — the `chart_main` list
   in the guard) is
   re-exported, and its **deep mirror family** (the spec-object trees:
-  scales, axes, legends, projection, title parameters — and the
-  transforms / params / config stages still landing) is
+  scales, axes, legends, header, projection, title parameters, transforms,
+  params, and config) is
   reached through `@chart` qualification, the io string-serialiser
   precedent widened to a package. The pin holds both directions: a
   `chart_main` name off the facade fails, a deep name on it fails, a list
@@ -225,7 +225,8 @@ the sweep to the push.
   `.github/scripts/layering.snapshot`, so a new dependency lands deliberately
   (`sh .github/scripts/check_layering.sh --write`). Test-only import blocks are
   exempt by design (`frame`'s tests name `StorageKind`). Changing the layering
-  means changing the rule in the guard first, then both documents.
+  means changing the rule in the guard first, then updating `README.mbt.md` if
+  the layer overview changes.
 - **Engine seams** — every `pub` symbol in a public package carrying
   `#internal(engine, …)` / `#doc(hidden)`, with its normalised signature,
   pinned in `.github/scripts/engine_seams.snapshot`, including the variants of
@@ -279,8 +280,10 @@ the sweep to the push.
   is forced by an impl above it: `ColumnStorage`'s content equality (which
   `Series` and `DataFrame` compare through), the `Debug` chain their `derive`
   needs down to the buffers, `StorageKind`'s reader for `frame`'s
-  backend assertions, and the AST tags whose `Eq` the node comparison in
-  `internal/ir/equality_wbtest.mbt` consumes. The answer to "does this need to be
+  backend assertions, the AST tags whose `Eq` the node comparison in
+  `internal/ir/equality_wbtest.mbt` consumes, and the internal codec tag enums
+  (`internal/avro`'s `Codec` and `internal/iceberg`'s `IcebergFileKind` /
+  `IcebergTransform`). The answer to "does this need to be
   here" is therefore whether *production* needs that impl at all: if only a test
   wants the operator, the impl belongs in a `_wbtest.mbt`, which compiles inside
   its package and publishes nothing — that is where the column and AST
@@ -291,11 +294,14 @@ the sweep to the push.
   is provably unused, not that everything left is needed.**
 
 - **Comment references** — a comment that names something is making a claim,
-  and two of those a machine can check: `@pkg.Name` must be a name that package
-  declares, `Type::method` must be a pair that exists, and a `path/file.mbt` <!-- doc-guard: unresolved -->
-  must be a file — resolved as a sibling, then from the root, then from `docs/`
-  and `.github/` (so a bare doc or guard filename resolves from anywhere, while
-  a source file has to say which package). Evidence comes from code
+  and three shapes of those a machine can check: `@pkg.Name` must be a name that
+  package declares, `Type::method` must be a pair that exists, and a file path
+  (`path/file.mbt` / `.md` / `.sh`) <!-- doc-guard: unresolved -->
+  must be a file — resolved as a sibling, then from the root, then from `docs/`,
+  `.github/`, and `.github/scripts/` (so a bare doc or guard filename resolves
+  from anywhere, while a source file has to say which package); a fourth pass
+  also rejects `.mbt` paths and `"this file"` pointers inside comments of
+  tracked `.mbt` files. Evidence comes from code
   only: two comments naming the same dead symbol are the drift, not proof of
   each other. A qualifier this module does not define (`@debug`, `@string`) is
   external and skipped, as is a `Type::method` whose type the module does not

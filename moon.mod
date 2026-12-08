@@ -8,7 +8,7 @@ supported_targets = [ "wasm", "wasm-gc", "js", "native" ]
 // `max_nesting_depth` label `#label_migration`; the replacements are not
 // published, so the JSON readers keep the variants (their line/column and
 // duplicate-key detail) and the label. The local `-deprecated` sits on those
-// six readers. Remove all of this with that migration.
+// five readers. Remove all of this with that migration.
 
 warnings = "+a-unnecessary_annotation-test_unqualified_package-unqualified_local_using-missing_invariant-missing_reasoning-alert_visibility"
 

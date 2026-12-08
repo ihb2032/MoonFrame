@@ -113,7 +113,7 @@ differently.
 
 Execution is **batch-wise**: a tree-shaped plan becomes a source of batches
 (a scan's cursor — one batch per parquet row group, one per IPC record
-batch, one per textual source, 4096 rows of a SQL answer —
+batch, one per ORC stripe, one per textual source, 4096 rows of a SQL answer —
 an in-memory frame, or a join's merged output, every source capped at a
 morsel row bound so that a coarse source answers in bounded windows) plus
 a spine of spans. A
@@ -216,9 +216,10 @@ The other two layouts `read_excel` opens are taken into memory whole as
 well. An OpenDocument spreadsheet's `content.xml` is inflated and walked
 once as events — `O(n)` in the document's bytes — holding the cells that
 carry a value, of every table, until the walk ends; a cell a count
-repeats costs the cells it stands for, under a budget of `65 536 + 8 ×`
-the package's bytes and never more than 2^25 to a sheet, so a count
-spelling millions of empty cells is refused instead of laid out. An
+repeats costs the cells it stands for, under a workbook-wide budget of
+`65 536 + 8 ×` the package's bytes and never more than 2^25 cells across the
+workbook, so a count spelling millions of empty cells is refused instead of
+laid out. An
 Excel 97–2003 workbook's stream is gathered from the compound file's
 sectors and read once — `O(n)` in its bytes — holding the shared strings
 and the chosen sheet's cells. Both are then laid out into the frame by
@@ -402,15 +403,15 @@ real throughput. Run it from the repo root with `moon bench`.
 
 The three packages that own a `bench_test.mbt` file are `series`, `frame`, <!-- doc-guard: unresolved -->
 and `io`; the packages that only define values or build trees (`types`,
-`expr`, `internal/ir`) have nothing to time. The rest do
-real work and are measured through a caller instead, which is what that caller
-actually pays: `internal/kernel` (the vectorized column passes) and
-`internal/column` (the two storage backends and the validity bitmap) through the
-`frame` expression benchmarks, `internal/order` (the stable index sort, the row
-clamp) through `frame`'s `sort` and `series`' `head` / `tail`, and
-`internal/text` / `internal/numeric` (per-cell parsing, ordering, and exact
+`expr`, `internal/ir`) have nothing to time. The core engine internals are
+measured through a caller instead, which is what that caller actually pays:
+`internal/kernel` (the vectorized column passes) and `internal/column` (the
+two storage backends and the validity bitmap) through the `frame` expression
+benchmarks, `internal/order` (the stable index sort) through `frame`'s `sort`,
+and `internal/text` / `internal/numeric` (per-cell parsing, ordering, and exact
 mixed-numeric comparison) through the `io` reader benchmarks and the `series`
-reductions. A regression isolated to one of them would want its own
+reductions; `chart` and the native format codecs in `internal/` do not yet have
+dedicated benchmarks. A regression isolated to one of them would want its own
 micro-benchmark added here. Because the benches are
 ordinary test blocks, `moon check` compiles them and `moon bench` executes
 them — and CI runs both, so a benchmark that stops compiling or running fails
@@ -424,8 +425,9 @@ are machine-dependent and a pass/fail bar would be flaky. The suite covers, at
   validity view starts off byte alignment, the input `count`'s byte-at-a-time
   scan has to handle.
 - **`frame`** — `filter`, `with_columns`, `unique`, inner `join`, `sort`, and
-  `group_by(...).agg(...)`; plus the same `filter` + `group_by` + `sum`
-  pipeline run eagerly and through the lazy optimizer.
+  `group_by(...).agg(...)`; plus `select` + `filter`, the `filter` + `group_by`
+  + `sum` pipeline run eagerly and through the lazy optimizer, and star-shared
+  versus independent CSV scans at 100K rows.
 - **`io`** — `parse_csv_str` and `parse_ndjson_str` throughput.
 
 The headline result confirms the design intent: on all-valid numeric columns the

@@ -119,8 +119,8 @@ fn NumericColumn::null_count(_self : NumericColumn) -> Int32 {
 
 ///|
 /// The unboxed buffer as the two-variant `NumericData` this backend can
-/// actually hold. `data()` widens the same array into the four-variant
-/// `ColumnData` every backend shares, which costs a vectorized pass two arms
+/// actually hold. `data()` widens the same array into the seven-variant
+/// `ColumnData` every backend shares, which costs a vectorized pass five arms
 /// that cannot happen; the kernels match this instead. The array is shared
 /// (read-only), and the field itself is package-private so the buffer is
 /// reached by a name the surface audit can see.

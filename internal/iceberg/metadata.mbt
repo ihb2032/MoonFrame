@@ -162,16 +162,16 @@ fn check_properties(root : Map[String, Json]) -> Unit raise @types.DataError {
 ///|
 /// The table as its metadata file spells it — `bytes` are that file's.
 /// Answers the current schema's fields under their names and dtypes with
-/// their field ids, the fields of the default partition spec, the table's
-/// location, and where the current snapshot's manifest list lies (none, for
-/// a table with no snapshot).
+/// their field ids, the table's location, and where the current snapshot's
+/// manifest list lies (none, for a table with no snapshot); the default
+/// partition spec is validated before returning.
 ///
 /// Format versions 1, 2 and 3 are read. Raises `ParseError` when the bytes
 /// are not one JSON document, when a field the plan needs is missing or of
 /// the wrong shape, when the current schema id, the default spec id or the
-/// current snapshot names nothing the metadata holds, when `refs` and
-/// `current-snapshot-id` name different snapshots, and when the manifest
-/// list is not a path under the table's location; `Unsupported` for a
+/// current snapshot names nothing the metadata holds, or when `refs` and
+/// `current-snapshot-id` name different snapshots; `Unsupported` when the
+/// manifest list is not a path under the table's location, or for a
 /// later format version, a column whose type this reader does not carry, a
 /// decimal of more than 34 digits, a column with an initial default other
 /// than null, a name mapping for files without field ids, and a snapshot or

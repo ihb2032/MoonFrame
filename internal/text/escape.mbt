@@ -10,9 +10,9 @@
 // ambiguously and non-round-trippably (`String("a"b")`). Escaping `\`, `"`,
 // and the control characters `\n` / `\r` / `\t` keeps the quoted form
 // unambiguous and on one line, the way a debug renderer escapes a
-// string literal. The value-form rendering (`Scalar::to_string`) does not
-// quote, so it is deliberately left untouched — only the variant / struct
-// `Show` forms escape.
+// string literal. Scalar value-form rendering (`Scalar::to_string`) leaves
+// top-level `String` cells unquoted, while nested `List` / `Struct` values
+// and the variant / struct `Show` forms escape through this helper.
 //
 // One-file-one-test exemption: this helper has no dedicated
 // test file of its own. (doc-guard: unresolved) It is covered through the `Scalar` / `DataError` /

@@ -120,11 +120,11 @@ pub impl Eq for ColumnStorage with fn equal(self, other) {
     // A mixed pair never reaches the value comparison: the dtype identity
     // check above already returned `false` (a column's dtype decides its
     // `ColumnData` variant, so same dtype implies same variant). The arm
-    // stands for exhaustiveness only — a new `ColumnData` variant still
-    // fails compilation against the four named pairs above, and its dtype
-    // would have to answer the identity question in turn. (The in-package
-    // test below builds a representation that disagrees with its dtype —
-    // the one shape that reaches here — and pins the defensive `false`.)
+    // stands for the mismatched-variant pairs only (the seven same-variant
+    // pairs are matched explicitly above; `dtype_wildcards.allowlist` tracks
+    // this catch-all arm). (The in-package test below builds a representation
+    // that disagrees with its dtype — the one shape that reaches here — and
+    // pins the defensive `false`.)
     _ => false
   }
 }

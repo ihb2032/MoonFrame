@@ -110,8 +110,11 @@ fn[T] compare_cells(
 /// promotion — `cmp_int_double` compares them exactly), `String` compares by
 /// `compare_string_lex` (dictionary order — MoonBit's
 /// built-in `String` order is shortlex), `Bool` orders `false < true`,
-/// and any other pairing — including `Bool` / `String` against numbers —
-/// raises `TypeMismatch`. Null and NaN behavior live in `compare_cells`.
+/// same-dtype `Date` / `Timestamp` / `Duration` / `Decimal` / `List` /
+/// `Struct` compare by their own order (`Decimal` also compares against `Int`
+/// / `Float`), and any other pairing — including `Bool` / `String` against
+/// numbers — raises `TypeMismatch`. Null and NaN behavior live in
+/// `compare_cells`.
 fn eval_compare(
   left : Series,
   right : Series,
@@ -162,8 +165,9 @@ fn eval_compare(
     // `Scalar`'s own structural equality (a `NaN` element equals nothing,
     // as a bare `NaN` does not), ordered through the total order the sort
     // key and the extremum reducers read (a list lexicographically, a
-    // struct field by field) — so `lt` agrees with `sort` and `eq` with
-    // `group_by`. The whole-cell read is the price of a structure whose
+    // struct field by field) — so `lt` agrees with `sort` and `eq` follows
+    // IEEE `Scalar` equality (`[NaN] == [NaN]` is `false`, whereas `group_by`
+    // buckets `NaN` through `KeyCell`). The whole-cell read is the price of a structure whose
     // comparison is its elements.
     (@column.ColumnData::List(_), @column.ColumnData::List(_))
     | (@column.ColumnData::Struct(_), @column.ColumnData::Struct(_)) if left

@@ -22,8 +22,10 @@
 /// and everything else — the case, strip, replace, pad, `ZFill`, `Reverse`,
 /// `Slice`, `SplitGet` and `Extract` forms — a String column. The `*Regex`
 /// ops compile their POSIX pattern **once** (hoisted out of the per-cell map),
-/// so an invalid pattern raises `InvalidOperation` once per evaluation — the
-/// only non-total path — while literal matching stays per-value total.
+/// so an invalid pattern raises `InvalidOperation` once per evaluation; pad
+/// widths past the per-cell width cap and string outputs past the `2^31 - 1`
+/// payload bound likewise raise `InvalidOperation`, while literal matching
+/// stays per-value total.
 pub fn eval_str(
   op : @ir.StrOp,
   operand : Series,
@@ -239,8 +241,8 @@ pub fn eval_str(
 /// Substring of `s` by **character** position (`str_slice`). `offset` is
 /// 0-based; a negative `offset` counts from the end. `length` is a character
 /// count (`None` = to the end, `<= 0` = empty). Both are clamped to `s`, so it
-/// is total. Character-based — `iter` walks codepoints, so a surrogate pair is
-/// never split — consistent with `char_length`.
+/// is total. Character-based — `char_count_wtf8` / `iter` walk codepoints, so
+/// a surrogate pair is never split and unpaired surrogates do not abort.
 fn slice_chars(s : String, offset : Int32, length : Int32?) -> String {
   let len = @text.char_count_wtf8(s)
   let start = if offset < 0 {
@@ -344,8 +346,8 @@ fn utf8_len_wtf8(s : String) -> Int64 {
 
 ///|
 /// Left-pad `s` with `fill` until it is `width` **characters** long, else
-/// return it unchanged. Codepoint-based (`char_length` + `String::make`, both
-/// counting characters), so the width is consistent with `str_len_chars` —
+/// return it unchanged. Codepoint-based (`char_count_wtf8` + `String::make`,
+/// both counting characters), so the width is consistent with `str_len_chars` —
 /// unlike `String::pad_start`, whose width counts UTF-16 units.
 fn pad_start_chars(s : String, width : Int32, fill : Char) -> String {
   let len = @text.char_count_wtf8(s)

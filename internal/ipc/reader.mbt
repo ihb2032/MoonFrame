@@ -51,9 +51,9 @@ pub struct IpcReader {
 ///|
 /// Open a payload. A record batch is never decoded here: a column whose
 /// type the mapping refuses raises when it is read, so a projection that
-/// leaves it out reads the rest of the file. The columns the projection
-/// does name must be ones the mapping carries and must not share a name —
-/// both are decided at the schema, before any batch is read.
+/// leaves it out reads the rest of the file. Duplicate names among the chosen
+/// columns are rejected at the schema, before any batch is read (while
+/// unsupported column types are refused when a batch decodes them).
 pub fn open_ipc(
   bytes : Bytes,
   projection : Array[String]?,

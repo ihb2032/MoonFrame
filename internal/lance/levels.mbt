@@ -149,8 +149,8 @@ fn unravel(
           break
         }
       }
-      // Where each list starts among the items of the layer below: the
-      // first list at the first item, so no offset of its own.
+      // Where each list starts among the items of the layer below, plus the
+      // trailing total (`offsets.length() == list_valid.length() + 1`).
       let offsets : Array[Int64] = []
       let list_valid : Array[Bool] = []
       let slot_def : Array[Int32] = []

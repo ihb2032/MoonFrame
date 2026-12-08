@@ -10,9 +10,9 @@
 /// zero-copy `slice` instead shares its parent's buffer and advances
 /// `offset`, so a view's buffer may be longer than `⌈len / 8⌉` bytes and
 /// hold sibling bits outside `[offset, offset + len)`. `Bytes` is
-/// immutable, so sharing one buffer across views is safe. Equality is
-/// logical — over the `[offset, offset + len)` window — and `null_count`
-/// counts only that window.
+/// immutable, so sharing one buffer across views is safe. `null_count` counts
+/// only the `[offset, offset + len)` window (production `Bitmap` carries no
+/// `Eq`; logical window equality lives in whitebox tests).
 ///
 /// The convention `1 = valid` matches the Apache Arrow specification (and
 /// `arrow-rs`, `pyarrow`); note that some libraries use the opposite

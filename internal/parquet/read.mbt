@@ -9,11 +9,10 @@
 ///|
 /// The most cells one column chunk may declare — the allocation-budget
 /// guard, the reader's own spelling of the cap the io layer's gzip read
-/// carries (`max_output_bytes` on one decompression): the file-length bound
-/// already holds a chunk to eight one-bit cells per byte of file, but a
-/// twenty-megabyte file can still legally claim a hundred and sixty
-/// million of them, and every cell past here sizes boxed values the
-/// decode would build — past the budget the column refuses loudly
+/// carries (`max_output_bytes` on one decompression): because RLE and
+/// compressed pages can expand well past the file's byte length, this cell
+/// budget is the guard — every cell past here sizes boxed values the
+/// decode would build, so past the budget the column refuses loudly
 /// instead of letting the expansion run the process out of memory.
 const PARQUET_CELL_BUDGET : Int64 = 1L << 27
 

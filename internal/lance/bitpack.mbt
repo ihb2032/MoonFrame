@@ -86,7 +86,7 @@ fn unpack_block(
   put : Int32,
 ) -> Unit {
   if packed_bits == bits {
-    // As wide as its values: stored as they are, in the permuted order.
+    // As wide as its values: stored sequentially as they are.
     let block : Array[UInt64] = []
     for i = 0; i < PACK_CHUNK; i = i + 1 {
       block.push(uint_at(bytes, at + i * width, width))
@@ -184,7 +184,7 @@ fn unpack_out_of_line(
     return
   }
   if packed_bits == bits {
-    // Each value one word, in the permuted order of its block.
+    // Each value one word, stored sequentially.
     for i = 0; i < count; i = i + 1 {
       put_uint(out, i * width, width, uint_at(bytes, i * width, width))
     }

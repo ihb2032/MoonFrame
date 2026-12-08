@@ -148,7 +148,7 @@ fn encoded_len(s : String) -> Int64 {
 /// returning the byte count written. Total — MoonBit strings can legally
 /// hold an unpaired surrogate half, and core's encoder *aborts* on one, so
 /// this encoder writes the WTF-8 3-byte spelling for it instead: the cell
-/// round-trips through `decode_cell` byte-exact, and the write paths keep
+/// round-trips through `Utf8Array::get` byte-exact, and the write paths keep
 /// their own refuse-rather-than-corrupt surrogate check.
 fn encode_into(s : String, buf : FixedArray[Byte], at : Int32) -> Int32 {
   // The 3-byte encoding of one UTF-16 unit outside the ASCII / 2-byte ranges.

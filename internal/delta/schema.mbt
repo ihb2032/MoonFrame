@@ -82,10 +82,10 @@ fn read_struct(
 }
 
 ///|
-/// One field of a struct: the column it declares, the physical name the
-/// name mapping gives it when the mapping is active — `None` for a nested
-/// field, whose name the plan does not carry — and its field id under the
-/// mapping, `-1` where none is spelled.
+/// One field of a struct: the column it declares, its physical name when the
+/// name mapping is active (`None` when unmapped; callers discard nested
+/// physical names because the plan carries top-level ones only), and its field
+/// id under the mapping, `-1` where none is spelled.
 fn read_field(
   place : Where,
   field : Map[String, Json],

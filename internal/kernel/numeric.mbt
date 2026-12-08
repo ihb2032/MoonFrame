@@ -132,16 +132,6 @@ fn numeric_general_pair(
 }
 
 ///|
-/// Shared kernel for `+` / `-` / `*` over two equal-length operands
-/// (post-`broadcast_pair`); each operator supplies its `Int64` and
-/// `Double` cell ops plus the verb its `TypeMismatch(Operation(...))` field uses.
-/// Dtype rules: `Int op Int → Int`, any `Float` operand promotes the
-/// result to `Float`, anything non-numeric raises. A null on either side
-/// nulls the output cell (Arrow arithmetic propagation). `Int`
-/// arithmetic wraps on overflow (MoonBit `Int64` semantics — total, never
-/// aborts); `Float` follows IEEE 754, so NaN propagates as a value. An
-/// all-valid numeric result converges onto the `Numeric` backend
-/// (`try_column_to_numeric`); a nullable one stays `Builtin`.
 /// Which decimal value op an `eval_arith` call applies — the IEEE
 /// engine's own `+` / `-` / `*` over `Dec128` cells: compute exactly,
 /// round once to 34 digits, ties to even, keep the cohort's preferred
@@ -225,6 +215,16 @@ fn dec_cells(s : Series) -> Array[@types.Dec128] {
 }
 
 ///|
+/// Shared kernel for `+` / `-` / `*` over two equal-length operands
+/// (post-`broadcast_pair`); each operator supplies its `Int64` and `Double`
+/// cell ops plus the verb its `TypeMismatch(Operation(...))` field uses.
+/// Routes temporal `+` / `-` first (`temporal_arith`), then `Decimal` pairs
+/// (`decimal_arith`) and mixed `Decimal` / `Float` pairs
+/// (`mixed_decimal_float_pair`), then plain numeric pairs (`Int op Int → Int`,
+/// any `Float` operand promotes to `Float`), raising `TypeMismatch` on any
+/// other pairing. A null on either side nulls the output cell; `Int` wraps
+/// on overflow; `Float` and `Decimal` follow IEEE 754; an all-valid numeric
+/// result converges onto the `Numeric` backend.
 fn eval_arith(
   left : Series,
   right : Series,
@@ -293,9 +293,10 @@ fn eval_mul(left : Series, right : Series) -> Series raise @types.DataError {
 }
 
 ///|
-/// Shared kernel for the **always-`Float`** binary operators (`/` and `**`):
-/// every numeric pairing — including `Int, Int` — computes in `Double`, so all
-/// four arms land on `from_floats` / `from_float_options`. The operator supplies
+/// Shared kernel for the **always-`Float`** binary operators (`/`, `**`,
+/// `atan2`, and `hypot`): every numeric pairing — including `Int, Int` —
+/// computes in `Double`, so all four arms land on `from_floats` /
+/// `from_float_options`. The operator supplies
 /// its `Double` cell op and the verb its `TypeMismatch(Operation(...))` field uses. Null
 /// propagation and the `Numeric` fast arm / re-convergence match `eval_arith`.
 fn eval_binary_float(
@@ -449,8 +450,8 @@ fn decimal_arith_gate(left : Series, right : Series) -> Series? {
 ///|
 /// The mixed decimal / `Float` pair — a `Decimal` operand against a
 /// `Float` one promotes to `Float` (the decimal side converts through the
-/// correctly-rounded `to_double`, the exceptionals mapping across), the
-/// promotion every binary operator here takes. `None` when the pair is
+/// correctly-rounded `to_double`, the exceptionals mapping across), shared by
+/// `+` / `-` / `*` / `/` (`eval_arith` and `eval_div`). `None` when the pair is
 /// not mixed (both decimal — the engine's own path — or no decimal side
 /// at all).
 fn mixed_decimal_float_pair(
@@ -681,8 +682,8 @@ fn eval_abs(operand : Series) -> Series raise @types.DataError {
 
 ///|
 #coverage.skip
-/// The decimal unary arithmetic — negation and absolute value over the
-/// `Dec128` cells, the two unary verbs the dtype's IEEE arithmetic
+/// The decimal unary arithmetic — negation, absolute value, and `round` over
+/// the `Dec128` cells, the three unary verbs the dtype's IEEE arithmetic
 /// covers (the approximate statistics stay behind the registry's
 /// `numeric` gate, and the other unary verbs with them). A null cell
 /// stays null; the ops are total (NaN passes, −0 negates to +0 and
@@ -1100,11 +1101,12 @@ fn round_half_even(a : Double) -> Double {
 }
 
 ///|
-/// Build the nullable `Bool` cells of `is_nan` over a numeric operand. `NaN`
-/// is a *value*, so a null cell stays null — the probe propagates nulls,
-/// unlike `is_null`. A present `Float` cell is tested by IEEE `is_nan`; a
-/// present `Int` cell is never `NaN` (so the constant `false`); a non-numeric
-/// operand raises `TypeMismatch`. Lands on the nullable `Builtin` backend.
+/// Build the nullable `Bool` cells of `is_nan` over a numeric or `Decimal`
+/// operand. `NaN` is a *value*, so a null cell stays null — the probe
+/// propagates nulls, unlike `is_null`. A present `Float` or `Decimal` cell is
+/// tested by IEEE `is_nan`; a present `Int` cell is never `NaN` (constant
+/// `false`); any other dtype raises `TypeMismatch`. Lands on the nullable
+/// `Builtin` backend.
 fn eval_is_nan(operand : Series) -> Series raise @types.DataError {
   num_probe(operand, "is_nan", v => v.is_nan(), false, v => v.is_nan())
 }
@@ -1112,8 +1114,9 @@ fn eval_is_nan(operand : Series) -> Series raise @types.DataError {
 ///|
 /// Build the nullable `Bool` cells of `is_not_nan` — the complement of
 /// `eval_is_nan` cell by cell, so a null cell stays null rather than counting
-/// as "not NaN". A present `Int` cell is always not-NaN; a non-numeric operand
-/// raises `TypeMismatch`. Lands on the nullable `Builtin` backend.
+/// as "not NaN". A present `Int` cell is always not-NaN; `Float` and `Decimal`
+/// test `!v.is_nan()`; any other dtype raises `TypeMismatch`. Lands on the
+/// nullable `Builtin` backend.
 fn eval_is_not_nan(operand : Series) -> Series raise @types.DataError {
   num_probe(operand, "is_not_nan", v => !v.is_nan(), true, v => !v.is_nan())
 }
@@ -1187,9 +1190,9 @@ fn num_probe(
 }
 
 ///|
-/// Build the nullable `Bool` cells of `is_finite` — a present `Float` cell
-/// is finite unless it is `NaN` or an infinity; a present `Int` cell always
-/// is; null cells stay null; a non-numeric operand `raise`s
+/// Build the nullable `Bool` cells of `is_finite` — a present `Float` or
+/// `Decimal` cell is finite unless it is `NaN` or an infinity; a present `Int`
+/// cell always is; null cells stay null; any other dtype `raise`s
 /// `TypeMismatch`. Lands on the nullable `Builtin` backend (the
 /// `eval_is_nan` shape).
 fn eval_is_finite(operand : Series) -> Series raise @types.DataError {

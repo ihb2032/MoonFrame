@@ -86,7 +86,8 @@ fn binary_type_mismatch_error(
 ///|
 /// A length-1 `Series` holding one scalar, named `"literal"`. Each scalar lands
 /// on whatever backend its `Series::from_*` constructor picks — `Numeric` for
-/// `Int` / `Float`, `Builtin` for `Bool` / `String` / `Date` / `Timestamp`. `Scalar::Null` has no
+/// `Int` / `Float`, `Builtin` for `Bool` / `String` / `Date` / `Timestamp` /
+/// `Duration` / `Decimal`. `Scalar::Null` has no
 /// column representation (no Null-dtype backend), so it raises `Unsupported`.
 ///
 /// A nested literal builds its column from the one cell, under the dtype

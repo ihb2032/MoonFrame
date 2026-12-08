@@ -1,9 +1,9 @@
 // The parquet file writer — one frame, one row group, one column chunk
 // per column: PLAIN-encoded data pages (v1) under OPTIONAL repetition
 // with RLE definition levels, and the thrift compact footer every
-// parquet reader walks. The compression is UNCOMPRESSED or SNAPPY (the
-// literal-only stream — legal, exact, no ratio) or GZIP. Column-major
-// layout, values in row order: the shape every reader expects.
+// parquet reader walks. The compression is UNCOMPRESSED, SNAPPY (via
+// `gaato/snappy`), or GZIP. Column-major layout, values in row order: the
+// shape every reader expects.
 
 ///|
 /// The compression a written file carries.
@@ -909,10 +909,9 @@ fn push_be_u64(buf : Array[Byte], v : UInt64) -> Unit {
 ///|
 /// The mapping's refusal, spelled as its own function so the guard is
 /// reachable directly: a dtype with no parquet row refuses the write
-/// naming the column. Today that is `Null` alone (no Series constructor
-/// can build one, so the public write never meets it — a future dtype
-/// landing without a row hits this on its first write, and the
-/// mapping-refusal reference test pins it).
+/// naming the column. Today that covers `Null` and the nested `List` /
+/// `Struct` dtypes (any future dtype landing without a parquet row hits this
+/// on its first write, and the mapping-refusal reference test pins it).
 fn map_or_refuse(
   dtype : @types.DataType,
   name : String,

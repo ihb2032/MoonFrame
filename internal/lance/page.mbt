@@ -9,8 +9,8 @@ priv enum Vals {
 
 ///|
 /// One page of a column, decoded: the layers its levels are read by, its
-/// repetition and definition levels — one pair per level entry — and, for
-/// every entry, the slot of its value or `-1` when it has none.
+/// repetition and definition levels — one pair per level entry — its decoded
+/// leaf values, and its starting row number.
 priv struct LeafPage {
   layers : Array[Int32]
   rep : Array[Int32]
@@ -213,9 +213,9 @@ fn decode_chunk(
 }
 
 ///|
-/// The bits per value an encoding's block holds, when it says: a flat, a
-/// bit-packed or a constant one by its message, a general one by what it
-/// wraps.
+/// The bits per value an encoding's block holds, when it says: a flat or
+/// bit-packed one by its message, a general one by what it wraps (`None` for
+/// constant and other encodings).
 fn bits_of_enc(enc : Enc) -> Int32? {
   match enc {
     EFlat(bits, _) => Some(bits)
@@ -288,10 +288,9 @@ fn decode_fsl(
 
 ///|
 /// The bytes of `count` values of `bits` bits each out of a block. A block
-/// of that width is taken as it is — a boolean's, a single bit each, is
-/// widened to a byte each, zero or one, and a block of bytes is taken for
-/// one when each holds zero or one. A block of another width, or of
-/// variable-width values, is refused.
+/// of that width is taken as it is (for 1-bit booleans, `fixed_bytes` returns
+/// the bit-packed bytes and `bool_bytes` below widens them to one byte each);
+/// a block of another width, or of variable-width values, is refused.
 fn fixed_bytes(
   block : Block,
   bits : Int32,
@@ -488,10 +487,9 @@ fn layout_message(page : PageDef) -> PbMsg raise @types.DataError {
 
 ///|
 /// The page's values: its levels and the values of its visible items,
-/// read by the layout it names. `phys` is the type the column holds, of
-/// `width` bytes when it is fixed-width, `items` the size of the
-/// fixed-size list it holds when the leaf is one, and `key_width` the
-/// bytes one index of its dictionary takes when it is one.
+/// read by the layout it names. `phys` is the type the column holds, `items`
+/// the size of the fixed-size list it holds when the leaf is one, and
+/// `key_width` the bytes one index of its dictionary takes when it is one.
 fn decode_page(
   page : PageDef,
   phys : LType,

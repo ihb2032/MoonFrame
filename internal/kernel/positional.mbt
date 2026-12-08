@@ -382,8 +382,8 @@ fn sorted_positions(operand : Series, descending : Bool) -> Array[Int32] {
 
 ///|
 /// `-1 / 0 / 1` over the values at two positions, under the operand's
-/// backend order, `descending` flipping the sign. Total — every backend
-/// carries an order.
+/// backend ascending order (`sorted_positions` flips the sign when
+/// `descending` is set). Total — every backend carries an order.
 fn value_comparator(operand : Series) -> (Int32, Int32) -> Int32 {
   match operand.storage().data() {
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) => {

@@ -336,8 +336,9 @@ fn zone_shape(zone : String) -> Bool {
 /// four digits of year, a month and a day of the proleptic Gregorian
 /// calendar — or that date with a clock after a `T`, a `t` or a space; and
 /// last a UTC offset optionally — `Z`, or hours and minutes from it. A
-/// fraction's digits past the sixth are dropped. A date with neither a
-/// clock nor an offset is a `Day`; every other is the `Instant` it names.
+/// fraction's digits past the sixth are dropped. A date with no offset and
+/// either no clock or a zero microsecond clock (midnight / sub-microsecond
+/// fraction only) is a `Day`; every other is the `Instant` it names.
 fn parse_date(text : String, attr : Attr) -> OdsValue raise @types.DataError {
   let wrong = attr.refusal("is not a date")
   let t = text.trim().to_owned()

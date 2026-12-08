@@ -126,7 +126,7 @@ fn read_postscript(bytes : Bytes) -> PostScript raise @types.DataError {
 ///|
 /// One node of the Footer's type tree, in its pre-order numbering: its
 /// kind, the type ids of its children, the names of a struct's fields,
-/// and the length, precision and scale of the varchar, char and decimal.
+/// and the precision and scale of a decimal.
 priv struct TypeNode {
   kind : Int32
   subtypes : Array[Int32]

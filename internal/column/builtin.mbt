@@ -5,7 +5,7 @@
 /// values (no `Option` boxing); `validity` is a bit-packed `Bitmap` where
 /// `1 = valid, 0 = null`, matching Arrow's binary layout. Null slots in
 /// `data` carry a per-dtype placeholder (`I64 = 0`, `F64 = 0.0`,
-/// `Bool = false`, `Utf8 = ""`). The cell-at-a-time API consults `validity`
+/// `Bool = false`, `Utf8 = ""`, `Dec = Dec128::nan()`). The cell-at-a-time API consults `validity`
 /// first — `get` answers `Null` rather than `0`, and every `Scalar` a caller
 /// receives is masked that way — so no placeholder reaches a value the library
 /// hands out. The bulk reader does not mask, and cannot: `data()` returns the
@@ -28,8 +28,10 @@ pub struct BuiltinColumn {
   /// The logical dtype the column carries — the *identity* half of the
   /// column, independent of the `data` variant (the *representation* half):
   /// a `Date` column is `I64`-typed cells under a `Date` dtype, which is the
-  /// whole point of the split. Set by every constructor; the invariant
-  /// `dtype.physical()` agrees with the `data` variant is constructor-guaranteed.
+  /// whole point of the split. Set by every constructor; the invariant that
+  /// `dtype` agrees with the `data` variant (`dtype.physical()` for flat
+  /// buffers, or `List` / `Struct` for nested columns) is
+  /// constructor-guaranteed.
   priv dtype : @types.DataType
   priv data : ColumnData
   priv validity : @buffer.Bitmap

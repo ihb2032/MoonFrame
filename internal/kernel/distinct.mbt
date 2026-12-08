@@ -6,10 +6,9 @@
 // nulls reporting their own bucket's statistics.
 
 ///|
-/// Which maps the caller's reading needs — the pass builds only those,
-/// both the `to_scalars` materialisation (once, shared) and the per-key
-/// hash maps (a reading that never consults occurrence counts never
-/// maintains them).
+/// Which maps the caller's reading needs — the pass builds only those
+/// per-key hash maps over the single `key_cells()` pass (a reading that never
+/// consults occurrence counts never maintains them).
 priv enum DistinctRead {
   Counts
   FirstAt
@@ -20,10 +19,9 @@ priv enum DistinctRead {
 /// The distinct-count and first/last-occurrence family's shared single
 /// pass — occurrence counts and first / last positions per key, keyed by
 /// the same `KeyCell` normalisation `unique` / `group_by` use (`NaN` one
-/// bucket, `-0.0` folding into `+0.0`, a null an ordinary value). The
-/// cells materialise once and the caller's reading names the map(s) to
-/// build; every reading re-keys the same cells array rather than
-/// re-materialising the column. Total over every dtype; nulls report
+/// bucket, `-0.0` folding into `+0.0`, a null an ordinary value). The keys
+/// are extracted once via `operand.key_cells()` and the caller's reading
+/// names the map(s) to build. Total over every dtype; nulls report
 /// their own bucket's statistics (a null cell's count is the null count,
 /// and the first null is first-distinct).
 fn distinct_pass(

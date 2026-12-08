@@ -1,9 +1,8 @@
 ///|
 /// Clamp a requested row count into `[0, len]`: a negative request yields `0`,
-/// a request past the end yields `len`. Every *saturating* row limit goes
-/// through here — `Series::head` / `tail`, `DataFrame::head` / `tail`, and the
-/// `to_html` / `to_markdown` row caps — so an out-of-range ask means the same
-/// thing wherever it is made.
+/// a request past the end yields `len`. Used for saturating non-negative row
+/// caps such as `to_html` / `to_markdown` (`head` / `tail` use `window_take`
+/// below so negative counts drop from the opposite end).
 pub fn clamp_take(n : Int32, len : Int32) -> Int32 {
   if n < 0 {
     0

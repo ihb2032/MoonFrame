@@ -1,6 +1,6 @@
 // The expression AST, module-internal. `ExprNode` and its operator tags are
-// the shape an `Expr` wraps and the shape `frame`'s evaluator and `lazy`'s
-// optimizer walk. Keeping them in an internal package makes them a hard,
+// the shape an `Expr` wraps and the shape `frame`'s evaluator and optimizer
+// walk. Keeping them in an internal package makes them a hard,
 // language-enforced boundary — a downstream module cannot import this package
 // at all — rather than a documentation convention, so the AST genuinely cannot
 // leak into the public surface. The public `Expr` handle above it
@@ -16,7 +16,7 @@
 
 ///|
 /// The expression AST. `pub(all)` so `expr` can construct nodes and the engine
-/// (`frame` / `lazy`) can `match` them, but reachable only inside this module.
+/// (`frame`) can `match` them, but reachable only inside this module.
 /// The variant tour is carried by the public `Expr` handle's documentation, the
 /// public face.
 pub(all) enum ExprNode {
@@ -496,8 +496,9 @@ pub extend RollStat with Debug::{to_repr}
 /// `Rank(method, descending)` numbers the non-null cells per
 /// `@types.RankMethod`; `ArgSort(descending, nulls_last)` emits the stable
 /// permutation that would sort the operand. Every member keeps the
-/// operand's dtype except `CumCount` / `Rank` non-`Average` / `ArgSort`
-/// (`Int`) and `Rank(Average)` (`Float`).
+/// operand's dtype except `CumCount` / `Rank` non-`Average` / `ArgSort` /
+/// `UniqueCounts` (`Int`), `IsFirstDistinct` / `IsLastDistinct` (`Bool`), and
+/// `Rank(Average)` / `Rolling(Mean | Std | Var | Median)` / `Ewm` (`Float`).
 ///
 /// `Rolling(stat, window, min_samples, center)` is the windowed half: the
 /// `stat` over a `window`-wide trailing window (centred under `center`,
@@ -507,9 +508,9 @@ pub extend RollStat with Debug::{to_repr}
 /// `Min` / `Max` keep the operand dtype, the rest are `Float`.
 ///
 /// `Ewm(stat, alpha, adjust, min_samples, ignore_nulls)` is the
-/// exponentially-weighted half: each cell the recursive blend
-/// `y = (1 - alpha) * y_prev + alpha * x` (or its normalised-ratio form
-/// under `adjust=false`), carried across nulls per `ignore_nulls` and
+/// exponentially-weighted half: each cell the normalised-ratio form under
+/// `adjust=true`, or the recursive blend `y = (1 - alpha) * y_prev + alpha * x`
+/// under `adjust=false`, carried across nulls per `ignore_nulls` and
 /// gated to null until `min_samples` non-null cells have been seen.
 /// Always `Float`, numeric operand only.
 #derive(Eq, Debug)

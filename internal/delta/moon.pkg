@@ -5,7 +5,7 @@ import {
   "ihb2032/MoonFrame/types",
   "moonbitlang/core/json",
   "moonbitlang/core/encoding/utf8",
-  "moonbit-community/flate/checksum",
+  "gaato/crc",
 }
 
 import {
@@ -17,5 +17,10 @@ import {
 import {
   "moonbitlang/core/json",
   "moonbitlang/core/test",
-  "moonbit-community/flate/checksum",
+  "gaato/crc",
 } for "wbtest"
+
+// The backends the package builds for, named because its CRC dependency
+// names its own and the build asks the same of what depends on it.
+
+supported_targets = "js + native + wasm + wasm-gc"

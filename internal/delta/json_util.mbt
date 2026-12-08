@@ -35,6 +35,9 @@ fn bad_vector(what : String) -> @types.DataError {
 /// Why the JSON parser refused a document, as a reader counts columns: the
 /// first column is 1. A character or a text is spelled escaped, without
 /// quotes of its own: the message supplies them.
+// `@json.ParseError` is marked `change_to=abstract` upstream without
+// published accessors yet; keep matching its variants locally until they land.
+#warnings("-alert_visibility")
 fn json_fault(err : @json.ParseError) -> String {
   match err {
     InvalidChar(position, c) =>
@@ -77,8 +80,8 @@ fn Where::refuse(self : Where, what : String) -> @types.DataError {
 }
 
 ///|
-/// How deep a document may nest before it is refused without being parsed:
-/// the parser is given the same bound, so nothing it reads recurses past it.
+/// How deep a document may nest before it is refused without being parsed,
+/// keeping this reader's own walks bounded.
 const JSON_MAX_DEPTH : Int32 = 256
 
 ///|

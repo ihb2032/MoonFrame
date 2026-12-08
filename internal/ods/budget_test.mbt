@@ -47,9 +47,9 @@ test "the rectangle a file asks for is held to a budget tied to the package's si
     "ods: content.xml byte \{at}: the table:number-columns-repeated attribute \"1000\" would make sheet \"S\" hold more cells than this reader grants a package of \{small.length()} bytes (\{budget_of(small.length())})",
   )
   let archive = @zip.Archive::Archive()
-  archive.add("mimetype", @utf8.encode(MIMETYPE), compression=Store)
-  archive.add("pad.bin", Bytes::makei(200000, _ => b'p'), compression=Store)
-  archive.add("content.xml", @utf8.encode(document(far)))
+  archive.insert("mimetype", @utf8.encode(MIMETYPE), compression=Store)
+  archive.insert("pad.bin", Bytes::makei(200000, _ => b'p'), compression=Store)
+  archive.insert("content.xml", @utf8.encode(document(far)))
   let padded = @zip.write(archive) catch { _ => b"" }
   if budget_of(padded.length()) <= 1002000L {
     fail(
@@ -147,7 +147,7 @@ test "the budget is the workbook's: a sheet spends what the sheets after it may 
 ///|
 /// The content.xml of a package the test built, as bytes.
 fn content_entry(bytes : Bytes) -> Bytes {
-  let opened : Result[_, @zip.ZipError] = Ok(@zip.read(bytes)) catch {
+  let opened : Result[_, @zip.ZipError] = Ok(@zip.read_all(bytes)) catch {
     e => Err(e)
   }
   match opened {

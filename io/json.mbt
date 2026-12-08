@@ -166,7 +166,9 @@ pub fn parse_json_str(
 /// read fails on malformed input exactly as a full one does; only a parse
 /// error confined to a dropped column or row goes unraised, because those
 /// cells are never built.
-#warnings("-deprecated")
+// `@json.ParseError` is marked `change_to=abstract` upstream without
+// published accessors yet; keep matching `DuplicateKey` locally until they land.
+#warnings("-alert_visibility")
 fn parse_json_str_projected(
   content : String,
   options : JsonReadOptions,
@@ -189,13 +191,10 @@ fn parse_json_str_projected(
     check_override_columns(options.dtypes, [])
     return @frame.DataFrame::DataFrame([])
   }
-  // Deep-nesting pre-scan: `@json.parse` refuses past its own default
-  // depth (1024) with a position-less diagnostic telling the caller to
-  // raise a parameter no MoonFrame reader exposes, so the reader pins the
-  // bound itself — a string-aware scan at `JSON_MAX_NESTING_DEPTH`
-  // refuses first with the line and column, in this reader's own
-  // diagnostic spelling (the whole document is one parse, so the scan's
-  // line is the file's own line numbering).
+  // Deep-nesting pre-scan: the reader pins its own bound — a string-aware
+  // scan at `JSON_MAX_NESTING_DEPTH` refuses first with the line and column,
+  // in this reader's own diagnostic spelling (the whole document is one parse,
+  // so the scan's line is the file's own line numbering).
   match json_nesting_violation(content.clamped_view(), JSON_MAX_NESTING_DEPTH) {
     Some((line, column)) =>
       raise @types.DataError::ParseError(
@@ -207,13 +206,9 @@ fn parse_json_str_projected(
   }
   // The strict duplicate-key reading rides the parser itself — it reports
   // the repeat with a line / column, and off by default (the common JSON
-  // last-wins reading) it costs nothing. The parse-level depth cap backs
-  // the pre-scan up at the same bound: the two count the same brackets
-  // (one recursion level per `[` / `{` outside a string), so whichever
-  // meets an over-deep payload first, the refusal is the reader's own.
+  // last-wins reading) it costs nothing.
   let json = @json.parse(
     content.clamped_view(),
-    max_nesting_depth=JSON_MAX_NESTING_DEPTH,
     reject_duplicate_keys=options.reject_duplicate_keys,
   ) catch {
     // The parser's repeat diagnostic, re-homed in this module's error type

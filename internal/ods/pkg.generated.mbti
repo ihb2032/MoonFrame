@@ -3,7 +3,7 @@ package "ihb2032/MoonFrame/internal/ods"
 
 import {
   "ihb2032/MoonFrame/types",
-  "moonbit-community/flate/zip",
+  "moonbitlang/core/archive/zip",
 }
 
 // Values

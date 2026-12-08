@@ -21,7 +21,7 @@ const CONTENT_TYPES : String = "[Content_Types].xml"
 /// bytes, each entry's decoded bytes, all the decoded bytes together and
 /// the number of entries are each bounded at 2 147 483 647.
 fn open_package(bytes : Bytes) -> @zip.Archive raise @types.DataError {
-  let opened : Result[@zip.Archive, @zip.ZipError] = Ok(@zip.read(bytes)) catch {
+  let opened : Result[@zip.Archive, @zip.ZipError] = Ok(@zip.read_all(bytes)) catch {
     e => Err(e)
   }
   match opened {
@@ -313,7 +313,9 @@ fn entry_broken(
 ) -> Bool {
   let mut input : Bytes = b""
   let verdict = for ;; {
-    let stepped : Result[@zip.EntryStep, _] = Ok(reader.step(input, output)) catch {
+    let stepped : Result[@zip.EntryStep, _] = Ok(
+      reader.step(input, output.mut_view()),
+    ) catch {
       _ => Err(())
     }
     match stepped {

@@ -105,9 +105,9 @@ fn document(body : String) -> String {
 /// A ZIP holding `entries` in order, the mimetype entry first and stored.
 fn zip(entries : Array[(String, Bytes)], mimetype : Bytes) -> Bytes {
   let archive = @zip.Archive::Archive()
-  archive.add("mimetype", mimetype, compression=Store)
+  archive.insert("mimetype", mimetype, compression=Store)
   for entry in entries {
-    archive.add(entry.0, entry.1)
+    archive.insert(entry.0, entry.1)
   }
   @zip.write(archive) catch {
     _ => b""

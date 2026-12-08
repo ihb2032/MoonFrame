@@ -31,7 +31,7 @@ fn opens_compound(bytes : Bytes) -> Bool {
 /// not a ZIP, and a ZIP the codec does not judge a spreadsheet, answer
 /// false — the workbook library names the refusal.
 fn opens_spreadsheet_package(bytes : Bytes) -> Bool {
-  let opened : Result[@zip.Archive, @zip.ZipError] = Ok(@zip.read(bytes)) catch {
+  let opened : Result[@zip.Archive, @zip.ZipError] = Ok(@zip.read_all(bytes)) catch {
     e => Err(e)
   }
   match opened {

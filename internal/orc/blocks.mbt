@@ -151,7 +151,7 @@ fn inflate(
 ) -> Bytes raise {
   match compression {
     None => payload.to_owned()
-    Zlib => @flate.inflate_all(payload, max_output=limit)
+    Zlib => @flate.inflate_prefix(payload, max_output_bytes=limit).data
     Snappy => @snappy.decompress_raw(payload, max_output=limit)
     Lz4 => @lz4.decompress_block(payload, max_output=limit)
     Zstd => @zstd.decompress(payload, max_output=limit)

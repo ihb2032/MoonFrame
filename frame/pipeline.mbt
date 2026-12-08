@@ -621,7 +621,7 @@ fn single_source(
 ///|
 /// The flowing half of a `Flow` span: a cursor whose batches are the
 /// underlying cursor's, each run through the span's verbs on its way
-/// out. The verbs are total per batch by `op_flows`'s own gates, so the
+/// out. The verbs are total per batch by `op_span_kind`'s own gates, so the
 /// first error surfaces on the first batch that carries it — the
 /// interpreter's first error, in the interpreter's order.
 fn map_batches(

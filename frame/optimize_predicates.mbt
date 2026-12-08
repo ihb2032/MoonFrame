@@ -64,7 +64,7 @@
 ///   stays above; predicates over aggregation *outputs* read non-key names
 ///   and stay above the same way. Every aggregation must also be
 ///   `group_cell_stable` — its per-group cell can neither be null nor raise
-///   on values: `sum` / `count` / `mean` / `min` / `max` over a
+///   on values: `sum` / `count` / `n_unique` / `mean` / `min` / `max` over a
 ///   `row_stable` operand and non-null literals qualify (a
 ///   `sum(col.cast(…))` does not — its operand can raise on the cells it
 ///   meets), and `cast` does not (a dropped group could be the one whose
@@ -78,9 +78,10 @@
 ///   errors are all unchanged. (The fence they replace was argued from an
 ///   all-null group's null cell flipping the stitched column's backend,
 ///   which column equality has since stopped observing; this argument, not
-///   that removal, is what licenses the crossing.) The sample statistics
-///   (`std` / `var` / `median`) and `first` / `last` stay fenced — a
-///   conservative bound no consumer has asked to loosen.
+///   that removal, is what licenses the crossing.) The remaining reductions
+///   (`std` / `var` / `median` / `quantile` / `arg_min` / `arg_max` / `mode` /
+///   `first` / `last`) stay fenced — a conservative bound no consumer has asked
+///   to loosen.
 /// - Everything else stops the descent. `Head` / `Tail` / `Slice` pick
 ///   rows by *position*, and filtering re-numbers positions. `Sort` and
 ///   another `Filter` are value-safe to cross for row-stable predicates
@@ -101,7 +102,7 @@
 ///   which operand's evaluation error surfaces first — so a second filter
 ///   stays a node above the scan.
 fn LogicalPlan::push_predicates(self : LogicalPlan) -> LogicalPlan {
-  // The value risk (both dtype families) of each rebuilt subtree, threaded
+  // The temporal value risk of each rebuilt subtree, threaded
   // beside the plan through the shared rebuild's hooks: a `Filter`
   // consumes the risk of its already-rewritten input directly instead of
   // re-walking the whole subtree for it (a stack of F filters paid one
@@ -138,7 +139,7 @@ fn LogicalPlan::place_filter(
   value_risk? : ValueRisk,
 ) -> LogicalPlan {
   // The value fence, predicate half: a predicate whose own evaluation
-  // refuses on values — decimal or temporal — keeps its row set — sinking
+  // refuses on temporal values keeps its row set — sinking
   // it would prune the very rows the refusal lives on, and the crossing
   // gates below are structural and cannot see it. The pass hands in the
   // risk it already maintains for this subtree (`push_predicates`'s
@@ -329,8 +330,8 @@ fn LogicalPlan::place_filter(
 /// a predicate naming either of its spellings does not sink). A side whose
 /// names are not statically knowable cannot be attributed and does not sink.
 /// The rewrite needs no re-read against the value fence: the risk
-/// walk collects every right name of either family under *both* spellings
-/// unconditionally, so a suffixed reference that renames to a family's
+/// walk collects every right temporal name under *both* spellings
+/// unconditionally, so a suffixed reference that renames to a temporal
 /// column was already fenced at the top of `place_filter`, before the
 /// split ever ran.
 ///

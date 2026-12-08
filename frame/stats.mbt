@@ -7,26 +7,26 @@
 // `describe` is the per-column summary report — one row per source column
 // instead of one column per source column.
 //
-// Cell semantics, uniform across `sum` / `mean` / `min` / `max`, follow the
+// Cell semantics across `sum` / `mean` / `min` / `max` follow the
 // aggregation rules the series reducer's header states canonically (the
 // evaluator-side enumeration is the Aggregations bullet); what
 // these verbs add on top of them is the *frame shape*:
-//   - a **numeric** column (`Int` / `Float`) reduces to its value — `sum`,
-//     `min`, and `max` keep the source dtype, `mean` is always `Float`;
-//   - a **non-numeric** column (`Bool` / `String`) reduces to a `Null` cell
-//     kept in the source dtype. So `sum` / `min` / `max` preserve the frame's
-//     schema (numeric cells filled, non-numeric cells null) and `mean`
-//     promotes only the numeric columns to `Float`.
+//   - each verb applies its dtype gate — `sum` reduces `is_summable()` columns
+//     (`Int` / `Float` / `Decimal`), `mean` (and `median` / `quantile` / `std`
+//     / `variance`) reduces `is_numeric()` columns (`Int` / `Float`, producing
+//     `Float`), and `min` / `max` reduce `orderable()` columns (`Int` / `Float`
+//     / `Decimal` / `Date` / `Timestamp` / `Duration` / `List` / `Struct`);
+//   - a column outside the verb's gate reduces to a `Null` cell kept in its
+//     source dtype.
 //
 // `count` is the exception: the **non-null cell count** as `Int` for every
-// column regardless of dtype — the 1-row transpose of `null_count`.
+// column regardless of dtype — the non-null counterpart of `null_count`
+// (both returning a 1-row `Int` frame).
 //
-// Two deliberate choices flow from the uniform numeric-only rule:
+// Two deliberate choices flow from the per-verb gates:
 //   - `min` / `max` null out `Bool` / `String` columns instead of ordering
-//     them. The numeric-only rule is kept uniform across the four
-//     reductions for one predictable frame shape; a caller who wants a
-//     `Bool` / `String` extremum reads the column's total `Series::min`
-//     / `max`, which order every dtype.
+//     them; a caller who wants a `Bool` / `String` extremum reads the column's
+//     total `Series::min` / `max`, which order every dtype.
 //   - an empty / all-null numeric column follows the per-group / per-scope
 //     reducers, not the `Series` API: `sum` is the additive identity
 //     (`0` / `0.0`), while `mean` / `min` / `max` yield a `Null` cell rather
@@ -59,8 +59,8 @@
 ///
 /// The tag is also what the deferred plan's `Reduce` node carries — one set
 /// of spellings for both faces. `NullCount` rides the tag for that side
-/// alone: the eager `null_count` keeps its own total verb (it never raises,
-/// unlike the shared per-column driver), and a collected `Reduce(NullCount)`
+/// alone: the eager `null_count` builds its own 1-row `Int` frame directly
+/// (forwarding only `from_parts`'s `raise`), and a collected `Reduce(NullCount)`
 /// is the same Int column the eager verb builds, reached through the arm
 /// below.
 priv enum FrameReduceOp {
@@ -118,7 +118,7 @@ pub fn DataFrame::max(self : DataFrame) -> DataFrame raise @types.DataError {
 
 ///|
 /// Non-null cell count of every column as a 1-row `Int` `DataFrame` — the
-/// row-oriented counterpart of the column-oriented `null_count`. Total over
+/// non-null counterpart of `null_count` (both 1-row `Int` frames). Total over
 /// every dtype (no numeric restriction).
 ///
 /// The `raise` is forwarded by the shared driver (`reduce_to_row`) and
@@ -217,24 +217,6 @@ fn DataFrame::reduce_to_row(
 }
 
 ///|
-/// Reduce one source column under `op` to a length-1 output column. Returns
-/// the `(cell, probe)` of the reduction — `cell` is the reduced `Scalar` (or
-/// `Scalar::Null`), `probe` fixes the output dtype — projected onto a typed
-/// column by the shared `scalars_to_series`.
-///
-/// `sum` reads the registry's `summable` bit (the numeric pair plus
-/// `Decimal`, whose value arithmetic the kernel performs), `min` /
-/// `max` reduce every dtype the extremum kernel orders — all but `Bool` /
-/// `String` — and `mean` (with `median` / `quantile` / `std` / `var` below)
-/// stays numeric: the approximate statistics are fenced for the `I64`
-/// riders. A column a gate excludes yields a `Null` cell kept in its source
-/// dtype (`probe = dtype`); `count` is dtype-independent — always the
-/// non-null count as `Int`. This is distinct from the expression engine's
-/// aggregation kernel (which reduces every dtype and raises on a non-numeric
-/// `sum` / `mean`): the whole-frame reductions tolerate non-reducible
-/// columns by nulling them, matching `df.sum()`.
-
-///|
 /// A float statistic's `(cell, dtype)` pair under the whole-frame rule: a
 /// numeric column whose gate is met holds the statistic as a `Float` cell,
 /// every other column (non-numeric, or below the gate) a `Null` cell — a
@@ -260,6 +242,22 @@ fn float_stat(
 }
 
 ///|
+/// Reduce one source column under `op` to a length-1 output `Series`:
+/// resolves the `(cell, probe)` pair (`cell` the reduced `Scalar` or
+/// `Scalar::Null`, `probe` the output dtype) and projects it through
+/// `scalars_to_series`.
+///
+/// `sum` reads the registry's `summable` bit (the numeric pair plus
+/// `Decimal`, whose value arithmetic the kernel performs), `min` /
+/// `max` reduce every dtype the extremum kernel orders — all but `Bool` /
+/// `String` — and `mean` (with `median` / `quantile` / `std` / `var` below)
+/// stays numeric: the approximate statistics are fenced for the `I64`
+/// riders. A column a gate excludes yields a `Null` cell kept in its source
+/// dtype (`probe = dtype`); `count` is dtype-independent — always the
+/// non-null count as `Int`. This is distinct from the expression engine's
+/// aggregation kernel (which reduces every dtype and raises on a non-numeric
+/// `sum` / `mean`): the whole-frame reductions tolerate non-reducible
+/// columns by nulling them, matching `df.sum()`.
 fn reduce_column(
   s : Series,
   op : FrameReduceOp,

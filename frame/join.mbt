@@ -68,27 +68,36 @@ fn index_by_join_key(
 ///     columns null); the mirror of `Left`.
 ///   * `Outer` — matched pairs plus every unmatched row from **both** sides.
 ///   * `Cross` — the keyless Cartesian product (see below).
+///   * `Semi` — left rows that have at least one match in the right frame
+///     (emitted once, left columns only).
+///   * `Anti` — left rows that have no match in the right frame (left columns
+///     only).
 ///
 /// Output shape:
-///   * **columns** = the left columns (original order and names) followed
-///     by the right frame's columns (original order). Coalescing applies
+///   * **columns** = for `Inner` / `Left` / `Outer` / `Cross`, the left columns
+///     (original order and names) followed by the right frame's columns
+///     (original order), suffixing any clashing right column with
+///     `options.suffix` (e.g. `id_right`); for `Right`, the **right** columns
+///     lead and any clashing **left** column is suffixed; for `Semi` / `Anti`,
+///     only the left frame's columns appear. Coalescing applies
 ///     only to an `on` join whose every key is a bare `col(...)` (the only
 ///     shape where a key names the same column on both sides); `left_on` /
 ///     `right_on` and any derived key never coalesce. Whether an eligible
-///     right key column is kept is then governed by `options.coalesce`
+///     secondary key column is kept is then governed by `options.coalesce`
 ///     (`None` = auto by `how`: an inner / left / right join
 ///     coalesces, an outer join does not). When coalesced, the key appears
-///     once at the left key's position, taking each row's value from
+///     once at the leading side's key position (left for `Inner` / `Left` /
+///     `Outer`, right for `Right`), taking each row's value from
 ///     whichever side is present (the left on `Inner` / `Left`, the right
 ///     on `Right`, the present side per row on `Outer` — the two are equal
-///     on a matched pair); the right key column is dropped. When not
-///     coalesced, the right key column is kept too — it clashes with the
-///     left key name, so it gains `options.suffix` (e.g. `id_right`) and is
-///     null wherever its row had no match. Any other right column whose
-///     name occurs in the left frame is likewise suffixed; the left column
+///     on a matched pair); the trailing side's key column is dropped. When not
+///     coalesced, the trailing key column is kept too — it clashes with the
+///     leading key name, so it gains `options.suffix` and is
+///     null wherever its row had no match. Any other trailing column whose
+///     name occurs in the leading frame is likewise suffixed; the leading column
 ///     keeps its name. (A derived key contributes no column of its own — it
 ///     only decides which rows pair — so the output is just the two frames'
-///     columns, the right suffixed on a clash.)
+///     columns, the trailing side suffixed on a clash.)
 ///   * **rows** = left rows in their original order (each with its right
 ///     matches in ascending right-row order, then — for `Left` / `Outer` —
 ///     unmatched left rows in place with null right columns), followed for
@@ -470,8 +479,8 @@ fn emit_join_columns(
 /// `KeyCell` map, where an `Int` cell and a `Float` cell never equate, so a
 /// mixed-dtype key would silently match nothing — and returns the per-key
 /// left and right cell
-/// vectors (`to_scalars`, total — callers index by plain `[i]`). Shared by
-/// the `Right` and `Inner` / `Left` / `Outer` row planners.
+/// vectors (`key_cells`, total — callers index by plain `[i]`). Shared by
+/// the `Right`, `Semi` / `Anti`, and `Inner` / `Left` / `Outer` row planners.
 ///
 /// Raises:
 /// - `InvalidOperation(detail)` — no keys at all, both `on` and

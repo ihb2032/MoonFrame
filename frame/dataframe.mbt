@@ -524,7 +524,8 @@ pub fn DataFrame::rows(self : DataFrame) -> Array[Array[@types.Scalar]] {
 }
 
 ///|
-/// Iterate the rows — the `for row in df` spelling. Each step yields one
+/// Iterate the rows — the `for row in df.iter_rows()` spelling (`for col in df`
+/// iterates columns via `DataFrame::iter`). Each step yields one
 /// row as a fresh `Array[Scalar]`, cells in column order, `Null` for a
 /// null slot, exactly the rows `rows()` materialises as a matrix, handed
 /// over one at a time.

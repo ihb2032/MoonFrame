@@ -11,7 +11,8 @@
 /// One subtree's fold outcome: the (possibly rewritten) node, whether the
 /// subtree is now a bare literal, and whether anything below or at this node
 /// changed. The literal flag is what a parent reads to decide whether it has
-/// become a fold candidate itself; `changed` drives the fixed-point loop.
+/// become a fold candidate itself; `changed` reports whether any rewrite
+/// occurred during the sweep.
 priv struct Folded {
   node : @ir.ExprNode
   lit : Bool
@@ -21,15 +22,16 @@ priv struct Folded {
 ///|
 /// Fold an expression's column-free subtrees into literals. The foldable
 /// vocabulary is the row-local pointwise operators — arithmetic, comparison,
-/// logic, the unary transforms, the string namespace, casts, the alias
-/// wrapper, ternaries, fills, and the set/interval probes — because for
-/// those, evaluating a column-free instance once on an empty frame is
-/// exactly what evaluating it at collect time does (a column-free tree is
-/// length-1 at any scope height, the all-constant projection rule).
-/// Deliberately outside it: a `Col` (reads a frame), an `Agg` (its cell
-/// reduces a whole scope, not the empty one the fold would consult), a
-/// `LitSeries` (it *is* data, of its own length), a `Positional` (its cells
-/// move with the broadcast height a scope gives its operand), and a `Map` /
+/// logic, the unary transforms, the string namespace, casts, ternaries, fills,
+/// `clip`, and the set/interval probes — because for those, evaluating a
+/// column-free instance once on an empty frame is exactly what evaluating it
+/// at collect time does (a column-free tree is length-1 at any scope height,
+/// the all-constant projection rule). Deliberately outside it: a `Col` (reads
+/// a frame), an `Alias` (its child folds, while the wrapper itself stays so
+/// the output name is kept), an `Agg` (its cell reduces a whole scope, not the
+/// empty one the fold would consult), a `LitSeries` (it *is* data, of its own
+/// length), a `Positional` / `Diff` (its cells move with the broadcast height
+/// a scope gives its operand), an `Over` window (opaque), and a `Map` /
 /// `MapBatches` (the closure would run at optimize time and stop running at
 /// collect — an observable change for an impure closure, and `explain`
 /// already runs the optimizer, so it would run twice). Their subtrees are
@@ -49,10 +51,10 @@ fn fold_expr(expr : @expr.Expr) -> (@expr.Expr, Bool) {
 }
 
 ///|
-/// Whether the walk descends into this node's children. The only opaque
-/// units are the closure carriers — a `Map` / `MapBatches` subtree is left
-/// whole, so its inputs are never walked (the header of `fold_expr` states
-/// why). An `Agg` / `Positional` node cannot fold itself, but its operand
+/// Whether the walk descends into this node's children. The opaque units are
+/// the closure carriers (`Map` / `MapBatches`) and window wrappers (`Over`) —
+/// their subtrees are left whole, so their inputs are never walked (the header
+/// of `fold_expr` states why). An `Agg` / `Positional` node cannot fold itself, but its operand
 /// subtree is ordinary pointwise material: a literal-only subtree inside it
 /// folds like anywhere else, so the walk descends and `fold_node` fences
 /// only the node's own fold.

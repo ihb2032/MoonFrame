@@ -289,8 +289,8 @@ pub fn LazyFrame::fill_null_backward(
 }
 
 ///|
-/// Defer `DataFrame::fill_nan`: every `Float` column's `NaN` cells replaced
-/// with `value`, every other column verbatim.
+/// Defer `DataFrame::fill_nan`: every `Float` and `Decimal` column's `NaN`
+/// cells replaced with `value`, every other column verbatim.
 pub fn LazyFrame::fill_nan(self : LazyFrame, value : Double) -> LazyFrame {
   { plan: Unary(self.plan, FillNan(value)), }
 }
@@ -349,8 +349,9 @@ pub fn LazyFrame::unpivot(
 
 ///|
 /// Defer `DataFrame::sum`: collapse the plan to a 1-row frame of each column's
-/// sum (numeric columns their sum in the source dtype, non-numeric columns a
-/// `Null` cell). `collect` equals the eager `df.sum()`.
+/// sum (summable columns — `Int`, `Float`, and `Decimal` — their sum in the
+/// source dtype, every other column a `Null` cell). `collect` equals the eager
+/// `df.sum()`.
 pub fn LazyFrame::sum(self : LazyFrame) -> LazyFrame {
   { plan: Unary(self.plan, Reduce(FrameReduceOp::Sum)), }
 }
@@ -363,8 +364,10 @@ pub fn LazyFrame::mean(self : LazyFrame) -> LazyFrame {
 }
 
 ///|
-/// Defer `DataFrame::min`: a 1-row frame of each numeric column's minimum
-/// (`NaN` skipped, source dtype kept), non-numeric columns a `Null` cell.
+/// Defer `DataFrame::min`: a 1-row frame of each orderable column's minimum
+/// (`Int` / `Float` / `Decimal` / `Date` / `Timestamp` / `Duration` / `List` /
+/// `Struct`; `NaN` skipped, source dtype kept), `Bool` / `String` columns a
+/// `Null` cell.
 pub fn LazyFrame::min(self : LazyFrame) -> LazyFrame {
   { plan: Unary(self.plan, Reduce(FrameReduceOp::Min)), }
 }
@@ -667,9 +670,10 @@ pub fn LazyFrame::collect(
 /// bounded memory: a plan whose verbs all ride the flow answers without ever
 /// holding the whole result.
 ///
-/// Nothing reads until the first `next` — the builder stays total like
-/// every `LazyFrame` constructor, so a missing file or a malformed read
-/// surfaces at the first pull, as the same `DataError` `collect` would
+/// Nothing reads from an external source until the first `next` (a shared-subplan
+/// DAG plan runs through the memoised executor when built, which is why the
+/// signature carries `raise @types.DataError`), so a missing file or a malformed
+/// read surfaces at the first pull, as the same `DataError` `collect` would
 /// raise. `optimizations` defaults to the same every-stage-on pipeline
 /// `collect` runs.
 pub fn LazyFrame::collect_batches(

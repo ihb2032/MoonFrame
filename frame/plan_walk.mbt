@@ -64,7 +64,7 @@ fn[T] pop_top(stack : Array[T]) -> T {
 ///|
 /// Reassemble a `Join` from the two inputs a post-order fold leaves on its
 /// value stack — the right operand on top (pushed last), the left just below —
-/// the shape both optimizer passes' rebuild loops share.
+/// used by the projection pass's rebuild loop.
 fn rejoin(values : Array[LogicalPlan], options : JoinOptions) -> Unit {
   let right = pop_top(values)
   let left = pop_top(values)

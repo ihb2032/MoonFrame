@@ -45,8 +45,8 @@
 /// off entirely: no `Filter` ever crosses a stage whose expressions
 /// contain one; the row-locality rule is the fence.
 ///
-/// The sole deliberate exception is a file source's projection (the `Csv` /
-/// `Ndjson` sources). Narrowing it to the columns its consumers read means a
+/// The sole deliberate exception is a file source's projection (the external
+/// `scan_*` sources). Narrowing it to the columns its consumers read means a
 /// dropped column is never parsed, so a parse error confined to one — a
 /// malformed cell no stage reads — is not raised by the optimized plan, where
 /// the unoptimized full read would surface it. This is the defining property
@@ -64,8 +64,9 @@
 ///
 /// Pass order is explicit data — the `optimizer_passes` table — not an
 /// implicit fact of how calls nest, so adding a pass cannot silently change
-/// what runs when. Running the predicate pass first keeps the projection
-/// analysis honest: a sunk filter is just another layout-preserving node by
+/// what runs when. Running slices first and predicates before projection keeps
+/// the projection analysis honest: a sunk window or filter is just another
+/// layout-preserving node by
 /// the time the projection pass sees it, so its predicate columns stay alive
 /// at the scan, and the narrowing `Select` lands *under* the sunk filter.
 ///
@@ -141,8 +142,8 @@ fn LogicalPlan::optimize(self : LogicalPlan) -> LogicalPlan {
 /// the projection analysis honest — a sunk filter's predicate columns stay
 /// alive at the scan, so the narrowing `Select` lands *under* the sunk
 /// filter; the projection pass then runs the required-columns analysis and
-/// narrows each scan — the in-memory `Scan` and the `Csv` / `Ndjson` file
-/// sources alike — to the columns its consumers provably read, so dead
+/// narrows each scan — the in-memory `Scan` and every external `scan_*`
+/// source alike — to the columns its consumers provably read, so dead
 /// columns never ride through row-level work (and, for a file source, are
 /// never even parsed). The projection pass runs at the plan root, so its
 /// entry hands the root requirement `None`: only a by-name reader under the

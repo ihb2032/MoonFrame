@@ -3,9 +3,8 @@
 // and `unpivot` (wide → long: the `on` columns fold into a
 // `variable` / `value` pair repeated under the `index` columns).
 //
-// Both reshape whole frames, and both key on **columns** rather than
-// computed expressions, but they differ in how a caller names those
-// columns and the split follows the verbs' own shapes: `pivot`'s keys and
+// Both reshape whole frames, and they differ in how a caller names the inputs
+// along the verbs' own shapes: `pivot`'s keys and
 // values are evaluated expressions (the `group_by` / `sort` convention —
 // a derived key is real here), while `unpivot`'s on / index lists are
 // consulted by output name only (the `drop` / `drop_nulls` convention — a

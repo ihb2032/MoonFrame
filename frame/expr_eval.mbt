@@ -37,10 +37,12 @@
 /// Semantics, in one place (every rule inherited
 /// from the existing `Series` / `Scalar` surface, no new invention):
 /// - **Arithmetic** (`+ - *`): `Int op Int → Int`, any `Float` operand
-///   promotes to `Float`; a null on either side nulls the output cell;
-///   non-numeric operands are `TypeMismatch`. `Int` arithmetic wraps
-///   (MoonBit `Int64` — total, never aborts); `Float` follows IEEE 754,
-///   so NaN propagates as a value.
+///   promotes to `Float`, `Decimal` arithmetic stays `Decimal` (`Int` lifts
+///   exactly, `Float` promotes to `Float`), and `+` / `-` also cover temporal
+///   pairs (`Date` / `Timestamp` / `Duration`); a null on either side nulls
+///   the output cell, and any other operand pair is `TypeMismatch`. `Int`
+///   arithmetic wraps (MoonBit `Int64` — total, never aborts); `Float` follows
+///   IEEE 754, so NaN propagates as a value.
 /// - **Division** (`/`): always `Float`, `Int` operands
 ///   promote; division by zero follows IEEE 754 (`±inf` / `nan`) on every
 ///   backend — `Int` division by zero is backend-divergent, so it is
@@ -159,7 +161,7 @@ priv enum EvalStep {
 
 ///|
 /// Which emptiness a fill step patches: `Nulls` fills null cells (guarding on
-/// the validity mask), `Nans` fills `Float` NaN cells. One word both call
+/// the validity mask), `Nans` fills `Float` and `Decimal` NaN cells. One word both call
 /// sites and the combiner read, instead of each re-deriving "true = nulls"
 /// from a boolean.
 priv enum FillKind {

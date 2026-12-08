@@ -265,13 +265,18 @@ test "VegaJoinAggregateTransform emits its every property under its schema keys"
                 field="val",
                 as_="avg",
               ),
+              @chart.VegaAggField::VegaAggField(
+                op=@chart.VegaAggregate::Exponential(2.0),
+                field="val",
+                as_="exp_val",
+              ),
             ],
             groupby=["grp"],
           ),
         ),
       ]),
     ),
-    "[{\"joinaggregate\":[{\"op\":\"mean\",\"field\":\"val\",\"as\":\"avg\"}],\"groupby\":[\"grp\"]}]",
+    "[{\"joinaggregate\":[{\"op\":\"mean\",\"field\":\"val\",\"as\":\"avg\"},{\"op\":\"exponential\",\"field\":\"val\",\"as\":\"exp_val\"}],\"groupby\":[\"grp\"]}]",
   )
 }
 

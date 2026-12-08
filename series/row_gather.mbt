@@ -13,8 +13,8 @@
 //   - `mask_true_indices` ← `filter` and the predicate-absorbing file scans
 //   - `slice_series`      ← head / tail / `DataFrame::slice`
 //
-// The shared skeleton underneath is `rebuild_options` — the single 4-arm
-// match over the source's dtype — with `rebuild_by_row` and
+// The shared skeleton underneath is `rebuild_options` — the single 5-arm
+// scalar match over the source's buffer (plus nested refusal) — with `rebuild_by_row` and
 // `collect_matched` on top of it. A new row-level verb starts here:
 // describe its rows through one of these entries instead of touching a
 // column buffer, and the rebuild keeps the content-determined backend
@@ -65,8 +65,7 @@ pub fn Series::mask_true_indices(self : Series) -> Array[Int32]? {
 /// buffer is this package's business. `fill` is read through the total
 /// `to_scalars`, and the caller's equal-dtype precondition is checked rather
 /// than assumed — a mismatched fill would land its raw I64 cells through a
-/// buffer that reads them back as a different dtype (a decimal fill even
-/// discards its scale), silently.
+/// buffer that reads them back as a different logical dtype, silently.
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::coalesce_columns(
@@ -108,7 +107,7 @@ pub fn Series::coalesce_columns(
     })
     return Series::from_scalars(name, merged, dtype=self.dtype())
   }
-  // The four closures differ only in the `Scalar` variant they read `fill` as.
+  // The five closures differ only in the `Scalar` variant they read `fill` as.
   self.rebuild_options(
     name,
     self.len(),
@@ -118,9 +117,9 @@ pub fn Series::coalesce_columns(
       } else {
         match fills[i] {
           @types.Scalar::Int(v) => Some(v)
-          // A Date / Timestamp key rides the same I64 buffer, and its cells
-          // read back as their own scalars — the fill accepts all three
-          // spellings.
+          // Date / Timestamp / Duration keys ride the same I64 buffer, and
+          // their cells read back as their own scalars — the fill accepts all
+          // four spellings.
           @types.Scalar::Date(v) => Some(v)
           @types.Scalar::Timestamp(v) => Some(v)
           @types.Scalar::Duration(v) => Some(v)
@@ -401,7 +400,7 @@ pub fn Series::gather_series(
 /// Shared skeleton of the row gathers: rebuild `source`'s dtype via
 /// `rebuild_options`, reading output cell `k` from source row `row_at(k)`
 /// when it is `Some` (the row is in bounds and valid there), else a null
-/// cell. The four per-dtype closures are identical bar their element type —
+/// cell. The five per-dtype closures are identical bar their element type —
 /// monomorphisation keeps them syntactically separate — so they are spelled
 /// once here instead of once per gather call site.
 fn Series::rebuild_by_row(

@@ -26,9 +26,8 @@ pub fn Series::count(self : Series) -> Int32 {
 /// - Empty / all-null numeric series → `Scalar::Int(0)` or
 ///   `Scalar::Float(0.0)` (additive identity). An all-`NaN` `Float` series
 ///   sums to `NaN`, not the identity — every cell is a present value.
-/// - Non-numeric series (`Bool`, `String`) → `raise TypeMismatch`; among
-///   the I64-riding dtypes, `Date` raises too (a day-count sum is not a
-///   date) while `Decimal` sums, above.
+/// - Non-summable series (`Bool`, `String`, `Date`, `Timestamp`, `Duration`,
+///   `List`, `Struct`) → `raise TypeMismatch` (`Decimal` sums, above).
 pub fn Series::sum(self : Series) -> @types.Scalar raise @types.DataError {
   // Numeric fast path: a bitmap-free tight fold over the raw array — no
   // `validity().to_bools()` materialisation and no per-slot `if valid[i]`
@@ -38,9 +37,9 @@ pub fn Series::sum(self : Series) -> @types.Scalar raise @types.DataError {
     return nc.sum()
   }
   // General `Builtin` backend: the shared `reduce_arith` fold over the whole
-  // column (`0 ..< len`) — `Int` / `Float` reduce over the validity mask,
-  // every other dtype raises `TypeMismatch`, all from the one kernel `agg`
-  // and `eval_agg` also reduce through.
+  // column (`0 ..< len`) — `Int` / `Float` / `Decimal` reduce over the
+  // validity mask, every other dtype raises `TypeMismatch`, all from the one
+  // kernel `agg` and `eval_agg` also reduce through.
   reduce_arith(self.storage, want_mean=false)(self.len(), k => k)
 }
 
@@ -182,8 +181,8 @@ pub fn Series::n_unique(self : Series) -> Int32 {
   count_distinct(self.storage)(self.len(), k => k)
 }
 
-// The remaining five reductions (`std` / `variance` / `median` / `first` /
-// `last`) fold straight through the shared reduction kernel — the same one
+// The remaining six reductions (`std` / `variance` / `median` / `quantile` /
+// `first` / `last`) fold straight through the shared reduction kernel — the same one
 // the grouped `agg` and scoped `eval_agg` reduce through — so a whole-series
 // reduction agrees with the per-group and per-scope forms cell for cell, and
 // only one piece of code decides what a null or a `NaN` does to them. The four

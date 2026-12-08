@@ -82,14 +82,9 @@ fn reduce_arith(
   let present = reduce_present(storage)
   match storage.data() {
     // The dtype gate, not the buffer variant, decides numericity: a Date
-    // column is I64-typed but is not a number, and summing day-counts is a
-    // bug, not a reduction. Non-numeric columns raise at factory time, before
-    // any window is folded.
-    // The summable gate: `sum` also takes `Decimal` (through the engine's
-    // value arithmetic), while `mean` — an approximate, `Double`-valued
-    // statistic — keeps the numeric gate, so a summable but non-numeric
-    // dtype raises here at factory time exactly as a non-summable one does
-    // below.
+    // The summable gate keeps `Int` (`is_summable() == true`) while refusing
+    // the I64 temporal riders (`Date` / `Timestamp` / `Duration`). Non-summable
+    // columns raise at factory time, before any window is folded.
     @column.ColumnData::I64(a) if storage.dtype().is_summable() =>
       if want_mean {
         // The mean's output is `Double`, so the accumulator widens each cell
@@ -119,9 +114,8 @@ fn reduce_arith(
       }
     // The decimal buffer's own arm — `sum` folds the exact IEEE
     // addition (a NaN cell propagates, +∞ with −∞ makes the NaN, an
-    // overflowing total is ±∞: a value, never a refusal), `mean` —
-    // approximate, `Double`-valued — refuses at factory time exactly
-    // as the I64 arm's summable-but-not-numeric riders do.
+    // overflowing total is ±∞: a value, never a refusal), while `mean` —
+    // approximate, `Double`-valued — refuses at factory time.
     @column.ColumnData::Dec(a) => {
       if want_mean {
         raise @types.DataError::TypeMismatch(
@@ -423,16 +417,6 @@ fn reduce_variance(
 }
 
 ///|
-/// `median` reducer over an index window: the middle of the sorted non-null
-/// cells, or the mean of the two middles for an even count, as a
-/// `Scalar::Float` — `Int` widens to `Double`, so a median always types
-/// `Float`. Numeric only: a non-numeric column `raise`s
-/// `TypeMismatch` at factory time, as `reduce_arith` does. A `NaN` is
-/// **propagated** — the `sum` / `mean` rule, not the `min` / `max` skip: a
-/// window that contains one has that value's order statistic. An empty /
-/// all-null window reduces to `Scalar::Null`.
-
-///|
 /// Collect a window's present values, noting whether any was `NaN` —
 /// the shared collection of the median and quantile reducers (a `NaN`
 /// anywhere in the window is the whole answer, so it is detected
@@ -460,6 +444,14 @@ fn collect_present_skipping_nan(
 }
 
 ///|
+/// `median` reducer over an index window: the middle of the sorted non-null
+/// cells, or the mean of the two middles for an even count, as a
+/// `Scalar::Float` — `Int` widens to `Double`, so a median always types
+/// `Float`. Numeric only: a non-numeric column `raise`s
+/// `TypeMismatch` at factory time, as `reduce_arith` does. A `NaN` is
+/// **propagated** — the `sum` / `mean` rule, not the `min` / `max` skip: a
+/// window that contains one has that value's order statistic. An empty /
+/// all-null window reduces to `Scalar::Null`.
 fn reduce_median(
   storage : @column.ColumnStorage,
 ) -> ((Int32, (Int32) -> Int32) -> @types.Scalar raise @types.DataError) raise @types.DataError {
@@ -672,7 +664,7 @@ fn reduce_arg_extremum(
 }
 
 ///|
-/// The fold behind `reduce_arg_extremum`'s four backend arms: the local
+/// The fold behind `reduce_arg_extremum`'s six backend arms: the local
 /// position of the first cell the strict `better` prefers, `Scalar::Int(k)`
 /// — or `Scalar::Null` when every position is skipped. `better` strict means
 /// a tie never displaces the earlier position.
@@ -714,9 +706,10 @@ fn[T] arg_extremum_of(
 /// exactly "distinct group": every `NaN` collapses into one bucket and `-0.0`
 /// folds into `+0.0`. A null cell counts as one distinct value — the null
 /// bucket, when the window has one, adds one to the keyed buckets. The
-/// dtype dispatch resolves once into a per-row key
-/// reader; only `Float` needs normalisation (which `key_cell` centralises),
-/// the others key on the native value directly.
+/// dtype dispatch resolves once into a per-row key reader: `Float` and
+/// `Decimal` normalise through `float_key_cell` / `dec_key_cell`, nested
+/// `List` / `Struct` cells key recursively via `key_cell`, and the remaining
+/// flat types key on their native value directly.
 fn count_distinct(
   storage : @column.ColumnStorage,
 ) -> (Int32, (Int32) -> Int32) -> Int32 {
@@ -860,10 +853,11 @@ pub extend ReduceOp with Eq::{equal, not_equal}
 /// Resolve a `ReduceOp` to its window reducer plus the dtype probe that fixes
 /// the output column's type: `Count` / `NUnique` / `ArgMin` / `ArgMax` are always `Int`, `Mean` /
 /// `Std` / `Var` / `Median` / `Quantile` always `Float`, and `Sum` / `Min` /
-/// `Max` / `First` / `Last` keep the source dtype. Shared by the grouped (`agg`)
+/// `Max` / `Mode` / `First` / `Last` keep the source dtype. Shared by the grouped (`agg`)
 /// and scoped (`eval_agg`) reductions so the op → reducer mapping lives in one
-/// place. `Sum` / `Mean` / `Std` / `Var` / `Median` / `Quantile` `raise`
-/// `TypeMismatch` here for a non-numeric column, before any window work
+/// place. `Mean` / `Std` / `Var` / `Median` / `Quantile` `raise`
+/// `TypeMismatch` here for a non-numeric column (and `Sum` for any non-summable
+/// column — accepting `Int`, `Float`, and `Decimal`), before any window work
 /// (`Quantile` also raising `InvalidOperation` for a `q` outside `[0, 1]`).
 /// The decimal `sum` does not refuse mid-fold — a `NaN` cell propagates,
 /// +∞ with −∞ makes a `NaN`, and an overflowing total is ±∞ — so the
@@ -986,8 +980,8 @@ pub fn scalars_to_series(
 /// as that cell's own `Scalar` — total over every dtype, keyed by the
 /// shared `KeyCell` normalisation (`NaN` one bucket, `-0.0` folded). A tie
 /// keeps the **first-appearing** value among the tied — one deterministic
-/// single value per window, there being no list dtype to return every tied
-/// value in. Nulls are skipped — the winning cell is a value; an empty /
+/// single value per window (where Polars returns a list of every tied value).
+/// Nulls are skipped — the winning cell is a value; an empty /
 /// all-null window reduces to `Scalar::Null`.
 fn reduce_mode(
   storage : @column.ColumnStorage,

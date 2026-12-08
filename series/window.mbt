@@ -1,10 +1,9 @@
 // The row-window and row-order verbs: `head` / `tail` / `slice` /
 // `gather` / `reverse` — the transforms that keep a series' name and dtype verbatim and
 // move, trim, or reorder *cells*, the `Series` twin of the frame row-window
-// family. The saturating
-// cap `head` / `tail` share is `clamp_take`, the same limit behind
-// `DataFrame::head` / `tail`; `gather` re-converges an all-valid numeric
-// result onto the unboxed fast path.
+// family. The saturating window rule `head` / `tail` share is `window_take`,
+// the same limit behind `DataFrame::head` / `tail`; `gather` re-converges an
+// all-valid numeric result onto the unboxed fast path.
 
 ///|
 /// A length-first cell window — the `Series` twin of `DataFrame::slice`.

@@ -182,9 +182,10 @@ pub fn SortKey::compare_one_key(self : SortKey, i : Int32, j : Int32) -> Int32 {
 }
 
 ///|
-/// Combine missingness (post-NaN classification), null placement, and
+/// Combine null missingness (`!valid[i]`), null placement, and
 /// sort direction into a single -1 / 0 / 1 comparison result. `cmp_valid`
-/// is only invoked when both sides are non-missing.
+/// is only invoked when both sides are non-null (a `Float` or `Decimal` `NaN`
+/// is a valid value ordered inside `cmp_valid`, not missing).
 fn compare_with_missing(
   mi : Bool,
   mj : Bool,

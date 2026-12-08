@@ -62,8 +62,8 @@ pub fn Series::try_column_to_numeric(self : Series) -> Series {
           )
         // Everything else stays `Builtin` as-is: a null-free Int / Float
         // column never reaches this arm (its guard passed), so the arm
-        // carries Date (numericity false), any null-carrying Int / Float,
-        // and Bool / String.
+        // carries the I64 temporal riders (`Date` / `Timestamp` / `Duration`,
+        // numericity false), any null-carrying Int / Float, and Bool / String.
         @column.ColumnData::I64(_)
         | @column.ColumnData::F64(_)
         | @column.ColumnData::Bool(_)
@@ -106,7 +106,7 @@ pub fn Series::preserve_backend(self : Series, rebuilt : Series) -> Series {
 /// a `Numeric` column is present in every slot by construction. Equivalent
 /// to `storage.validity().to_bools()` but without the intermediate bitmap on
 /// the fast path. The row-level scanners (`sort` and `drop_nulls`; `group_by`
-/// and `join` build keys from `to_scalars` instead) and the elementwise
+/// and `join` build keys from `key_cells` instead) and the elementwise
 /// expression kernels (the frame evaluator and the kernel layer,
 /// whose operands are frequently `Numeric`) read the mask by plain index, so
 /// they share this instead of each repacking a throwaway bitmap for a
@@ -153,8 +153,9 @@ pub fn Series::storage_kind(self : Series) -> @column.StorageKind {
 /// transform never leaves a result there. Every other shape is already
 /// canonical — a `Numeric` column (all-valid Int / Float by construction), a
 /// `Builtin` column carrying a null (a `NumericColumn` has no validity bitmap
-/// to record it), or a `Builtin` `Bool` / `String` column (the fast path is
-/// numeric-only).
+/// to record it), or any non-numeric `Builtin` column (`Bool` / `String` /
+/// `Date` / `Timestamp` / `Duration` / `Decimal` / `List` / `Struct` — the
+/// fast path is numeric-only).
 ///
 /// This is the representation invariant the query optimizer relies on for
 /// `collect ≡ eager` — a derived column's backend is a function of its

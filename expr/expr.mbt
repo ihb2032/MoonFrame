@@ -26,8 +26,8 @@
 ///
 /// The engine reads the shape through three accessors beside the type —
 /// `node()` hands over the wrapped AST, and `referenced_columns()` /
-/// `output_name()` answer its introspection questions. `frame` and `lazy`
-/// are in-module and match `ExprNode` directly.
+/// `output_name()` answer its introspection questions. `frame` is in-module
+/// and matches `ExprNode` directly.
 ///
 /// The wrapped AST carries `ExprNode` children, not `Expr`, so a
 /// constructor unwraps its child `Expr`s with `.node` — the only bridge the
@@ -36,15 +36,15 @@
 /// - `Col` / `Lit` / `LitSeries` — leaves (`col`, `lit` / `lit_*`,
 ///   `lit_series`); a `LitSeries` embeds a pre-materialised `Series`;
 /// - `Binary` — arithmetic `+ - * /`, comparisons, Kleene `&` / `|`;
-/// - `Unary` — `-e`, `.not()`, the null / NaN / finiteness probes, the `dt_*`
-///   calendar quartet, `.abs()` / `.floor()` / `.ceil()` / `.sign()` /
-///   `.round()`, and the always-`Float` math family `.sin()` … `.sqrt()`
-///   (`.atan2()` / `.hypot()` ride `Binary`);
+/// - `Unary` — `-e`, `.not()`, the null / NaN / finiteness probes, the eight
+///   `dt_*` calendar and clock extractors, `.abs()` / `.floor()` / `.ceil()` /
+///   `.sign()` / `.round()`, and the always-`Float` math family `.sin()` …
+///   `.sqrt()` (`.atan2()` / `.hypot()` ride `Binary`);
 /// - `Agg` — `.sum()` / `.mean()` / … reductions;
 /// - `Str` — the `.str_*` namespace;
-/// - `Positional` — the history-dependent transforms (`.shift(n)` /
-///   `.diff(n)`, the `.cum_*` running aggregates, `.rank(how~)`,
-///   `.arg_sort()`, the `.rolling_*` windowed statistics,
+/// - `Positional` — the history-dependent transforms (`.shift(n)`, the `.cum_*`
+///   running aggregates, `.rank(how~)`, `.arg_sort()`, the `.rolling_*`
+///   windowed statistics, the `.ewm_*` exponentially-weighted statistics,
 ///   `.forward_fill()` / `.backward_fill()`, `.unique_counts()`,
 ///   `.is_first_distinct()` / `.is_last_distinct()`), whose cell reads its
 ///   neighbours or the column's occurrence structure;
@@ -75,7 +75,7 @@ pub struct Expr {
 /// The engine's read seam onto the opaque `Expr`, returning the wrapped AST.
 /// `#doc(hidden)` keeps it out of the generated interface; the `ExprNode` it
 /// returns is module-internal regardless, so the AST cannot leak either way.
-/// `frame` / `lazy` enter a tree walk through this. Total.
+/// `frame` enters a tree walk through this. Total.
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn Expr::node(self : Expr) -> @ir.ExprNode {

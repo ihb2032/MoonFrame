@@ -519,9 +519,9 @@ fn allows_stack_key(key : String) -> Bool {
 
 ///|
 /// The channels whose field definition may carry a `scale` — the
-/// positions (`x`, `y`, the offsets, the polar pair) and the mark
-/// properties (`color`, `fill`, `stroke`, the opacities and widths,
-/// `size`, `shape`, `angle`).
+/// positions (`x`, `y`, the offsets, the polar pair), `time`, and the mark
+/// properties (`color`, `fill`, `stroke`, `strokeDash`, the opacities and
+/// widths, `size`, `shape`, `angle`).
 fn allows_scale_key(key : String) -> Bool {
   allows_stack_key(key) ||
   key == "xOffset" ||

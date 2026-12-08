@@ -48,8 +48,6 @@ pub struct FramePlot {
 }
 
 ///|
-
-///|
 /// A mark method's optional column argument into an optional channel —
 /// every method spells its channel picks this way, so the wrap lives
 /// here once. `field` carries an optional parameter, so the call cannot
@@ -59,7 +57,6 @@ fn opt_field(name : String?) -> VegaChannel? {
 }
 
 ///|
-/// `ChartSpec::bar` with its channels taken as column names.
 /// `ChartSpec::bar` with its channels taken as column names.
 pub fn FramePlot::bar(
   self : FramePlot,

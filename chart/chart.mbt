@@ -210,12 +210,6 @@ fn empty_channel_spec(kind : ChartKind) -> ChartSpec {
 }
 
 ///|
-/// A bar chart of `y` against `x` (Vega-Lite `mark: "bar"`); a `size`
-/// channel is the bar thickness, and `x2` / `y2` name the bar's far end
-/// for a ranged bar.
-///
-
-///|
 /// The chrome a mark constructor hands the spec: a bare title string
 /// wrapped as the spec title, shared by every mark constructor so the
 /// wrapping is spelled once.
@@ -224,7 +218,10 @@ fn opt_title(title : String?) -> VegaTitle? {
 }
 
 ///|
-/// The optional parameters carry the `ChartSpec` doc's channel contract.
+/// A bar chart of `y` against `x` (Vega-Lite `mark: "bar"`); a `size`
+/// channel is the bar thickness, and `x2` / `y2` name the bar's far end
+/// for a ranged bar.
+///
 /// The optional parameters carry the `ChartSpec` doc's channel contract.
 pub fn ChartSpec::bar(
   x : VegaChannel,
@@ -921,15 +918,16 @@ pub fn ChartSpec::of(
 }
 
 ///|
-/// Render `df` and `spec` as a complete Vega-Lite v6 specification JSON
-/// string: `$schema` (pinned to the Vega-Lite v6 schema URL) + the
-/// optional chrome (`name`, `description`, `title`, `autosize`,
-/// `background`, `padding`, `width`, `height`) + `mark` (from
-/// `spec.kind`) + `encoding` (the spec's channels, each `{field, type}`
-/// or a `value` / `datum` definition, plus its declared modifiers) +
-/// `data.values` (the frame inlined as JSON records, sharing
-/// `format_json`'s cell mapping — null and non-finite-float cells become
-/// JSON `null`). A frame with the encoded columns but zero rows yields
+/// Render `df` and `chart` (a single `ChartSpec` view or a composition:
+/// `Layer`, `VConcat`, `HConcat`, `Concat`, `Facet`, `Repeat`) as a complete
+/// Vega-Lite v6 specification JSON string: `$schema` (pinned to the Vega-Lite
+/// v6 schema URL) + the optional chrome (`name`, `description`, `title`,
+/// `autosize`, `background`, `padding`, `width`, `height`) + the view's `mark`
+/// / `encoding` or composition operator + `data.values` (the frame inlined as
+/// JSON records, sharing `format_json`'s cell mapping — null and
+/// non-finite-float cells become JSON `null`, while `Duration` cells emit as
+/// microsecond numbers and `Decimal` cells as JSON numbers, non-finite
+/// decimals as `null`). A frame with the encoded columns but zero rows yields
 /// `"data":{"values":[]}`.
 ///
 /// Each field channel's `type` follows its column's dtype through the
@@ -1030,7 +1028,7 @@ fn refuse_non_finite_json(root : Json) -> Unit raise @types.DataError {
 ///|
 /// The frame as Vega-Lite `data.values`: the shared JSON-records walk
 /// (`@io`'s `df_to_json_records` seam, so every other cell convention
-/// matches `format_json` exactly), with one chart-specific departure —
+/// matches `format_json` exactly), with two chart-specific departures —
 /// a `Duration` column's cells leave as their microsecond count and a
 /// `Decimal` column's as numbers instead of the strings the records walk
 /// writes. Both channels are typed `"quantitative"` (see
@@ -1395,8 +1393,9 @@ fn put_concat_chrome(
 ///|
 /// The facet / repeat shared chrome and layout: alignment, bounds,
 /// centering, spacing, the wrap column count, the title block, the names,
-/// and the resolve block — the ten fields both compositions carry, emitted
-/// under their schema keys in one place. A facet and a repeat pass their
+/// the resolve block, and the transform pipeline — the ten fields both
+/// compositions carry, emitted under their schema keys in one place. A facet
+/// and a repeat pass their
 /// own fields here; the emission order is written once.
 fn put_composition_chrome(
   obj : Map[String, Json],

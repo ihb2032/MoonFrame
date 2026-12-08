@@ -890,9 +890,7 @@ pub extend VegaScaleConfig with Eq::{equal, not_equal}
 pub extend VegaScaleConfig with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaScaleConfig::VegaScaleConfig(
   animation_duration? : Double,
   band_padding_inner? : Double,
@@ -1155,9 +1153,7 @@ pub extend VegaCompositionConfig with Eq::{equal, not_equal}
 pub extend VegaCompositionConfig with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaCompositionConfig::VegaCompositionConfig(
   columns? : Double,
   spacing? : Double,
@@ -1194,9 +1190,7 @@ pub extend VegaSelectionConfig with Eq::{equal, not_equal}
 pub extend VegaSelectionConfig with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaSelectionConfig::VegaSelectionConfig(
   point? : VegaPointSelect,
   interval? : VegaIntervalSelect,
@@ -1359,9 +1353,7 @@ pub extend VegaLocaleConfig with Eq::{equal, not_equal}
 pub extend VegaLocaleConfig with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaLocaleConfig::VegaLocaleConfig(
   number? : Json,
   time? : Json,
@@ -1402,9 +1394,7 @@ pub extend VegaFormatConfig with Eq::{equal, not_equal}
 pub extend VegaFormatConfig with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaFormatConfig::VegaFormatConfig(
   number_format? : String,
   number_format_type? : String,
@@ -1469,9 +1459,7 @@ pub extend VegaBoxPlotConfig with Eq::{equal, not_equal}
 pub extend VegaBoxPlotConfig with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaBoxPlotConfig::VegaBoxPlotConfig(
   extent? : Json,
   box? : VegaMarkStyle,
@@ -1531,9 +1519,7 @@ pub extend VegaErrorBarConfig with Eq::{equal, not_equal}
 pub extend VegaErrorBarConfig with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaErrorBarConfig::VegaErrorBarConfig(
   extent? : Json,
   rule? : VegaMarkStyle,
@@ -1585,9 +1571,7 @@ pub extend VegaErrorBandConfig with Eq::{equal, not_equal}
 pub extend VegaErrorBandConfig with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaErrorBandConfig::VegaErrorBandConfig(
   extent? : Json,
   band? : VegaMarkStyle,

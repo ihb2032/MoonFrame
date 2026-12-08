@@ -6,8 +6,8 @@
 // guard; reached through `@chart` qualification as part of the deep
 // mirror family.
 //
-// The static arms of the schema's unions are mirrored; expression and
-// parameter arms land with the params stage.
+// The static arms of the schema's unions are mirrored; per-property expression
+// and parameter arms are deliberately omitted.
 
 ///|
 /// A facet header, the schema's `Header` in static form — the facet labels
@@ -58,9 +58,7 @@ pub extend VegaHeader with Eq::{equal, not_equal}
 pub extend VegaHeader with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaHeader::VegaHeader(
   format? : String,
   format_type? : String,
@@ -267,9 +265,7 @@ pub extend VegaFacetChannel with Eq::{equal, not_equal}
 pub extend VegaFacetChannel with Debug::{to_repr}
 
 ///|
-/// Build one with every property optional; the array
-/// properties are copied, so an array the caller mutates
-/// afterwards cannot move a chart already built.
+/// Build one with every property optional.
 pub fn VegaFacetChannel::VegaFacetChannel(
   field? : String,
   aggregate? : VegaAggregate,

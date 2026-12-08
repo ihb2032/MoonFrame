@@ -207,7 +207,7 @@ pub extend VegaSortField with Eq::{equal, not_equal}
 pub extend VegaSortField with Debug::{to_repr}
 
 ///|
-/// One sort field: the column, its order, and the optional bin it sorts within.
+/// One sort field: the column and its optional sort order.
 pub fn VegaSortField::VegaSortField(
   field~ : String,
   order? : VegaSort,

@@ -38,10 +38,10 @@ pub extend VegaType with Debug::{to_repr}
 /// tallies the rows of each group and needs no column — a count channel is
 /// exempt from column resolution and its field `type` is
 /// `"quantitative"`. Four operations leave the schema's bare-string arm:
-/// `ArgMax` / `ArgMin` emit the object form `{"argmax": field}` over the
+/// `Argmax` / `Argmin` emit the object form `{"argmax": field}` over the
 /// channel's own field (`ArgmaxDef` / `ArgminDef` — a field name is
 /// required, so a channel without one is refused), and `Exponential` /
-/// `ExponentialB` carry the schema's required scale parameter and emit
+/// `Exponentialb` carry the schema's required scale parameter and emit
 /// `{"exponential": n}` (`ExponentialDef` / `ExponentialBDef`). In the
 /// aggregate transform's `op` slot the arg extrema are bare strings
 /// (`NonArgAggregateFieldOp` lists them) while the exponential pair keeps
@@ -265,9 +265,9 @@ pub fn VegaBinParams::steps(self : VegaBinParams) -> Array[Double]? {
 /// A Vega-Lite `timeUnit`, the complete schema closure: the eleven
 /// calendar units (`Year` … `Milliseconds`), their `Utc` counterparts, and
 /// every consecutive-unit concatenation the schema enumerates
-/// (`YearQuarter`, `MonthDateHours`, `UtcSecondsMilliseconds`, …). Each
+/// (`Yearquarter`, `Monthdatehours`, `UtcSecondsmilliseconds`, …). Each
 /// variant emits its schema string verbatim (`Dayofyear → "dayofyear"`,
-/// `UtcWeekdayHours → "utcweekdayhours"`). `pub(all)` so callers can name
+/// `UtcWeekdayhours → "utcweekdayhours"`). `pub(all)` so callers can name
 /// the variants in a channel's `time_unit`.
 #derive(Eq, Debug)
 pub(all) enum VegaTimeUnit {

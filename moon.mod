@@ -1,6 +1,6 @@
 name = "ihb2032/MoonFrame"
 
-version = "0.9.0"
+version = "0.10.0"
 
 supported_targets = [ "wasm", "wasm-gc", "js", "native" ]
 
@@ -32,6 +32,17 @@ repository = "https://github.com/ihb2032/MoonFrame"
 
 license = "Apache-2.0"
 
-keywords = [ "dataframe", "data-analysis", "csv", "tabular" ]
+keywords = [
+  "dataframe",
+  "tabular",
+  "columnar",
+  "data-analysis",
+  "data-engineering",
+  "polars",
+  "arrow",
+  "lakehouse",
+  "sql",
+  "visualization",
+]
 
 description = "A lightweight DataFrame and tabular-data library for MoonBit"

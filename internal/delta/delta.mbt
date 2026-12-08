@@ -207,9 +207,11 @@ pub fn DeltaDeletionVector::cardinality(self : DeltaDeletionVector) -> Int64 {
 ///|
 /// The row positions a deletion vector's bitmap marks, ascending: a Roaring
 /// bitmap in the portable serialization, 32-bit or 64-bit, starting at
-/// `offset` of `bytes` and never reading past `offset + size`, where
-/// `bytes` is the file the path names (storage `"u"`) or the inline data.
-/// The caller passes `DeltaDeletionVector::offset` and
+/// `offset` of `bytes`, where `bytes` is the file the path names (storage
+/// `"u"`) or the inline data. For inline data the vector spans `[offset,
+/// offset + size)`; for a storage `"u"` file record, a 4-byte length prefix
+/// precedes the `size`-byte vector and a 4-byte CRC-32 checksum follows it
+/// (`[offset, offset + size + 8)`). The caller passes `DeltaDeletionVector::offset` and
 /// `DeltaDeletionVector::size_in_bytes` as `offset` and `size`.
 ///
 /// What lies at `offset` decides the reading. The inline data — the magic
@@ -220,8 +222,9 @@ pub fn DeltaDeletionVector::cardinality(self : DeltaDeletionVector) -> Int64 {
 /// read: the checksum must agree with the vector's bytes, and the bitmap
 /// is read between the record's size and its checksum. A 32-bit Roaring
 /// bitmap alone, its first four bytes a Roaring cookie, is read as well.
-/// Bytes after the bitmap, up to `offset + size`, are not read: a writer
-/// pads a vector.
+/// Bytes after the bitmap, up to the end of its range (`offset + size`
+/// inline, or `offset + 4 + size` before the checksum in a file record), are
+/// not read: a writer pads a vector.
 ///
 /// Raises `DataError`:
 /// - `ParseError` when the bytes do not hold together: the range lies

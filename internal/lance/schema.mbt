@@ -59,9 +59,9 @@ fn joined(parts : Array[String], from : Int32, to : Int32) -> String {
 }
 
 ///|
-/// The type a field's logical type spells, read off its text: a text the
-/// format does not define, or one that is not UTF-8, is a type this reader
-/// does not carry.
+/// The type a field's logical type spells, read off its decoded text: a text
+/// the format does not define is a type this reader does not carry (non-UTF-8
+/// protobuf strings are already rejected as `ParseError` when decoded).
 fn type_of(logical : String) -> LType {
   let parts = components(logical)
   let head = parts[0]

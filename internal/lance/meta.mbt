@@ -46,8 +46,8 @@ priv struct FragmentDef {
 }
 
 ///|
-/// The manifest of the snapshot: its version, the reader flags it
-/// requires, its schema and its fragments.
+/// The manifest of the snapshot: its version, its schema, and its fragments
+/// (reader feature flags are validated when reading the manifest).
 priv struct Manifest {
   version : UInt64
   fields : Array[FieldDef]

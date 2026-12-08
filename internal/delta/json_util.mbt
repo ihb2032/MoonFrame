@@ -1,8 +1,7 @@
 // What the rest of the reader shares: the two forms every refusal takes,
 // the place in the log a refusal names, the checked reads of JSON values —
-// each refusing a value of the wrong shape by naming the member — the depth
-// bound every document is held to before the parser sees it, and the
-// checksum a deletion vector file carries.
+// each refusing a value of the wrong shape by naming the member — and the
+// depth bound every document is held to before the parser sees it.
 
 ///|
 /// A refusal of bytes that do not hold together, or of a log the protocol

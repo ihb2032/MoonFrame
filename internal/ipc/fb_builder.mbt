@@ -180,7 +180,8 @@ fn Fb::table(self : Fb, fields : Array[FieldMark]) -> Int32 {
 }
 
 ///|
-/// The highest field id a table's fields name: zero for a table with none.
+/// The highest field id a table's fields name: `-1` for a table with none
+/// (so `1 + highest_id(fields)` yields `0` vtable slots).
 fn highest_id(fields : Array[FieldMark]) -> Int32 {
   let mut highest = -1
   for field in fields {

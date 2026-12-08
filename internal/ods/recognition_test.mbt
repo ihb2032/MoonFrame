@@ -9,7 +9,7 @@
 fn unmimetyped(entries : Array[(String, Bytes)]) -> Bytes {
   let archive = @zip.Archive::Archive()
   for entry in entries {
-    archive.add(entry.0, entry.1)
+    archive.insert(entry.0, entry.1)
   }
   @zip.write(archive) catch {
     _ => b""
@@ -20,7 +20,7 @@ fn unmimetyped(entries : Array[(String, Bytes)]) -> Bytes {
 /// What the codec's recognizer answers for `bytes` — false for bytes its
 /// ZIP reader refuses, as the entry that calls it does.
 fn recognized(bytes : Bytes) -> Bool {
-  let opened : Result[@zip.Archive, @zip.ZipError] = Ok(@zip.read(bytes)) catch {
+  let opened : Result[@zip.Archive, @zip.ZipError] = Ok(@zip.read_all(bytes)) catch {
     e => Err(e)
   }
   match opened {

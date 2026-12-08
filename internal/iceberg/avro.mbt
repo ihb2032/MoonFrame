@@ -66,7 +66,7 @@ fn inflate(
   match codec {
     NoCodec => payload
     Deflate =>
-      @flate.inflate_all(payload, max_output=MAX_BLOCK_BYTES) catch {
+      @flate.inflate_prefix(payload, max_output_bytes=MAX_BLOCK_BYTES).data catch {
         _ =>
           raise malformed(
             "byte \{at}: a deflate block that does not decompress within \{MAX_BLOCK_BYTES} bytes",
@@ -84,7 +84,7 @@ fn inflate(
             "byte \{at}: a snappy block that does not decompress within \{MAX_BLOCK_BYTES} bytes",
           )
       }
-      if @checksum.crc32(out) != be32(payload, payload.length() - 4) {
+      if @crc.crc32_update(0U, out) != be32(payload, payload.length() - 4) {
         raise malformed(
           "byte \{at}: a snappy block whose checksum does not match its bytes",
         )

@@ -9,7 +9,7 @@ import {
   "ihb2032/MoonFrame/internal/wire",
   "moonbitlang/core/json",
   "moonbitlang/core/encoding/utf8",
-  "moonbit-community/flate",
+  "moonbitlang/core/compress/flate",
   "gaato/snappy",
   "gaato/zstd",
   "gaato/crc",
@@ -18,6 +18,13 @@ import {
 import {
   "moonbitlang/x/fs",
 } for "test"
+
+// `core/compress/flate` is still marked experimental upstream; raw DEFLATE
+// blocks ride it, so the dependency is acknowledged here.
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/compress/flate" ],
+)
 
 // The backends the package builds for, named because its compression
 // dependencies name their own and the build asks the same of what depends

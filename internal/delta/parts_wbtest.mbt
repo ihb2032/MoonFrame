@@ -55,6 +55,9 @@ test "a JSON number is an integer by the text the parser kept, and by nothing el
 }
 
 ///|
+// `@json.ParseError` is marked `change_to=abstract` upstream without
+// published accessors yet; keep testing its variants locally until they land.
+#warnings("-alert_visibility")
 test "every fault the JSON parser's error type carries is spelled, with a reader's column" {
   // a fault as the parser itself raises one, at the sixth character
   let refused : Result[Json, @json.ParseError] = Ok(@json.parse("{\"a\":x}")) catch {
@@ -125,10 +128,13 @@ test "the depth of a line is counted outside its strings" {
 
 ///|
 test "the checksum is CRC-32" {
-  assert_eq(@checksum.crc32(b"123456789"), 0xCBF43926U)
-  assert_eq(@checksum.crc32(b""), 0U)
-  assert_eq(@checksum.crc32(b"123456789"[3:3]), 0U)
-  assert_eq(@checksum.crc32(b"456"), @checksum.crc32(b"123456789"[3:6]))
+  assert_eq(@crc.crc32_update(0U, b"123456789"), 0xCBF43926U)
+  assert_eq(@crc.crc32_update(0U, b""), 0U)
+  assert_eq(@crc.crc32_update(0U, b"123456789"[3:3]), 0U)
+  assert_eq(
+    @crc.crc32_update(0U, b"456"),
+    @crc.crc32_update(0U, b"123456789"[3:6]),
+  )
 }
 
 ///|

@@ -581,8 +581,8 @@ test "the bytes a range reader asks for are checked against the archive first" {
   assert_eq(range_bytes(b"ab", head), b"")
   // A big stored archive asks first for its tail, past the start.
   let archive = @zip.Archive::Archive()
-  archive.add("mimetype", @utf8.encode(SPREADSHEET), compression=Store)
-  archive.add("big.bin", Bytes::makei(70000, _ => b'a'), compression=Store)
+  archive.insert("mimetype", @utf8.encode(SPREADSHEET), compression=Store)
+  archive.insert("big.bin", Bytes::makei(70000, _ => b'a'), compression=Store)
   let big = @zip.write(archive) catch { _ => b"" }
   let reader = @zip.DirectoryReader(
     big.length().to_uint64(),
@@ -602,7 +602,7 @@ test "an archive that cannot be listed has no encrypted entry, and a plain one h
   assert_eq(encrypted_entry(b""), None)
   assert_eq(encrypted_entry(b"PK\x05\x06"), None)
   let archive = @zip.Archive::Archive()
-  archive.add("mimetype", @utf8.encode(SPREADSHEET), compression=Store)
-  archive.add("content.xml", b"<a/>")
+  archive.insert("mimetype", @utf8.encode(SPREADSHEET), compression=Store)
+  archive.insert("content.xml", b"<a/>")
   assert_eq(encrypted_entry(@zip.write(archive) catch { _ => b"" }), None)
 }

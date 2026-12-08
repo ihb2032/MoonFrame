@@ -9,8 +9,8 @@ import {
   "ihb2032/MoonFrame/internal/wire",
   "moonbitlang/core/json",
   "moonbitlang/core/encoding/utf8",
-  "moonbit-community/flate",
-  "moonbit-community/flate/checksum",
+  "moonbitlang/core/compress/flate",
+  "gaato/crc",
   "gaato/snappy",
   "gaato/zstd",
 }
@@ -25,11 +25,18 @@ import {
 // the same crates the reader inflates them with.
 import {
   "moonbitlang/core/test",
-  "moonbit-community/flate",
-  "moonbit-community/flate/checksum",
+  "moonbitlang/core/compress/flate",
+  "gaato/crc",
   "gaato/snappy",
   "gaato/zstd",
 } for "wbtest"
+
+// `core/compress/flate` is still marked experimental upstream; raw DEFLATE
+// blocks ride it, so the dependency is acknowledged here.
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/compress/flate" ],
+)
 
 // The backends the package builds for, named because its compression
 // dependencies name their own and the build asks the same of what depends

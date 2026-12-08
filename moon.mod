@@ -4,18 +4,11 @@ version = "0.10.0"
 
 supported_targets = [ "wasm", "wasm-gc", "js", "native" ]
 
-// The 1.0.0-rc1 core marks `@json.ParseError` `change_to=abstract` and its
-// `max_nesting_depth` label `#label_migration`; the replacements are not
-// published, so the JSON readers keep the variants (their line/column and
-// duplicate-key detail) and the label. The local `-deprecated` sits on those
-// five readers. Remove all of this with that migration.
-
-warnings = "+a-unnecessary_annotation-test_unqualified_package-unqualified_local_using-missing_invariant-missing_reasoning-alert_visibility"
+warnings = "+a-unnecessary_annotation-test_unqualified_package-unqualified_local_using-missing_invariant-missing_reasoning"
 
 import {
   "moonbitlang/x@0.5.10",
   "moonbit-community/NyaCSV@0.3.4",
-  "moonbit-community/flate@0.11.0",
   "moonbitstack/moondb@0.3.3",
   "moonbitstack/moondate@0.2.2",
   "moonbitlang/mbtexcel@0.4.0",

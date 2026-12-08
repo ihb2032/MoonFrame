@@ -171,7 +171,7 @@ fn inflate(codec : Codec, payload : Bytes) -> Bytes raise @types.DataError {
     // writer left behind, which the stream's own end makes harmless: they
     // are ignored, the way a reader that stops at the final block reads.
     Deflate =>
-      @flate.inflate_all(payload, max_output=MAX_BLOCK_BYTES) catch {
+      @flate.inflate_prefix(payload, max_output_bytes=MAX_BLOCK_BYTES).data catch {
         _ =>
           raise malformed(
             "a deflate block that does not decompress within \{MAX_BLOCK_BYTES} bytes",
@@ -359,17 +359,16 @@ priv struct ColumnPlan {
 /// not a record, a bytes or fixed field without a decimal logical type, a
 /// map field, a union of more than a null and one type, a nanosecond
 /// timestamp, a decimal cell past 34 significant digits).
-#warnings("-deprecated")
 pub fn read_avro_frame(
   bytes : Bytes,
   projection : Array[String]?,
 ) -> (Array[(String, @series.Series)], Int32) raise @types.DataError {
   let cur = Cursor::{ bytes, at: 0, }
   let header = read_header(cur)
-  let schema_json = @json.parse(
-    header.schema.clamped_view(),
-    max_nesting_depth=SCHEMA_JSON_DEPTH,
-  ) catch {
+  if !@text.json_depth_within(header.schema.clamped_view(), SCHEMA_JSON_DEPTH) {
+    raise malformed("a schema that is not valid JSON")
+  }
+  let schema_json = @json.parse(header.schema.clamped_view()) catch {
     _ => raise malformed("a schema that is not valid JSON")
   }
   let reader = SchemaReader::{ names: Map([]), defining: [], }

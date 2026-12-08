@@ -299,7 +299,6 @@ fn decimal_type(
 /// schema's text is parsed with a repeated key refused, as the reference
 /// reader refuses one: the columns a schema declares are told apart by
 /// name.
-#warnings("-deprecated")
 fn parse_schema(
   place : Where,
   text : String,
@@ -310,7 +309,6 @@ fn parse_schema(
   }
   let json = @json.parse(
     text,
-    max_nesting_depth=JSON_MAX_DEPTH,
     preserve_number_repr=true,
     reject_duplicate_keys=true,
   ) catch {

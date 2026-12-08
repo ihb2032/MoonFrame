@@ -228,8 +228,8 @@ test "a mimetype that is not the spreadsheet's is refused by what it says, cut o
 ///|
 test "an entry the ZIP reader will not open, and an entry past the scratch buffer, are named or passed over" {
   let archive = @zip.Archive::Archive()
-  archive.add("mimetype", @utf8.encode(MIMETYPE), compression=Store)
-  archive.add("content.xml", @utf8.encode(document("")))
+  archive.insert("mimetype", @utf8.encode(MIMETYPE), compression=Store)
+  archive.insert("content.xml", @utf8.encode(document("")))
   let whole = @zip.write(archive) catch { _ => b"" }
   // content.xml's compression method, in its local header and in its
   // directory record, made 99: the method field is 22 bytes before the
@@ -245,7 +245,7 @@ test "an entry the ZIP reader will not open, and an entry past the scratch buffe
       whole[i]
     }
   })
-  let outcome : Result[_, @zip.ZipError] = Ok(@zip.read(patched)) catch {
+  let outcome : Result[_, @zip.ZipError] = Ok(@zip.read_all(patched)) catch {
     e => Err(e)
   }
   match outcome {
@@ -260,9 +260,9 @@ test "an entry the ZIP reader will not open, and an entry past the scratch buffe
   // A stored entry of 70 KB with one byte flipped after the archive was
   // built: the entry named is the broken one, not the small ones beside it.
   let archive = @zip.Archive::Archive()
-  archive.add("mimetype", @utf8.encode(MIMETYPE), compression=Store)
-  archive.add("big.bin", Bytes::makei(70000, _ => b'a'), compression=Store)
-  archive.add("content.xml", @utf8.encode(document("")))
+  archive.insert("mimetype", @utf8.encode(MIMETYPE), compression=Store)
+  archive.insert("big.bin", Bytes::makei(70000, _ => b'a'), compression=Store)
+  archive.insert("content.xml", @utf8.encode(document("")))
   let whole = @zip.write(archive) catch { _ => b"" }
   let name = index_of(whole, b"big.bin")
   let extra = whole[name - 2].to_int() + (whole[name - 1].to_int() << 8)
@@ -286,9 +286,9 @@ test "an entry the ZIP reader will not open, and an entry past the scratch buffe
     mixed.to_byte()
   })
   let archive = @zip.Archive::Archive()
-  archive.add("mimetype", @utf8.encode(MIMETYPE), compression=Store)
-  archive.add("big.bin", noise)
-  archive.add("content.xml", @utf8.encode(document("")))
+  archive.insert("mimetype", @utf8.encode(MIMETYPE), compression=Store)
+  archive.insert("big.bin", noise)
+  archive.insert("content.xml", @utf8.encode(document("")))
   let whole = @zip.write(archive) catch { _ => b"" }
   let name = index_of(whole, b"big.bin")
   let extra = whole[name - 2].to_int() + (whole[name - 1].to_int() << 8)
@@ -303,7 +303,7 @@ test "an entry the ZIP reader will not open, and an entry past the scratch buffe
   if flipped[data + 100] == whole[data + 100] {
     fail("the flipped byte is the byte it was")
   }
-  let outcome : Result[_, @zip.ZipError] = Ok(@zip.read(flipped)) catch {
+  let outcome : Result[_, @zip.ZipError] = Ok(@zip.read_all(flipped)) catch {
     e => Err(e)
   }
   match outcome {
@@ -336,19 +336,19 @@ test "where no mimetype entry judges the package, content.xml's root does" {
   )
   // Without the entry at all: an archive holding content.xml alone.
   let archive = @zip.Archive::Archive()
-  archive.add("content.xml", @utf8.encode(flat))
+  archive.insert("content.xml", @utf8.encode(flat))
   let without = @zip.write(archive) catch { _ => b"" }
   refusal_is(
     without, "Unsupported", "ods: content.xml's root element is \"office:document\", not an OpenDocument document-content element",
   )
   // The same with content.xml not first: the entry is looked up by name.
   let archive = @zip.Archive::Archive()
-  archive.add("readme.txt", b"nothing")
-  archive.add("content.xml", @utf8.encode(document("")))
+  archive.insert("readme.txt", b"nothing")
+  archive.insert("content.xml", @utf8.encode(document("")))
   let sheets = @zip.write(archive) catch { _ => b"" }
   assert_eq(sheet_names(sheets), [])
   let archive = @zip.Archive::Archive()
-  archive.add("meta.xml", @utf8.encode(document("")))
+  archive.insert("meta.xml", @utf8.encode(document("")))
   refusal_is(
     @zip.write(archive) catch {
       _ => b""
@@ -366,7 +366,7 @@ test "where no mimetype entry judges the package, content.xml's root does" {
       ),
     ] {
     let archive = @zip.Archive::Archive()
-    archive.add("content.xml", @utf8.encode(root))
+    archive.insert("content.xml", @utf8.encode(root))
     refusal_is(
       @zip.write(archive) catch {
         _ => b""
@@ -381,7 +381,7 @@ test "where no mimetype entry judges the package, content.xml's root does" {
     " office:version=\"1.2\" office:mimetype=\"application/vnd.oasis.opendocument.chart\">",
   )
   let archive = @zip.Archive::Archive()
-  archive.add("content.xml", @utf8.encode(typed))
+  archive.insert("content.xml", @utf8.encode(typed))
   refusal_is(
     @zip.write(archive) catch {
       _ => b""
@@ -395,7 +395,7 @@ test "where no mimetype entry judges the package, content.xml's root does" {
     " office:version=\"1.2\" office:mimetype=\"\">",
   )
   let archive = @zip.Archive::Archive()
-  archive.add("content.xml", @utf8.encode(empty))
+  archive.insert("content.xml", @utf8.encode(empty))
   refusal_is(
     @zip.write(archive) catch {
       _ => b""
@@ -408,7 +408,7 @@ test "where no mimetype entry judges the package, content.xml's root does" {
 ///|
 test "a package that is neither an OpenDocument one nor an Office Open XML one is refused as such" {
   let archive = @zip.Archive::Archive()
-  archive.add("hello.txt", b"hello")
+  archive.insert("hello.txt", b"hello")
   refusal_is(
     @zip.write(archive) catch {
       _ => b""
@@ -417,8 +417,8 @@ test "a package that is neither an OpenDocument one nor an Office Open XML one i
     "ods: the package holds neither a mimetype nor a content.xml, so it is not an OpenDocument package",
   )
   let archive = @zip.Archive::Archive()
-  archive.add("mimetype", @utf8.encode(MIMETYPE), compression=Store)
-  archive.add("readme.txt", b"nothing to read")
+  archive.insert("mimetype", @utf8.encode(MIMETYPE), compression=Store)
+  archive.insert("readme.txt", b"nothing to read")
   refusal_is(
     @zip.write(archive) catch {
       _ => b""
@@ -428,8 +428,8 @@ test "a package that is neither an OpenDocument one nor an Office Open XML one i
   )
   // An Office Open XML package: [Content_Types].xml, a stylesheet, a sheet.
   let archive = @zip.Archive::Archive()
-  archive.add("[Content_Types].xml", b"<Types/>")
-  archive.add("xl/workbook.xml", b"<workbook/>")
+  archive.insert("[Content_Types].xml", b"<Types/>")
+  archive.insert("xl/workbook.xml", b"<workbook/>")
   refusal_is(
     @zip.write(archive) catch {
       _ => b""
@@ -439,9 +439,9 @@ test "a package that is neither an OpenDocument one nor an Office Open XML one i
   )
   // A second entry of the same name changes nothing: the first is read.
   let archive = @zip.Archive::Archive()
-  archive.add("mimetype", @utf8.encode(MIMETYPE), compression=Store)
-  archive.add("content.xml", @utf8.encode(document("")))
-  archive.add("content.xml", b"<broken>")
+  archive.insert("mimetype", @utf8.encode(MIMETYPE), compression=Store)
+  archive.insert("content.xml", @utf8.encode(document("")))
+  archive.insert("content.xml", b"<broken>")
   assert_eq(sheet_names(@zip.write(archive) catch { _ => b"" }), [])
 }
 

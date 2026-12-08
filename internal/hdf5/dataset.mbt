@@ -862,12 +862,23 @@ fn unshuffle(
 }
 
 ///|
+/// Turn a zlib decoding error into a chunk refusal naming `at`.
+fn zlib_fault(e : @zlib.ZlibError, at : Int32) -> @types.DataError {
+  let why = match e {
+    @zlib.ZlibError(@zlib.Truncated, _) => "ends before its trailer"
+    @zlib.ZlibError(@zlib.ChecksumMismatch, _) => "fails its Adler-32 checksum"
+    _ => "is not a zlib stream"
+  }
+  bad("byte \{at}: a zlib stream that \{why}")
+}
+
+///|
 /// Inflate the zlib stream `data` into no more than `cap` bytes: the cap
 /// is what the chunk's layout says the stream can hold, so a stream that
-/// inflates past it is refused before it can exhaust memory. The decoder
-/// is told the view is the whole of the input: a stream cut short is its
-/// error, and every step of it either consumes input, fills the view or
-/// ends the stream, so the loop ends.
+/// inflates past it is refused before it can exhaust memory. Once all
+/// input is accepted, `check_end` declares EOF so a stream cut short is
+/// refused, and every step either consumes input, fills the view or ends
+/// the stream, so the loop terminates.
 fn inflate(
   data : Bytes,
   cap : Int64,
@@ -880,21 +891,19 @@ fn inflate(
   let mut produced = 0
   let mut done = false
   while !done {
-    let status = decoder.step(rest, out.mut_view(start=produced), end=true) catch {
-      e => {
-        let why = match e {
-          @zlib.ZlibError(@zlib.Truncated, _) => "ends before its trailer"
-          @zlib.ZlibError(@zlib.ChecksumMismatch, _) =>
-            "fails its Adler-32 checksum"
-          _ => "is not a zlib stream"
-        }
-        raise bad("byte \{at}: a zlib stream that \{why}")
-      }
+    let step = decoder.step(rest, out.mut_view(start=produced)) catch {
+      e => raise zlib_fault(e, at)
     }
-    rest = rest[decoder.last_consumed():]
-    let made = decoder.last_produced()
-    produced = produced + made
-    if status is @flate.Done {
+    rest = rest[step.consumed:]
+    produced = produced + step.produced
+    let status = if step.status is NeedMoreInput && rest.length() == 0 {
+      decoder.check_end() catch {
+        e => raise zlib_fault(e, at)
+      }
+    } else {
+      step.status
+    }
+    if status is Done {
       done = true
       // Bytes the decoder accepted past the trailer, and bytes it left
       // after it: a chunk holds one stream and nothing more.
@@ -904,7 +913,7 @@ fn inflate(
           "byte \{at}: \{spare} bytes follow the zlib stream a chunk holds",
         )
       }
-    } else if produced >= room {
+    } else if status is NeedMoreOutput && produced >= room {
       raise bad(
         "byte \{at}: a zlib stream that inflates past the \{cap} bytes its chunk's layout allows",
       )

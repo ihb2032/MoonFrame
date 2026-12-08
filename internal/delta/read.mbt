@@ -85,15 +85,14 @@ fn decode_commit(
 
 ///|
 /// One line of a commit as JSON. The depth bound is checked before the
-/// parser is called, so its own refusal of a nesting it cannot read is
-/// never met; a number keeps the text it was written with.
-#warnings("-deprecated")
+/// parser is called, so this reader's own walks never see a deeper tree;
+/// a number keeps the text it was written with.
 fn parse_line(place : Where, line : StringView) -> Json raise @types.DataError {
   let text = line.to_owned()
   if nesting_past(text, JSON_MAX_DEPTH) {
     raise place.bad("the line nests deeper than \{JSON_MAX_DEPTH} brackets")
   }
-  @json.parse(line, max_nesting_depth=JSON_MAX_DEPTH, preserve_number_repr=true) catch {
+  @json.parse(line, preserve_number_repr=true) catch {
     err => raise place.bad("the line is not JSON: \{json_fault(err)}")
   }
 }

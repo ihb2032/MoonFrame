@@ -7,7 +7,7 @@ import {
   "ihb2032/MoonFrame/series",
   "ihb2032/MoonFrame/internal/wire",
   "moonbitlang/core/encoding/utf8",
-  "moonbit-community/flate",
+  "moonbitlang/core/compress/flate",
   "gaato/snappy",
   "gaato/lz4",
   "gaato/zstd",
@@ -18,6 +18,14 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/test",
 } for "test"
+
+// `core/compress/flate` is still marked experimental upstream; ZLIB-compressed
+// streams inflate through its raw DEFLATE engine, so the dependency is
+// acknowledged here.
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/compress/flate" ],
+)
 
 // The backends the package builds for, named because its compression
 // dependencies name their own and the build asks the same of what depends

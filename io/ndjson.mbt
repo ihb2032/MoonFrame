@@ -81,7 +81,9 @@ pub fn parse_ndjson_str(
 /// column filter — so a projected read fails on a malformed or non-object line
 /// exactly as a full read does; only a parse error confined to a dropped column
 /// goes unraised — that column is never built.
-#warnings("-deprecated")
+// `@json.ParseError` is marked `change_to=abstract` upstream without
+// published accessors yet; keep matching `DuplicateKey` locally until they land.
+#warnings("-alert_visibility")
 fn parse_ndjson_str_projected(
   content : String,
   options : JsonReadOptions,
@@ -121,13 +123,11 @@ fn parse_ndjson_str_projected(
       continue
     }
     // Deep-nesting pre-scan, per record: the whole-file reader's bound,
-    // pinned here too — `@json.parse`'s own default-depth refusal carries
-    // no position and names a parameter no MoonFrame reader exposes, so
-    // the string-aware scan (`json_core`'s, shared with the whole-file
-    // reader) refuses past `JSON_MAX_NESTING_DEPTH` first. A record is a
-    // single line, so the scan's own line is always 1 and only the column
-    // survives, beside the physical-line locator — the same trade
-    // `duplicate_key_detail` makes.
+    // pinned here too — the string-aware scan (`json_core`'s, shared with
+    // the whole-file reader) refuses past `JSON_MAX_NESTING_DEPTH` before
+    // parsing. A record is a single line, so the scan's own line is always 1
+    // and only the column survives, beside the physical-line locator — the
+    // same trade `duplicate_key_detail` makes.
     match json_nesting_violation(line, JSON_MAX_NESTING_DEPTH) {
       Some((_line, column)) =>
         raise @types.DataError::ParseError(
@@ -138,12 +138,9 @@ fn parse_ndjson_str_projected(
       None => ()
     }
     // The strict duplicate-key reading rides the parser itself; off by
-    // default it costs nothing (see `parse_json_str`). The parse-level
-    // depth cap backs the pre-scan up at the same bound, exactly as the
-    // whole-file reader's does.
+    // default it costs nothing (see `parse_json_str`).
     let json = @json.parse(
       line,
-      max_nesting_depth=JSON_MAX_NESTING_DEPTH,
       reject_duplicate_keys=options.reject_duplicate_keys,
     ) catch {
       // Each record parses alone, so the parser's line is always 1 — the

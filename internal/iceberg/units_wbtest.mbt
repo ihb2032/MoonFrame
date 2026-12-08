@@ -139,7 +139,7 @@ test "a snappy block inflates under its checksum, and answers its files" {
   let body = one_record()
   let bytes = manifest_under(
     "snappy",
-    snappy_block(body, @checksum.crc32(body)),
+    snappy_block(body, @crc.crc32_update(0U, body)),
   )
   @test.assert_eq(files_of(bytes), 1)
 }

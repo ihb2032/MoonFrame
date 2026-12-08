@@ -28,7 +28,7 @@ import {
   "moonbitlang/core/debug",
   "moonbitlang/core/encoding/utf16",
   "moonbitlang/core/encoding/utf8",
-  "moonbit-community/flate/zip",
+  "moonbitlang/core/archive/zip",
   "Milky2018/xml",
   "moonbitlang/core/json",
   "moonbitlang/x/fs",
@@ -44,11 +44,15 @@ import {
   "moonbitstack/moondate",
 } for "test"
 
-// `core/compress/gzip` is still marked experimental upstream; the reader's
-// gzip path rides it, so the dependency is acknowledged here.
+// `core/compress/gzip` and `core/archive/zip` are still marked experimental
+// upstream; the reader's gzip and OpenDocument sniff paths ride them, so the
+// dependencies are acknowledged here.
 
 options(
-  "allow-experimental-packages": [ "moonbitlang/core/compress/gzip" ],
+  "allow-experimental-packages": [
+    "moonbitlang/core/compress/gzip",
+    "moonbitlang/core/archive/zip",
+  ],
 )
 
 // The backends the package builds for, named because a dependency of

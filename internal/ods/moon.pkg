@@ -5,7 +5,7 @@
 // cell's office:value is read through.
 import {
   "ihb2032/MoonFrame/types",
-  "moonbit-community/flate/zip",
+  "moonbitlang/core/archive/zip",
   "Milky2018/xml",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/encoding/utf16",
@@ -19,6 +19,13 @@ import {
   "moonbitlang/core/test",
   "moonbitlang/x/fs",
 } for "test"
+
+// `core/archive/zip` is still marked experimental upstream; OpenDocument
+// packages open through it, so the dependency is acknowledged here.
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/archive/zip" ],
+)
 
 // The backends the package builds for, named because its dependencies
 // name their own and the build asks the same of what depends on them.

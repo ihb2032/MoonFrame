@@ -12,6 +12,6 @@ version = "0.1.0"
 // byte-level parser's smoke test hands its bytes with.
 import {
   "ihb2032/MoonFrame@0.7.0", // doc-guard: historical: workspace member pin, resolved from source
-  "moonbitstack/moondb@0.3.1",
-  "moonbitlang/x@0.5.7",
+  "moonbitstack/moondb@0.3.3",
+  "moonbitlang/x@0.5.10",
 }

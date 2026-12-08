@@ -13,12 +13,12 @@ supported_targets = [ "wasm", "wasm-gc", "js", "native" ]
 warnings = "+a-unnecessary_annotation-test_unqualified_package-unqualified_local_using-missing_invariant-missing_reasoning-alert_visibility"
 
 import {
-  "moonbitlang/x@0.5.6",
+  "moonbitlang/x@0.5.10",
   "moonbit-community/NyaCSV@0.3.4",
-  "moonbit-community/flate@0.10.0",
-  "moonbitstack/moondb@0.3.1",
-  "moonbitstack/moondate@0.2.1",
-  "moonbitlang/mbtexcel@0.3.2",
+  "moonbit-community/flate@0.11.0",
+  "moonbitstack/moondb@0.3.3",
+  "moonbitstack/moondate@0.2.2",
+  "moonbitlang/mbtexcel@0.4.0",
   "gaato/lz4@0.1.1",
   "gaato/zstd@0.6.1",
   "gaato/snappy@0.1.1",

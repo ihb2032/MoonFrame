@@ -35,21 +35,37 @@ fn bad_vector(what : String) -> @types.DataError {
 /// Why the JSON parser refused a document, as a reader counts columns: the
 /// first column is 1. A character or a text is spelled escaped, without
 /// quotes of its own: the message supplies them.
-// `@json.ParseError` is marked `change_to=abstract` upstream without
-// published accessors yet; keep matching its variants locally until they land.
-#warnings("-alert_visibility")
 fn json_fault(err : @json.ParseError) -> String {
-  match err {
-    InvalidChar(position, c) =>
-      "an invalid character '\{c.escape(quote=false)}' at column \{position.column + 1}"
-    InvalidEof => "it ends before the JSON is complete"
-    InvalidNumber(position, text) =>
-      "the number '\{text.escape(quote=false)}' at column \{position.column + 1} is not a number"
-    InvalidIdentEscape(position) =>
-      "an invalid escape at column \{position.column + 1}"
-    DuplicateKey(position, key) =>
-      "the key \"\{key.escape(quote=false)}\" at column \{position.column + 1} repeats"
-    DepthLimitExceeded => "it nests deeper than \{JSON_MAX_DEPTH} brackets"
+  json_fault_message(err.to_string())
+}
+
+///|
+/// Re-spell a `@json.ParseError` `Show` message with 1-based columns.
+fn json_fault_message(msg : String) -> String {
+  if msg == "Unexpected end of file" {
+    return "it ends before the JSON is complete"
+  }
+  if msg.has_prefix("Depth limit exceeded") {
+    return "it nests deeper than \{JSON_MAX_DEPTH} brackets"
+  }
+  match @text.split_at_line_column(msg.clamped_view()) {
+    Some((head, _line, column)) => {
+      let col = column + 1
+      if head == "Invalid escape sequence in identifier" {
+        return "an invalid escape at column \{col}"
+      }
+      if head is [.. "Invalid character '", .. inner, '\''] {
+        return "an invalid character '\{inner}' at column \{col}"
+      }
+      if head is [.. "Duplicate key \"", .. inner, '"'] {
+        return "the key \"\{inner}\" at column \{col} repeats"
+      }
+      if head is [.. "Invalid number ", .. text] {
+        return "the number '\{text.to_owned().escape(quote=false)}' at column \{col} is not a number"
+      }
+      msg
+    }
+    None => msg
   }
 }
 

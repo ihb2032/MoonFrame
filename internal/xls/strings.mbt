@@ -261,7 +261,7 @@ fn characters(
     })
   }
   @utf16.decode(units, endianness=Little) catch {
-    Malformed(_) =>
+    _ =>
       raise bad(
         "byte \{from} of the workbook stream: the characters of the \{what} are not well-formed UTF-16",
       )

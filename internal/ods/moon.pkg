@@ -5,6 +5,7 @@
 // cell's office:value is read through.
 import {
   "ihb2032/MoonFrame/types",
+  "ihb2032/MoonFrame/internal/text",
   "moonbitlang/core/archive/zip",
   "Milky2018/xml",
   "moonbitlang/core/encoding/utf8",

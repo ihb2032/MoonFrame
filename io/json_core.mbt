@@ -301,6 +301,84 @@ fn duplicate_key_detail(
 }
 
 ///|
+/// Format a `@json.ParseError` through its `Show` output, preserving this
+/// module's duplicate-key diagnostic spelling without matching the parser's
+/// error constructors.
+fn json_parse_error_detail(
+  err : @json.ParseError,
+  single_line~ : Bool,
+) -> String {
+  let msg = err.to_string()
+  if @text.split_at_line_column(msg.clamped_view()) is Some((head, line, col)) &&
+    head is [.. "Duplicate key \"", .. inner, '"'] {
+    duplicate_key_detail(unescape_escaped_key(inner), line, col, single_line~)
+  } else {
+    "invalid JSON: \{msg}"
+  }
+}
+
+///|
+/// Reverse `String::escape(quote=false)` on the key substring carried inside
+/// `@json.ParseError`'s `Show` output.
+fn unescape_escaped_key(text : StringView) -> String {
+  let out = StringBuilder()
+  for rest = text {
+    match rest {
+      [] => break
+      [.. "\\\"", .. tail] => {
+        out.write_char('"')
+        continue tail
+      }
+      [.. "\\\\", .. tail] => {
+        out.write_char('\\')
+        continue tail
+      }
+      [.. "\\n", .. tail] => {
+        out.write_char('\n')
+        continue tail
+      }
+      [.. "\\r", .. tail] => {
+        out.write_char('\r')
+        continue tail
+      }
+      [.. "\\b", .. tail] => {
+        out.write_char('\b')
+        continue tail
+      }
+      [.. "\\t", .. tail] => {
+        out.write_char('\t')
+        continue tail
+      }
+      [.. "\\u{", .. tail] =>
+        match tail.find("}") {
+          Some(end) => {
+            let mut code = 0
+            for c in tail[:end] {
+              let digit = if c >= '0' && c <= '9' {
+                c.to_int() - '0'.to_int()
+              } else {
+                (c.to_int() | 0x20) - 'a'.to_int() + 10
+              }
+              code = (code << 4) | digit
+            }
+            out.write_char(code.unsafe_to_char())
+            continue tail[end + 1:]
+          }
+          None => {
+            out.write_string("\\u{")
+            continue tail
+          }
+        }
+      [c, .. tail] => {
+        out.write_char(c)
+        continue tail
+      }
+    }
+  }
+  out.to_string()
+}
+
+///|
 /// Materialise `df` as an array of JSON record objects — one
 /// `Json::object` per row, keys in column-declaration order, every cell
 /// mapped through `scalar_to_json` (so nulls and non-finite floats land on

@@ -23,15 +23,16 @@ fn decode_content(content : BytesView) -> Document raise @types.DataError {
     let first = content[0].to_int()
     let second = content[1].to_int()
     if (first == 0xFF && second == 0xFE) || (first == 0xFE && second == 0xFF) {
-      let order = if first == 0xFF {
-        @utf16.Endian::Little
-      } else {
+      let big_endian = first == 0xFE
+      let order = if big_endian {
         @utf16.Endian::Big
+      } else {
+        @utf16.Endian::Little
       }
       let text = @utf16.decode(content, endianness=order) catch {
-        @utf16.Malformed(tail) =>
+        _ =>
           raise bad(
-            "ods: content.xml byte \{content.length() - tail.length()} is not valid UTF-16: an odd number of bytes or a lone surrogate",
+            "ods: content.xml byte \{@text.utf16_malformed_offset(content, big_endian~)} is not valid UTF-16: an odd number of bytes or a lone surrogate",
           )
       }
       return Document::{ text, wide: true, origin: 0, }
@@ -54,9 +55,9 @@ fn decode_content(content : BytesView) -> Document raise @types.DataError {
     None => ()
   }
   let text = @utf8.decode(body) catch {
-    @utf8.Malformed(tail) =>
+    _ =>
       raise bad(
-        "ods: content.xml byte \{body.length() - tail.length() + origin} is not valid UTF-8",
+        "ods: content.xml byte \{@text.utf8_malformed_offset(body) + origin} is not valid UTF-8",
       )
   }
   Document::{ text, wide: false, origin, }

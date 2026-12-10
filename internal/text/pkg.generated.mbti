@@ -18,7 +18,13 @@ pub fn parse_decimal_int_opt(String) -> Int64?
 
 pub fn parse_plain_double_opt(String) -> Double?
 
+pub fn split_at_line_column(StringView) -> (StringView, Int32, Int32)?
+
 pub fn unicode_white_space() -> String
+
+pub fn utf16_malformed_offset(BytesView, big_endian~ : Bool) -> Int32
+
+pub fn utf8_malformed_offset(BytesView) -> Int32
 
 // Errors
 

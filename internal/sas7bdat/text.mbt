@@ -91,12 +91,11 @@ fn utf8_text(
   origin : Int64,
 ) -> String raise @types.DataError {
   need(bytes, at, length, "a text field")
-  @utf8.decode(
-    bytes.clamped_view(start=at.to_int(), end=(at + length).to_int()),
-  ) catch {
-    @utf8.Malformed(tail) =>
+  let slice = bytes.clamped_view(start=at.to_int(), end=(at + length).to_int())
+  @utf8.decode(slice) catch {
+    _ =>
       raise bad(
-        origin + length - tail.length().to_int64(),
+        origin + @text.utf8_malformed_offset(slice).to_int64(),
         "a text field is not well-formed UTF-8; this byte starts a sequence that is not one",
       )
   }

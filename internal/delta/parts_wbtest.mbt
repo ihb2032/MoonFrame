@@ -55,53 +55,65 @@ test "a JSON number is an integer by the text the parser kept, and by nothing el
 }
 
 ///|
-// `@json.ParseError` is marked `change_to=abstract` upstream without
-// published accessors yet; keep testing its variants locally until they land.
-#warnings("-alert_visibility")
 test "every fault the JSON parser's error type carries is spelled, with a reader's column" {
-  // a fault as the parser itself raises one, at the sixth character
-  let refused : Result[Json, @json.ParseError] = Ok(@json.parse("{\"a\":x}")) catch {
+  // Real errors from the parser: invalid character, unexpected EOF, duplicate key.
+  let bad_char : Result[Json, @json.ParseError] = Ok(@json.parse("{\"a\":x}")) catch {
     e => Err(e)
   }
-  let caused = match refused {
-    Err(error) => error
+  match bad_char {
+    Err(error) =>
+      assert_eq(json_fault(error), "an invalid character 'x' at column 6")
     Ok(_) => fail("the parser read what it was asked to refuse")
   }
-  let at = match caused {
-    InvalidChar(position, 'x') => position
-    _ =>
-      fail("the parser did not refuse the sixth character as it was asked to")
+  let bad_eof : Result[Json, @json.ParseError] = Ok(@json.parse("{")) catch {
+    e => Err(e)
   }
-  assert_eq(json_fault(caused), "an invalid character 'x' at column 6")
+  match bad_eof {
+    Err(error) =>
+      assert_eq(json_fault(error), "it ends before the JSON is complete")
+    Ok(_) => fail("the parser read what it was asked to refuse")
+  }
+  let dup_key : Result[Json, @json.ParseError] = Ok(
+    @json.parse("{\"a\":1,\"a\":2}", reject_duplicate_keys=true),
+  ) catch {
+    e => Err(e)
+  }
+  match dup_key {
+    Err(error) =>
+      assert_eq(json_fault(error), "the key \"a\" at column 8 repeats")
+    Ok(_) => fail("the parser read what it was asked to refuse")
+  }
+  // Every Show spelling of `@json.ParseError` — including the three the parser
+  // never raises as this package calls it — plus unrecognised pass-throughs.
   assert_eq(
-    json_fault(@json.InvalidChar(at, '\n')),
+    json_fault_message("Invalid character '\\n' at line 1, column 5"),
     "an invalid character '\\n' at column 6",
   )
   assert_eq(
-    json_fault(@json.InvalidChar(at, '"')),
+    json_fault_message("Invalid character '\"' at line 1, column 5"),
     "an invalid character '\"' at column 6",
   )
-  assert_eq(json_fault(@json.InvalidEof), "it ends before the JSON is complete")
   assert_eq(
-    json_fault(@json.DuplicateKey(at, "a")),
-    "the key \"a\" at column 6 repeats",
-  )
-  // the three the parser never raises as this package calls it: its grammar
-  // refuses a bad number and a bad escape as an invalid character, and no
-  // document reaches the parser's own depth bound, because the pre-scan
-  // refuses every document that deep before the parser sees it
-  assert_eq(
-    json_fault(@json.InvalidNumber(at, "1e")),
+    json_fault_message("Invalid number 1e at line 1, column 5"),
     "the number '1e' at column 6 is not a number",
   )
   assert_eq(
-    json_fault(@json.InvalidIdentEscape(at)),
+    json_fault_message(
+      "Invalid escape sequence in identifier at line 1, column 5",
+    ),
     "an invalid escape at column 6",
   )
   assert_eq(
-    json_fault(@json.DepthLimitExceeded),
+    json_fault_message(
+      "Depth limit exceeded, please increase the max_nesting_depth parameter",
+    ),
     "it nests deeper than 256 brackets",
   )
+  assert_eq(
+    json_fault_message("Other failure at line 1, column 5"),
+    "Other failure at line 1, column 5",
+  )
+  assert_eq(json_fault_message("unrecognised error"), "unrecognised error")
 }
 
 ///|

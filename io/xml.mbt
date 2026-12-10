@@ -304,10 +304,10 @@ fn xml_frame(
 /// by its offset.
 fn utf8_text(path : String, bytes : Bytes) -> String raise @types.DataError {
   @utf8.decode(bytes) catch {
-    @utf8.Malformed(tail) =>
+    _ =>
       raise @types.DataError::ParseError(
         @types.ParseErrorDetail::Message(
-          "file \{path} is not valid UTF-8: first malformed byte at offset \{bytes.length() - tail.length()}",
+          "file \{path} is not valid UTF-8: first malformed byte at offset \{@text.utf8_malformed_offset(bytes)}",
         ),
       )
   }

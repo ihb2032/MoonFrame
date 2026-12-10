@@ -3,6 +3,7 @@
 // bytes pass through before that.
 import {
   "ihb2032/MoonFrame/types",
+  "ihb2032/MoonFrame/internal/text",
   "moonbitlang/core/json",
   "moonbitlang/core/encoding/utf8",
   "gaato/crc",

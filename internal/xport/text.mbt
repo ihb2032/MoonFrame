@@ -10,8 +10,9 @@ fn decode_utf8(
   at : Int32,
   length : Int32,
 ) -> Result[String, Int32] {
-  Ok(@utf8.decode(bytes[at:at + length])) catch {
-    @utf8.Malformed(tail) => Err(at + length - tail.length())
+  let slice = bytes[at:at + length]
+  Ok(@utf8.decode(slice)) catch {
+    _ => Err(at + @text.utf8_malformed_offset(slice))
   }
 }
 

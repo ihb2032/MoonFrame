@@ -29,7 +29,7 @@ permissions:
 # gate (moon check --deny-warn && moon fmt --check && moon info && moon test)
 # first.
 env:
-  MOONBIT_INSTALL_VERSION: "1.0.0-rc1+3c0520448"
+  MOONBIT_INSTALL_VERSION: "1.0.0-rc2+ca74ebe6d"
 
 jobs:
   build:
@@ -109,7 +109,7 @@ jobs:
       # error. The module's `warnings` field in moon.mod widens this to the
       # full strict set (`+a`) minus a few deliberate exceptions
       # (unnecessary_annotation, test_unqualified_package,
-      # unqualified_local_using, alert_visibility, and the proof-only
+      # unqualified_local_using, and the proof-only
       # missing_invariant / missing_reasoning), so the rest are enforced here.
       - name: (1/4) moon check (deny warnings)
         run: moon check --deny-warn

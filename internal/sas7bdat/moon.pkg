@@ -4,6 +4,7 @@
 import {
   "ihb2032/MoonFrame/types",
   "ihb2032/MoonFrame/series",
+  "ihb2032/MoonFrame/internal/text",
   "moonbitlang/core/encoding/utf8",
 }
 

@@ -10,12 +10,12 @@
 # dependencies — and turns each drift into a PR that follows the repository's
 # conventions (one conventional commit, a one-paragraph body).
 #
-# Everything the job needs write access to is named here and nowhere else:
-# contents + pull-requests, for pushing branches and opening PRs, and
-# workflows — the toolchain pin lives in the ci and docs workflow files,
-# so a bump commit carries a workflow edit and GitHub refuses that push
-# without the permission (the first drift after the bot landed caught
-# exactly this). It never touches releases, issues, or secrets.
+# Write access for this job is scoped to `contents` and `pull-requests`,
+# for pushing branches and opening PRs. GitHub Actions does not accept a
+# `workflows` permission on `GITHUB_TOKEN` (and refuses workflow-file pushes
+# from the default token), so the toolchain bump cannot push edits to
+# `ci.yml` / `docs.yml` without a PAT or App token; the probe script isolates
+# that proposal so mooncakes dependency bumps still proceed.
 #
 # No CI runs on the PRs this opens, and none can: they are created with this
 # workflow's own `github.token`, and GitHub fires no `pull_request` — or
@@ -38,7 +38,6 @@ on:
 permissions:
   contents: write
   pull-requests: write
-  workflows: write
 
 concurrency:
   group: updates

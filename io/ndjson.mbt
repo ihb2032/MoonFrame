@@ -81,9 +81,6 @@ pub fn parse_ndjson_str(
 /// column filter — so a projected read fails on a malformed or non-object line
 /// exactly as a full read does; only a parse error confined to a dropped column
 /// goes unraised — that column is never built.
-// `@json.ParseError` is marked `change_to=abstract` upstream without
-// published accessors yet; keep matching `DuplicateKey` locally until they land.
-#warnings("-alert_visibility")
 fn parse_ndjson_str_projected(
   content : String,
   options : JsonReadOptions,
@@ -146,16 +143,10 @@ fn parse_ndjson_str_projected(
       // Each record parses alone, so the parser's line is always 1 — the
       // locator's physical line is the only line worth naming (see
       // `duplicate_key_detail`).
-      DuplicateKey(pos, key) =>
-        raise @types.DataError::ParseError(
-          @types.ParseErrorDetail::Message(
-            "\{locator_text(@types.CellParseLocation::Line, i + 1)}: \{duplicate_key_detail(key, pos.line, pos.column, single_line=true)}",
-          ),
-        )
       err =>
         raise @types.DataError::ParseError(
           @types.ParseErrorDetail::Message(
-            "\{locator_text(@types.CellParseLocation::Line, i + 1)}: invalid JSON: \{err}",
+            "\{locator_text(@types.CellParseLocation::Line, i + 1)}: \{json_parse_error_detail(err, single_line=true)}",
           ),
         )
     }

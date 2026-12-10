@@ -69,8 +69,8 @@ fn decode_commit(
   bytes : Bytes,
 ) -> String raise @types.DataError {
   @utf8.decode(bytes) catch {
-    @utf8.Malformed(rest) => {
-      let at = bytes.length() - rest.length()
+    _ => {
+      let at = @text.utf8_malformed_offset(bytes)
       let mut line = 1
       for i in 0..<at {
         if bytes[i] == b'\n' {

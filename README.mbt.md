@@ -464,7 +464,7 @@ internal/buffer/   the raw buffer primitives — the Arrow validity bitmap and t
 internal/scan/     the scan-driver seam — what one readable source (CSV, NDJSON, JSON, Parquet, Arrow IPC, ORC, SQL) implements so the lazy engine executes, narrows, and renders it format-agnostically
 internal/column/   Arrow-style storage — validity bitmap + Builtin/Numeric backends; wrapped by Series and read by internal/kernel (which packages may name it is enforced by check_layering.sh)
 internal/kernel/   the vectorized expression kernels — Series broadcasting, arithmetic / logic / comparison / string ops, ternary, map, and the dtype inference behind a computed column; called by frame's evaluator
-internal/text/     shared text primitives — lexicographic compare, debug escaping, decimal and plain-float literal parsing, Unicode case / whitespace mapping, WTF-8 / surrogate helpers, and the JSON nesting bound
+internal/text/     shared text primitives — lexicographic compare, debug escaping, decimal and plain-float literal parsing, Unicode case / whitespace mapping, WTF-8 / surrogate and UTF-8 / UTF-16 error-offset helpers, and JSON error / nesting helpers
 internal/numeric/  shared numeric primitives — exact Int64/Double comparison, IEEE total double comparison, checked Int64 arithmetic, overflow-safe midpoint, and sum / Welford / extremum folds, used from types up through the kernels
 internal/order/    shared position primitives — the stable index sort behind every sort, and the row-count clamp behind every head / tail / limit
 internal/wire/     the shared wire primitives — the 64-bit LEB128 varint and its zigzag, read by every binary metadata parser

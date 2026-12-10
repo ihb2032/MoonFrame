@@ -166,9 +166,6 @@ pub fn parse_json_str(
 /// read fails on malformed input exactly as a full one does; only a parse
 /// error confined to a dropped column or row goes unraised, because those
 /// cells are never built.
-// `@json.ParseError` is marked `change_to=abstract` upstream without
-// published accessors yet; keep matching `DuplicateKey` locally until they land.
-#warnings("-alert_visibility")
 fn parse_json_str_projected(
   content : String,
   options : JsonReadOptions,
@@ -211,24 +208,14 @@ fn parse_json_str_projected(
     content.clamped_view(),
     reject_duplicate_keys=options.reject_duplicate_keys,
   ) catch {
-    // The parser's repeat diagnostic, re-homed in this module's error type
-    // with the key named and the position it repeated at — the whole
-    // document parses in one call, so the parser's line is the file's own
-    // (see `duplicate_key_detail` for the per-line reader's spelling).
-    DuplicateKey(pos, key) =>
-      raise @types.DataError::ParseError(
-        @types.ParseErrorDetail::Message(
-          duplicate_key_detail(key, pos.line, pos.column, single_line=false),
-        ),
-      )
-    // Re-raise every other parse failure as this module's `ParseError`, so
-    // the parser's main pipeline sees one error type and stays in
-    // straight-line `match` form; the concrete `ParseError` is rendered
-    // through its `Show` impl so the caller sees the same diagnostic the
-    // standard library would.
+    // Re-home the parser's diagnostic in this module's error type, preserving
+    // the duplicate-key spelling with the document's own line and column (see
+    // `duplicate_key_detail` for the per-line reader's spelling).
     err =>
       raise @types.DataError::ParseError(
-        @types.ParseErrorDetail::Message("invalid JSON: \{err}"),
+        @types.ParseErrorDetail::Message(
+          json_parse_error_detail(err, single_line=false),
+        ),
       )
   }
   let records = match json {

@@ -36,12 +36,10 @@ fn read_text(path : String) -> String raise @types.DataError {
   }
   let text_bytes = gunzip_bytes(path, bytes)
   @utf8.decode(text_bytes) catch {
-    // The error carries the bytes from the first malformed one, so that
-    // byte's offset is the difference in length.
-    @utf8.Malformed(tail) =>
+    _ =>
       raise @types.DataError::ParseError(
         @types.ParseErrorDetail::Message(
-          "file \{path} is not valid UTF-8: first malformed byte at offset \{text_bytes.length() - tail.length()}",
+          "file \{path} is not valid UTF-8: first malformed byte at offset \{@text.utf8_malformed_offset(text_bytes)}",
         ),
       )
   }

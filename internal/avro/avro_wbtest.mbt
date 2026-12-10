@@ -724,6 +724,13 @@ test "a hand-built container reaches the shapes no reference file holds" {
     read_refusal(file_of("{", 0L, b"")),
     parse_error("a schema that is not valid JSON"),
   )
+  // A schema whose JSON nests past the depth bound.
+  let deep_json = "[".repeat(SCHEMA_JSON_DEPTH + 1) +
+    "]".repeat(SCHEMA_JSON_DEPTH + 1)
+  assert_eq(
+    read_refusal(file_of(deep_json, 0L, b"")),
+    parse_error("a schema that is not valid JSON"),
+  )
 }
 
 ///|

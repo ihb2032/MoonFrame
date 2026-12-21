@@ -58,7 +58,8 @@ pub fn DataFrame::with_columns(
   // the source lookup reads its own copy.
   let fields = self.schema.fields()
   let source_fields = self.schema.fields()
-  let seen : Map[String, Unit] = Map([])
+  let seen : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   for expr in exprs {
     // The duplicate is reported before the expression is evaluated and
     // the length contract consulted — `select`'s order for the same input
@@ -123,9 +124,10 @@ pub fn DataFrame::rename(
   // `new_name` and retires `old_name` — so the two stay equivalent (frame
   // names are unique, so each name maps to a single slot).
   let fields : Array[@types.Field] = self.schema().fields()
-  let index : Map[String, Int32] = Map([])
+  let index : @flat_map.FlatHashMap[String, Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+  )
   for i in 0..<fields.length() {
-    index[fields[i].name()] = i
+    ignore(index.set(fields[i].name(), i))
   }
   for pair in mapping {
     let (old_name, new_name) = pair
@@ -142,8 +144,8 @@ pub fn DataFrame::rename(
       raise @types.DataError::DuplicateColumn(new_name)
     }
     fields[idx] = fields[idx].rename(new_name)
-    index.remove(old_name)
-    index[new_name] = idx
+    ignore(index.remove(old_name))
+    ignore(index.set(new_name, idx))
   }
   // Rebuild under the final names. The original column ordering, identity, and
   // per-field metadata are preserved; only each `name` is refreshed.

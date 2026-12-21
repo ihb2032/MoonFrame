@@ -29,9 +29,10 @@ fn GroupedDataFrame::agg_op_all(
   self : GroupedDataFrame,
   op : (@expr.Expr) -> @expr.Expr,
 ) -> DataFrame raise @types.DataError {
-  let excluded : Map[String, Unit] = Map([])
+  let excluded : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   for c in self.key_columns {
-    excluded[c.name()] = ()
+    ignore(excluded.insert(c.name()))
   }
   let exprs : Array[@expr.Expr] = []
   for name in self.source.columns() {

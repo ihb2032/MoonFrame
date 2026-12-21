@@ -85,10 +85,10 @@ pub fn DataFrame::unique(
     // indices ascending and in first-appearance order (the same
     // first-insertion discipline `group_by` relies on).
     KeepStrategy::First => {
-      let seen : Map[Array[KeyCell], Unit] = Map([])
+      let seen : @flat_map.FlatHashSet[Array[KeyCell]] = @flat_map.FlatHashSet::FlatHashSet([],
+      )
       for i in 0..<n {
-        if !seen.contains(keys[i]) {
-          seen[keys[i]] = ()
+        if seen.insert(keys[i]) {
           kept.push(i)
         }
       }
@@ -97,9 +97,10 @@ pub fn DataFrame::unique(
     // order and keep `i` where it *is* that latest index — so survivors stay
     // ascending by original position.
     KeepStrategy::Last => {
-      let last : Map[Array[KeyCell], Int32] = Map([])
+      let last : @flat_map.FlatHashMap[Array[KeyCell], Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+      )
       for i in 0..<n {
-        last[keys[i]] = i
+        ignore(last.set(keys[i], i))
       }
       for i in 0..<n {
         if last.get(keys[i]) == Some(i) {
@@ -138,10 +139,11 @@ pub fn DataFrame::unique(
 fn key_occurrence_counts(
   keys : Array[Array[KeyCell]],
   n : Int32,
-) -> Map[Array[KeyCell], Int32] {
-  let count : Map[Array[KeyCell], Int32] = Map([])
+) -> @flat_map.FlatHashMap[Array[KeyCell], Int32] {
+  let count : @flat_map.FlatHashMap[Array[KeyCell], Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+  )
   for i in 0..<n {
-    count[keys[i]] = count.get(keys[i]).unwrap_or(0) + 1
+    ignore(count.set(keys[i], count.get(keys[i]).unwrap_or(0) + 1))
   }
   count
 }

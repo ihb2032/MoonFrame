@@ -63,7 +63,14 @@ pub fn Series::fill_null(
       match self.storage.data() {
         @column.ColumnData::I64(data) if self.dtype() is @types.DataType::Int => {
           let buf = fill_buffer(data, valid, v)
-          Series::from_builtin(self.name, @column.BuiltinColumn::from_ints(buf))
+          let n = buf.length()
+          Series::from_builtin(
+            self.name,
+            @column.BuiltinColumn::from_raw_ints(
+              buf.exact_view(),
+              @buffer.Bitmap::all_valid(n),
+            ),
+          )
         }
         _ => raise fill_mismatch("Int", self.dtype())
       }
@@ -71,9 +78,13 @@ pub fn Series::fill_null(
       match self.storage.data() {
         @column.ColumnData::F64(data) => {
           let buf = fill_buffer(data, valid, v)
+          let n = buf.length()
           Series::from_builtin(
             self.name,
-            @column.BuiltinColumn::from_floats(buf),
+            @column.BuiltinColumn::from_raw_floats(
+              buf.exact_view(),
+              @buffer.Bitmap::all_valid(n),
+            ),
           )
         }
         _ => raise fill_mismatch("Float", self.dtype())
@@ -82,9 +93,13 @@ pub fn Series::fill_null(
       match self.storage.data() {
         @column.ColumnData::Bool(data) => {
           let buf = fill_buffer(data, valid, v)
+          let n = buf.length()
           Series::from_builtin(
             self.name,
-            @column.BuiltinColumn::from_bools(buf),
+            @column.BuiltinColumn::from_raw_bools(
+              buf.exact_view(),
+              @buffer.Bitmap::all_valid(n),
+            ),
           )
         }
         _ => raise fill_mismatch("Bool", self.dtype())
@@ -93,9 +108,13 @@ pub fn Series::fill_null(
       match self.storage.data() {
         @column.ColumnData::Utf8(data) => {
           let buf = fill_buffer(data.to_strings().exact_view(), valid, v)
+          let n = buf.length()
           Series::from_builtin(
             self.name,
-            @column.BuiltinColumn::from_strings(buf),
+            @column.BuiltinColumn::from_raw_utf8(
+              @buffer.Utf8Array::from_strings(buf),
+              @buffer.Bitmap::all_valid(n),
+            ),
           )
         }
         _ => raise fill_mismatch("String", self.dtype())
@@ -107,7 +126,15 @@ pub fn Series::fill_null(
       match self.storage.data() {
         @column.ColumnData::I64(data) if self.dtype() is @types.DataType::Date => {
           let buf = fill_buffer(data, valid, v)
-          Series::from_date_options(self.name, buf.map(x => Some(x)))
+          let n = buf.length()
+          Series::from_builtin(
+            self.name,
+            @column.BuiltinColumn::from_raw_i64_with_dtype(
+              @types.DataType::Date,
+              buf.exact_view(),
+              @buffer.Bitmap::all_valid(n),
+            ),
+          )
         }
         _ => raise fill_mismatch("Date", self.dtype())
       }
@@ -118,7 +145,15 @@ pub fn Series::fill_null(
         @column.ColumnData::I64(data) if self.dtype()
           is @types.DataType::Timestamp => {
           let buf = fill_buffer(data, valid, v)
-          Series::from_timestamp_options(self.name, buf.map(x => Some(x)))
+          let n = buf.length()
+          Series::from_builtin(
+            self.name,
+            @column.BuiltinColumn::from_raw_i64_with_dtype(
+              @types.DataType::Timestamp,
+              buf.exact_view(),
+              @buffer.Bitmap::all_valid(n),
+            ),
+          )
         }
         _ => raise fill_mismatch("Timestamp", self.dtype())
       }
@@ -129,7 +164,15 @@ pub fn Series::fill_null(
         @column.ColumnData::I64(data) if self.dtype()
           is @types.DataType::Duration => {
           let buf = fill_buffer(data, valid, v)
-          Series::from_duration_options(self.name, buf.map(x => Some(x)))
+          let n = buf.length()
+          Series::from_builtin(
+            self.name,
+            @column.BuiltinColumn::from_raw_i64_with_dtype(
+              @types.DataType::Duration,
+              buf.exact_view(),
+              @buffer.Bitmap::all_valid(n),
+            ),
+          )
         }
         _ => raise fill_mismatch("Duration", self.dtype())
       }
@@ -141,7 +184,14 @@ pub fn Series::fill_null(
         @column.ColumnData::Dec(data) if self.dtype()
           is @types.DataType::Decimal => {
           let buf = fill_buffer(data, valid, v)
-          Series::from_decimals(self.name, buf.map(x => Some(x)))
+          let n = buf.length()
+          Series::from_builtin(
+            self.name,
+            @column.BuiltinColumn::from_raw_decs(
+              buf.exact_view(),
+              @buffer.Bitmap::all_valid(n),
+            ),
+          )
         }
         _ => raise fill_mismatch("Decimal", self.dtype())
       }

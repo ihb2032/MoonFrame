@@ -6,7 +6,7 @@
 
 ///|
 test "from_ints / from_int_options" {
-  let raw = BuiltinColumn::from_ints([1, 2, 3])
+  let raw = test_ints([1, 2, 3])
   assert_eq(raw.len(), 3)
   assert_eq(raw.dtype(), @types.DataType::Int)
   assert_eq(raw.null_count(), 0)
@@ -42,14 +42,10 @@ test "from_strings / from_string_options" {
 }
 
 ///|
-// Defensive copy: the raw constructors copy their input, so a column is
+// Defensive copy: the copying constructors copy their input, so a column is
 // independent of the caller's array — mutating the source afterwards must not
 // change the column's cells.
-test "raw constructors copy their input" {
-  let ints : Array[Int64] = [1, 2, 3]
-  let ic = BuiltinColumn::from_ints(ints)
-  ints[0] = 99
-  assert_eq(ic.get(0), @types.Scalar::Int(1))
+test "copying constructors copy their input" {
   let flts : Array[Double] = [1.5, 2.5]
   let fc = BuiltinColumn::from_floats(flts)
   flts[0] = 9.9
@@ -66,19 +62,16 @@ test "raw constructors copy their input" {
 
 ///|
 test "is_empty" {
-  let empty = BuiltinColumn::from_ints([])
+  let empty = test_ints([])
   assert_true(empty.is_empty())
-  let non_empty = BuiltinColumn::from_ints([0])
+  let non_empty = test_ints([0])
   assert_false(non_empty.is_empty())
 }
 
 ///|
 test "structural equality compares data and validity, not identity" {
-  assert_eq(BuiltinColumn::from_ints([1, 2]), BuiltinColumn::from_ints([1, 2]))
-  assert_not_eq(
-    BuiltinColumn::from_ints([1, 2]),
-    BuiltinColumn::from_ints([1, 3]),
-  )
+  assert_eq(test_ints([1, 2]), test_ints([1, 2]))
+  assert_not_eq(test_ints([1, 2]), test_ints([1, 3]))
   // Two columns with the same data but different validity must not be equal.
   assert_not_eq(
     BuiltinColumn::from_int_options([Some(1), None]),
@@ -98,7 +91,7 @@ test "is_null returns the validity for in-bounds indices" {
 
 ///|
 test "is_null out-of-bounds is IndexOutOfBounds" {
-  let col = BuiltinColumn::from_ints([1, 2])
+  let col = test_ints([1, 2])
   assert_eq(
     Ok(col.is_null(-1)) catch {
       e => Err(e)
@@ -122,7 +115,7 @@ test "get returns Scalar or Null" {
 
 ///|
 test "get out-of-bounds is IndexOutOfBounds" {
-  let col = BuiltinColumn::from_ints([1])
+  let col = test_ints([1])
   assert_eq(
     Ok(col.get(5)) catch {
       e => Err(e)
@@ -145,7 +138,7 @@ test "get covers every dtype" {
 
 ///|
 test "slice produces an independent sub-column" {
-  let col = BuiltinColumn::from_ints([10, 20, 30, 40])
+  let col = test_ints([10, 20, 30, 40])
   let part = col.slice_unchecked(1, 3)
   assert_eq(part.len(), 2)
   assert_eq(part.get(0), @types.Scalar::Int(20))
@@ -168,7 +161,7 @@ test "slice full range equals self length" {
 
 ///|
 test "slice_unchecked trusts its caller's bounds; the total entry clamps" {
-  let col = BuiltinColumn::from_ints([1, 2, 3])
+  let col = test_ints([1, 2, 3])
   // The raw core trusts the window the caller guaranteed; the saturating
   // window verbs are what guarantee it.
   assert_eq(col.slice_unchecked(1, 3).len(), 2)
@@ -209,7 +202,7 @@ test "take preserves nulls" {
 
 ///|
 test "take out-of-bounds index reports first offender" {
-  let col = BuiltinColumn::from_ints([1, 2])
+  let col = test_ints([1, 2])
   assert_eq(
     Ok(col.take([0, 5])) catch {
       e => Err(e)
@@ -260,7 +253,7 @@ test "get null branch fires on every dtype" {
 
 ///|
 test "slice produces a sub-column for every dtype" {
-  let i = BuiltinColumn::from_ints([1, 2, 3, 4]).slice_unchecked(1, 3)
+  let i = test_ints([1, 2, 3, 4]).slice_unchecked(1, 3)
   assert_eq(i.get(0), @types.Scalar::Int(2))
   assert_eq(i.get(1), @types.Scalar::Int(3))
   let f = BuiltinColumn::from_floats([1.0, 2.0, 3.0]).slice_unchecked(0, 2)
@@ -279,7 +272,7 @@ test "slice produces a sub-column for every dtype" {
 
 ///|
 test "take gathers across every dtype" {
-  let i = BuiltinColumn::from_ints([10, 20, 30]).take([2, 0])
+  let i = test_ints([10, 20, 30]).take([2, 0])
   assert_eq(i.get(0), @types.Scalar::Int(30))
   assert_eq(i.get(1), @types.Scalar::Int(10))
   let f = BuiltinColumn::from_float_options([Some(1.0), None, Some(3.0)]).take([
@@ -336,7 +329,7 @@ test "from_string_options stores \"\" placeholder at null slots" {
 ///|
 test "data buffer length matches validity length for every constructor" {
   // Raw constructors → all-valid bitmap of the right length.
-  let raw_i = BuiltinColumn::from_ints([1, 2, 3, 4, 5])
+  let raw_i = test_ints([1, 2, 3, 4, 5])
   let (data, validity) = int_cells(raw_i)
   assert_eq(data.length(), 5)
   assert_eq(validity.to_bools().length(), 5)
@@ -455,7 +448,7 @@ test "placeholders_normalized holds across constructors, casts, and row transfor
     assert_true(placeholders_normalized(c))
   }
   // An all-valid column has no null slot — trivially normalized.
-  assert_true(placeholders_normalized(BuiltinColumn::from_ints([1, 2])))
+  assert_true(placeholders_normalized(test_ints([1, 2])))
   // Casts preserve validity and fill each null slot with the target dtype's
   // placeholder, so the result is normalized on the new dtype.
   assert_true(placeholders_normalized(opt_i.cast(@types.DataType::Float)))

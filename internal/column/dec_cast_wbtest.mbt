@@ -13,7 +13,7 @@ test "the decimal casts cross every buffer, refusals included" {
   )
   // Int -> Decimal exact, Bool -> Decimal refuses, the same-dtype cast
   // is the identity gate.
-  let i = BuiltinColumn::from_ints([7])
+  let i = test_ints([7])
   let from_int = i.cast(@types.DataType::Decimal)
   assert_true(
     from_int.get(0) is @types.Scalar::Decimal(d) &&

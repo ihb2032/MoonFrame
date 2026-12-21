@@ -275,6 +275,83 @@ test "null_count over every slice agrees with a naive bit-by-bit count" {
 }
 
 ///|
+test "BitmapBuilder all-valid pushes finish as an allocation-free mask" {
+  let b = BitmapBuilder::new(130)
+  for _ in 0..<130 {
+    b.push(true)
+  }
+  let bm = b.finish()
+  assert_eq(bm.len, 130)
+  assert_eq(bm.null_count(), 0)
+  assert_true(bm.is_valid_total(0))
+  assert_true(bm.is_valid_total(129))
+  let empty = BitmapBuilder::new(-3).finish()
+  assert_eq(empty.len, 0)
+  assert_eq(empty.null_count(), 0)
+}
+
+///|
+test "BitmapBuilder materialises the valid prefix on the first null" {
+  let b = BitmapBuilder::new(130)
+  for i in 0..<130 {
+    b.push(i != 1 && i != 64)
+  }
+  let bm = b.finish()
+  assert_eq(bm.len, 130)
+  assert_eq(bm.null_count(), 2)
+  assert_false(bm.is_valid_total(1))
+  assert_false(bm.is_valid_total(64))
+  assert_true(bm.is_valid_total(0))
+  assert_true(bm.is_valid_total(2))
+  assert_true(bm.is_valid_total(63))
+  assert_true(bm.is_valid_total(65))
+  assert_true(bm.is_valid_total(129))
+}
+
+///|
+test "BitmapBuilder first-null at a word boundary and at the start" {
+  let b = BitmapBuilder::new(130)
+  for i in 0..<130 {
+    b.push(i != 64)
+  }
+  let bm = b.finish()
+  assert_eq(bm.null_count(), 1)
+  assert_false(bm.is_valid_total(64))
+  assert_true(bm.is_valid_total(63))
+  assert_true(bm.is_valid_total(65))
+
+  let lead = BitmapBuilder::new(3)
+  for _ in 0..<3 {
+    lead.push(false)
+  }
+  let lm = lead.finish()
+  assert_eq(lm.null_count(), 3)
+  assert_false(lm.is_valid_total(0))
+  assert_false(lm.is_valid_total(2))
+}
+
+///|
+test "BitmapBuilder finishes under-pushed, over-pushed and partial columns" {
+  let b = BitmapBuilder::new(2)
+  b.push(true)
+  b.push(true)
+  b.push(false)
+  let bm = b.finish()
+  assert_eq(bm.len, 2)
+  assert_eq(bm.null_count(), 0)
+
+  let partial = BitmapBuilder::new(4)
+  partial.push(true)
+  partial.push(true)
+  let pm = partial.finish()
+  assert_eq(pm.len, 4)
+  assert_eq(pm.null_count(), 2)
+  assert_true(pm.is_valid_total(1))
+  assert_false(pm.is_valid_total(2))
+  assert_false(pm.is_valid_total(3))
+}
+
+///|
 /// A validity mask from a plain `Bool` vector, `true` ↦ valid. Spelling a
 /// mask out bit by bit is a test's need — production builds one from the
 /// option vector a constructor was given, or all-valid.

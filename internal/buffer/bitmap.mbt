@@ -352,7 +352,7 @@ pub fn Bitmap::slice_view(
 /// cannot panic.
 pub fn Bitmap::take_view(self : Bitmap, indices : ArrayView[Int32]) -> Bitmap {
   let n = indices.length()
-  let builder = BitmapWordsBuilder::new(n)
+  let builder = BitmapBuilder::new(n)
   if self.all_valid {
     for i in 0..<n {
       let idx = indices[i]
@@ -363,7 +363,7 @@ pub fn Bitmap::take_view(self : Bitmap, indices : ArrayView[Int32]) -> Bitmap {
       builder.push(self.is_valid_total(indices[i]))
     }
   }
-  builder.finish(n)
+  builder.finish()
 }
 
 ///|
@@ -454,41 +454,83 @@ pub fn Bitmap::not(self : Bitmap) -> Bitmap {
 let empty_words : FixedArray[Word] = FixedArray::make(0, 0)
 
 ///|
-/// Private packed-word builder: each `push` appends one bit into the current
-/// word and writes the full word once, so `from_options` and `take_view`
-/// pack without a per-slot closure or per-bit array read-modify-write.
-priv struct BitmapWordsBuilder {
-  words : FixedArray[Word]
-  mut word_index : Int32
-  mut acc : Word
-  mut bit : Int32
+/// Lazy packed-word validity builder: each `push` appends one bit up to the
+/// capacity `len`; pushes past capacity are ignored. The backing words are
+/// allocated only when the first null bit arrives, so a run of valid pushes
+/// (`len` of them) finishes as the allocation-free `Bitmap::all_valid`
+/// marker; before that first null the prefix is materialised as ones word by
+/// word. `finish` returns a bitmap of length `len`; slots never pushed stay
+/// null.
+pub struct BitmapBuilder {
+  priv len : Int32
+  priv mut words : FixedArray[Word]
+  priv mut at : Int32
+  priv mut all_valid : Bool
 }
 
 ///|
-fn BitmapWordsBuilder::new(len : Int32) -> Self {
-  { words: new_words(len), word_index: 0, acc: WORD_ZERO, bit: 0, }
+/// A builder for `len` bits, initially all-valid with no backing words
+/// allocated (a negative `len` clamps to 0).
+pub fn BitmapBuilder::new(len : Int32) -> BitmapBuilder {
+  let n = if len < 0 { 0 } else { len }
+  { len: n, words: empty_words, at: 0, all_valid: true, }
 }
 
 ///|
-fn BitmapWordsBuilder::push(self : BitmapWordsBuilder, valid : Bool) -> Unit {
-  if valid {
-    self.acc = self.acc | (WORD_ONE << self.bit)
+/// Append one validity bit. Pushes past `len` are ignored; the first `false`
+/// allocates the backing words and fills the valid prefix already pushed.
+pub fn BitmapBuilder::push(self : BitmapBuilder, valid : Bool) -> Unit {
+  if self.at >= self.len {
+    return
   }
-  self.bit = self.bit + 1
-  if self.bit == WORD_BITS {
-    self.words.unsafe_set(self.word_index, self.acc)
-    self.word_index = self.word_index + 1
-    self.acc = WORD_ZERO
-    self.bit = 0
+  if !valid && self.all_valid {
+    self.all_valid = false
+    self.words = self.materialize_prefix()
+  }
+  if valid && !self.all_valid {
+    let pos = self.at
+    let wi = pos / WORD_BITS
+    let bit = pos % WORD_BITS
+    self.words.unsafe_set(wi, self.words.unsafe_get(wi) | (WORD_ONE << bit))
+  }
+  self.at = self.at + 1
+}
+
+///|
+/// Finish the bitmap of length `len`. When every pushed bit was valid and all
+/// `len` slots were pushed, the result is the allocation-free all-valid
+/// marker; otherwise a concrete word array with unpushed slots null.
+pub fn BitmapBuilder::finish(self : BitmapBuilder) -> Bitmap {
+  if self.all_valid {
+    if self.at == self.len {
+      Bitmap::all_valid(self.len)
+    } else {
+      {
+        words: self.materialize_prefix(),
+        offset: 0,
+        len: self.len,
+        all_valid: false,
+      }
+    }
+  } else {
+    { words: self.words, offset: 0, len: self.len, all_valid: false, }
   }
 }
 
 ///|
-fn BitmapWordsBuilder::finish(self : BitmapWordsBuilder, len : Int32) -> Bitmap {
-  if self.bit != 0 {
-    self.words.unsafe_set(self.word_index, self.acc)
+/// Allocate the word array for a concrete mask and fill the valid prefix
+/// `[0, at)` with ones.
+fn BitmapBuilder::materialize_prefix(self : BitmapBuilder) -> FixedArray[Word] {
+  let words = new_words(self.len)
+  let full = self.at / WORD_BITS
+  let rem = self.at % WORD_BITS
+  for w in 0..<full {
+    words.unsafe_set(w, word_all_ones())
   }
-  { words: self.words, offset: 0, len, all_valid: false, }
+  if rem != 0 {
+    words.unsafe_set(full, low_mask(rem))
+  }
+  words
 }
 
 ///|

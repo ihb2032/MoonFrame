@@ -26,11 +26,29 @@ pub fn BuiltinColumn::from_float_options(Array[Double?]) -> Self
 pub fn BuiltinColumn::from_floats(Array[Double]) -> Self
 pub fn BuiltinColumn::from_i64_options(@types.DataType, Array[Int64?]) -> Self
 pub fn BuiltinColumn::from_int_options(Array[Int64?]) -> Self
-pub fn BuiltinColumn::from_ints(Array[Int64]) -> Self
+pub fn BuiltinColumn::from_raw_bools(ArrayView[Bool], @buffer.Bitmap) -> Self
+pub fn BuiltinColumn::from_raw_decs(ArrayView[@types.Dec128], @buffer.Bitmap) -> Self
+pub fn BuiltinColumn::from_raw_floats(ArrayView[Double], @buffer.Bitmap) -> Self
+pub fn BuiltinColumn::from_raw_i64_with_dtype(@types.DataType, ArrayView[Int64], @buffer.Bitmap) -> Self
+pub fn BuiltinColumn::from_raw_ints(ArrayView[Int64], @buffer.Bitmap) -> Self
+pub fn BuiltinColumn::from_raw_utf8(@buffer.Utf8Array, @buffer.Bitmap) -> Self
 pub fn BuiltinColumn::from_scalars(@types.DataType, Array[@types.Scalar], name~ : String) -> Self raise @types.DataError
 pub fn BuiltinColumn::from_string_options(Array[String?]) -> Self raise @types.DataError
 pub fn BuiltinColumn::from_strings(Array[String]) -> Self raise @types.DataError
 pub fn BuiltinColumn::to_repr(Self) -> @debug.Repr
+
+pub struct ColumnBuilder {
+  // private fields
+}
+pub fn ColumnBuilder::finish(Self) -> BuiltinColumn
+pub fn ColumnBuilder::new_bool(Int32) -> Self
+pub fn ColumnBuilder::new_decimal(Int32) -> Self
+pub fn ColumnBuilder::new_f64(Int32) -> Self
+pub fn ColumnBuilder::new_i64(@types.DataType, Int32) -> Self
+pub fn ColumnBuilder::push_bool(Self, Bool, Bool) -> Unit
+pub fn ColumnBuilder::push_decimal(Self, @types.Dec128, Bool) -> Unit
+pub fn ColumnBuilder::push_f64(Self, Double, Bool) -> Unit
+pub fn ColumnBuilder::push_i64(Self, Int64, Bool) -> Unit
 
 #derive(@debug.Debug)
 pub(all) enum ColumnData {

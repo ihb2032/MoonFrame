@@ -3,9 +3,9 @@
 // `BuiltinColumn`, not an empty abstraction:
 //   • construction / sub-views store only the data array (no validity
 //     `Bitmap`), so `null_count` is structural (`0`) with no popcount;
-//   • `to_builtin` widening is exactly `BuiltinColumn::from_ints` /
-//     `from_floats` (the bitmap allocation the numeric path avoided), and is
-//     value-preserving.
+//   • `to_builtin` widening is exactly a Builtin column over the same data
+//     with an all-valid bitmap (the bitmap allocation the numeric path
+//     avoided), and is value-preserving.
 // The reduction fast path has its own white-box file.
 
 // ── Construction + inspection ─────────────────────────────────────────
@@ -191,7 +191,7 @@ test "to_builtin: equals from_ints / from_floats (the bitmap alloc avoided)" {
   // The numeric column carried no bitmap; widening materialises exactly the
   // all-valid Builtin column — this package's structural `Eq`
   // impl proves it cell-for-cell.
-  assert_eq(widened_i, BuiltinColumn::from_ints(xs))
+  assert_eq(widened_i, test_ints(xs))
   assert_eq(widened_i.null_count(), 0)
   let ys : Array[Double] = [2.0, 7.0, 1.0]
   let widened_f = NumericColumn::from_floats(ys).to_builtin()

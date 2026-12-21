@@ -42,8 +42,40 @@ pub fn DataFrame::filter(
   self : DataFrame,
   predicate : @expr.Expr,
 ) -> DataFrame raise @types.DataError {
+  self.filter_with_program(compile_program([predicate]))
+}
+
+///|
+/// `filter` with its predicate already compiled — the pipeline's Flow/Block
+/// morphs compile each stage's expressions once at build time and reuse the
+/// program across batches.
+fn DataFrame::filter_with_program(
+  self : DataFrame,
+  program : ExprProgram,
+) -> DataFrame raise @types.DataError {
+  let n = self.nrows()
+  let scope = identity_scope(n)
+  let state = program.start(self, scope)
+  let mask = @kernel.broadcast_series(program.value(state, 0), n)
   // Every kept index came from `[0, nrows)`, so `gather` cannot fail.
-  self.gather(self.filter_row_indices(predicate))
+  self.gather(mask_keep_indices(mask))
+}
+
+///|
+/// The rows a Bool mask keeps, read on the column's own side of the seam — a
+/// null cell is not a keep, alongside `false`. `None` means the predicate
+/// evaluated to another dtype, and what *that* means is the verb's call, so
+/// the message is raised here rather than at the column seam.
+fn mask_keep_indices(mask : Series) -> Array[Int32] raise @types.DataError {
+  match mask.mask_true_indices() {
+    Some(kept) => kept
+    None =>
+      raise @types.DataError::TypeMismatch(
+        @types.TypeMismatchDetail::Message(
+          "filter predicate must be Bool, got \{mask.dtype()}",
+        ),
+      )
+  }
 }
 
 ///|
@@ -63,19 +95,7 @@ pub fn DataFrame::filter_row_indices(
   // zero rows on an empty one, and reject an off-frame one — the shared length
   // contract.
   let mask = @kernel.broadcast_series(eval_expr(predicate, self, scope), n)
-  // The rows the mask keeps, read on the column's own side of the seam — a
-  // null cell is not a keep, alongside `false`. `None` means the predicate
-  // evaluated to another dtype, and what *that* means is this verb's call, so
-  // the message is raised here rather than at the column seam.
-  match mask.mask_true_indices() {
-    Some(kept) => kept
-    None =>
-      raise @types.DataError::TypeMismatch(
-        @types.TypeMismatchDetail::Message(
-          "filter predicate must be Bool, got \{mask.dtype()}",
-        ),
-      )
-  }
+  mask_keep_indices(mask)
 }
 
 ///|

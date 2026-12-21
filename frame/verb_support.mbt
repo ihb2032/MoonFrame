@@ -17,7 +17,7 @@
 //   - `identity_scope`         ← every verb that evaluates expressions
 //     against an unfiltered frame (the projections, the key materialisers,
 //     the sort and join keys, the window verbs)
-//   - `claim_eval_rename`      ← select / with_columns
+//   - `claim_output_name`      ← select / with_columns
 //
 // A new verb starts here: pick the rebuild path that matches what it changes
 // (rows only, an edited field vector, renamed fields) instead of
@@ -34,32 +34,23 @@ fn identity_scope(n : Int32) -> Array[Int32] {
 }
 
 ///|
-/// Claim one expression's output name, evaluate it, and read the field it
-/// carries — the shared body of `select`'s and `with_columns`' expression
-/// loops. The name is claimed before the expression runs — one list, one
-/// error, either verb — so a duplicate surfaces as the duplicate it is
-/// even when the second expression would also fail to evaluate. The
-/// broadcast height and where the column lands stay with the caller:
-/// `select` defers the broadcast to the height it computes from every
-/// result, `with_columns` broadcasts to the frame and places by the
-/// schema's index. (`group_by` / `pivot` materialise keys in the other
-/// order — evaluated, then named — a deliberate difference their own
-/// helper carries.)
-fn DataFrame::claim_eval_rename(
-  self : DataFrame,
+/// Claim one expression's output name in a projection stage's name set — the
+/// shared name-half of `select`'s and `with_columns`' expression loops. The
+/// name is claimed before the expression runs, so a duplicate surfaces as the
+/// duplicate it is even when the second expression would also fail to
+/// evaluate. The value is evaluated by the caller's compiled-expression
+/// program, which is why this stays separate from it: the interleaving of
+/// name checks and evaluation is the error-order contract.
+fn claim_output_name(
   expr : @expr.Expr,
   seen : @flat_map.FlatHashSet[String],
-  source_fields : Array[@types.Field],
-  scope : Array[Int32],
-) -> (String, Series, @types.Field) raise @types.DataError {
+) -> String raise @types.DataError {
   let name = expr.output_name()
   if seen.contains(name) {
     raise @types.DataError::DuplicateColumn(name)
   }
   ignore(seen.insert(name))
-  let column = eval_expr(expr, self, scope)
-  let field = self.carried_field(source_fields, expr, column, name)
-  (name, column.rename(name), field)
+  name
 }
 
 ///|

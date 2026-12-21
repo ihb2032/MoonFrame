@@ -29,31 +29,34 @@ fn distinct_pass(
   read : DistinctRead,
 ) -> (
   Array[@series.KeyCell],
-  Map[@series.KeyCell, Int64],
-  Map[@series.KeyCell, Int32],
-  Map[@series.KeyCell, Int32],
+  @flat_map.FlatHashMap[@series.KeyCell, Int64],
+  @flat_map.FlatHashMap[@series.KeyCell, Int32],
+  @flat_map.FlatHashMap[@series.KeyCell, Int32],
 ) {
   let n = operand.len()
   // Read the key-normalised cells straight off the buffer — no boxed
   // `Scalar` layer between the column and its keys, the same single
   // spelling of "one key cell" `group_by` / `join` / `unique` read.
   let keys = operand.key_cells()
-  let count : Map[@series.KeyCell, Int64] = Map([])
-  let first_at : Map[@series.KeyCell, Int32] = Map([])
-  let last_at : Map[@series.KeyCell, Int32] = Map([])
+  let count : @flat_map.FlatHashMap[@series.KeyCell, Int64] = @flat_map.FlatHashMap::FlatHashMap([],
+  )
+  let first_at : @flat_map.FlatHashMap[@series.KeyCell, Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+  )
+  let last_at : @flat_map.FlatHashMap[@series.KeyCell, Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+  )
   let want_counts = read is Counts
   let want_first = read is FirstAt
   let want_last = read is LastAt
   for i in 0..<n {
     let k = keys[i]
     if want_counts {
-      count[k] = count.get(k).unwrap_or(0L) + 1L
+      ignore(count.set(k, count.get(k).unwrap_or(0L) + 1L))
     }
     if want_first && !first_at.contains(k) {
-      first_at[k] = i
+      ignore(first_at.set(k, i))
     }
     if want_last {
-      last_at[k] = i
+      ignore(last_at.set(k, i))
     }
   }
   (keys, count, first_at, last_at)

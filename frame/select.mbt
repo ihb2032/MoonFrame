@@ -51,7 +51,8 @@ pub fn DataFrame::select(
   let evaluated : Array[Series] = []
   let fields : Array[@types.Field] = []
   let source_fields = self.schema.fields()
-  let seen : Map[String, Unit] = Map([])
+  let seen : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   for expr in exprs {
     // The name is claimed before the expression runs — `with_columns`'s
     // order for the same list — so a duplicate surfaces as the duplicate
@@ -138,9 +139,11 @@ pub fn DataFrame::drop(
   // before any survivor list is built), then fold the names into a drop set —
   // `Map::from_array` collapses duplicate entries, matching the idempotent-drop
   // contract.
-  let to_drop : Map[String, Unit] = Map::from_array(
-    self.resolve_subset_columns(columns.exact_view()).map(s => (s.name(), ())),
+  let to_drop : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
   )
+  for column in self.resolve_subset_columns(columns.exact_view()) {
+    ignore(to_drop.insert(column.name()))
+  }
   // Columns and fields are index-aligned and name-for-name equal (INV3), so the
   // same predicate filters both: a survivor keeps the field it arrived with,
   // declared `nullable` included, rather than one re-derived from its dtype.

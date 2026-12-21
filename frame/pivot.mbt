@@ -97,7 +97,7 @@ pub fn DataFrame::pivot(
   let skip_names = (extra : Array[@expr.Expr]) => {
     let m = names_of_exprs(on)
     for e in extra {
-      m[e.output_name()] = ()
+      ignore(m.insert(e.output_name()))
     }
     m
   }
@@ -192,31 +192,35 @@ fn materialize_key_columns(
   n : Int32,
   scope : Array[Int32],
 ) -> Array[Series] raise @types.DataError {
-  let seen : Map[String, Unit] = Map([])
+  let seen : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   keys.map(key => {
     let column = @kernel.broadcast_series(eval_expr(key, df, scope), n)
     let name = key.output_name()
     if seen.contains(name) {
       raise @types.DataError::DuplicateColumn(name)
     }
-    seen[name] = ()
+    ignore(seen.insert(name))
     column.rename(name)
   })
 }
 
 ///|
 /// The set of output names a list of expressions produces.
-fn names_of_exprs(exprs : Array[@expr.Expr]) -> Map[String, Unit] {
-  let m : Map[String, Unit] = Map([])
+fn names_of_exprs(exprs : Array[@expr.Expr]) -> @flat_map.FlatHashSet[String] {
+  let m : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([])
   for e in exprs {
-    m[e.output_name()] = ()
+    ignore(m.insert(e.output_name()))
   }
   m
 }
 
 ///|
 /// Every column of `df` whose name is not in `skip`.
-fn columns_except(df : DataFrame, skip : Map[String, Unit]) -> Array[Series] {
+fn columns_except(
+  df : DataFrame,
+  skip : @flat_map.FlatHashSet[String],
+) -> Array[Series] {
   df.columns.filter(c => !skip.contains(c.name()))
 }
 
@@ -241,11 +245,13 @@ fn reshape_pivot(
   // and the index names they must not collide with. Both checked as the
   // card renders, not at the schema the whole reshape would have to run
   // to reach.
-  let index_names : Map[String, Unit] = Map([])
+  let index_names : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   for c in index_cols {
-    index_names[c.name()] = ()
+    ignore(index_names.insert(c.name()))
   }
-  let seen_names : Map[String, Unit] = Map([])
+  let seen_names : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   let multi_values = values_cols.length() > 1
   // Row → (group id, on-value id), both ids first-appearance; the group's
   // representative row and the card's rendered name record alongside.
@@ -281,13 +287,13 @@ fn reshape_pivot(
           if index_names.contains(name) || seen_names.contains(name) {
             raise @types.DataError::DuplicateColumn(name)
           }
-          seen_names[name] = ()
+          ignore(seen_names.insert(name))
         }
       } else {
         if index_names.contains(card) || seen_names.contains(card) {
           raise @types.DataError::DuplicateColumn(card)
         }
-        seen_names[card] = ()
+        ignore(seen_names.insert(card))
       }
       on_names.push(card)
     }
@@ -446,9 +452,10 @@ pub fn DataFrame::unpivot(
     Some(keys) => dedupe_series_by_name(self.resolve_subset_columns(keys))
     None => []
   }
-  let index_names : Map[String, Unit] = Map([])
+  let index_names : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   for c in index_cols {
-    index_names[c.name()] = ()
+    ignore(index_names.insert(c.name()))
   }
   let on_cols = match on {
     Some(keys) => dedupe_series_by_name(self.resolve_subset_columns(keys))
@@ -537,11 +544,12 @@ pub fn DataFrame::unpivot(
 /// resolve their key lists by output name and tolerate repetition the
 /// way `drop` does, so a name listed twice selects its column once.
 fn dedupe_series_by_name(columns : Array[Series]) -> Array[Series] {
-  let seen : Map[String, Unit] = Map([])
+  let seen : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   let out : Array[Series] = []
   for c in columns {
     if !seen.contains(c.name()) {
-      seen[c.name()] = ()
+      ignore(seen.insert(c.name()))
       out.push(c)
     }
   }

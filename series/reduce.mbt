@@ -731,12 +731,13 @@ fn count_distinct(
       fn(i) { key_cell(@column.storage_get_total(storage, i)) }
   }
   fn(n : Int32, at : (Int32) -> Int32) -> Int32 {
-    let seen : Map[KeyCell, Unit] = Map([])
+    let seen : @flat_map.FlatHashSet[KeyCell] = @flat_map.FlatHashSet::FlatHashSet([],
+    )
     let mut has_null = false
     for k in 0..<n {
       let i = at(k)
       if present(i) {
-        seen[key_of(i)] = ()
+        ignore(seen.insert(key_of(i)))
       } else {
         has_null = true
       }
@@ -994,8 +995,10 @@ fn reduce_mode(
   // `Date`.
   let cell_at = i => @column.scalar_of(dtype, data, i)
   fn(n : Int32, at : (Int32) -> Int32) {
-    let count : Map[KeyCell, Int64] = Map([])
-    let first_key : Map[KeyCell, Int32] = Map([])
+    let count : @flat_map.FlatHashMap[KeyCell, Int64] = @flat_map.FlatHashMap::FlatHashMap([],
+    )
+    let first_key : @flat_map.FlatHashMap[KeyCell, Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+    )
     let mut best : KeyCell? = None
     let mut best_count : Int64 = 0
     let mut best_pos = 0
@@ -1004,9 +1007,9 @@ fn reduce_mode(
       if present(i) {
         let key = key_cell(cell_at(i))
         let c = count.get(key).unwrap_or(0L) + 1L
-        count[key] = c
+        ignore(count.set(key, c))
         if !first_key.contains(key) {
-          first_key[key] = k
+          ignore(first_key.set(key, k))
         }
         // Strictly-greater, or equal-count with an earlier first
         // appearance — so a tie resolves to the first-appearing value.

@@ -7,6 +7,7 @@ import {
   "ihb2032/MoonFrame/internal/text",
   "ihb2032/MoonFrame/series",
   "ihb2032/MoonFrame/types",
+  "ihb2032/tervyx/flat_map",
   "moonbitlang/core/random",
   "moonbitlang/core/set",
 }

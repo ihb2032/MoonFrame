@@ -48,7 +48,7 @@ fn identity_scope(n : Int32) -> Array[Int32] {
 fn DataFrame::claim_eval_rename(
   self : DataFrame,
   expr : @expr.Expr,
-  seen : Map[String, Unit],
+  seen : @flat_map.FlatHashSet[String],
   source_fields : Array[@types.Field],
   scope : Array[Int32],
 ) -> (String, Series, @types.Field) raise @types.DataError {
@@ -56,7 +56,7 @@ fn DataFrame::claim_eval_rename(
   if seen.contains(name) {
     raise @types.DataError::DuplicateColumn(name)
   }
-  seen[name] = ()
+  ignore(seen.insert(name))
   let column = eval_expr(expr, self, scope)
   let field = self.carried_field(source_fields, expr, column, name)
   (name, column.rename(name), field)

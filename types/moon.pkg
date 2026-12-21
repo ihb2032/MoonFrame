@@ -1,6 +1,7 @@
 import {
   "ihb2032/MoonFrame/internal/numeric",
   "ihb2032/MoonFrame/internal/text",
+  "ihb2032/tervyx/flat_map",
   "moonbitlang/core/double",
   "moonbitlang/core/quickcheck/shrink",
   "moonbitlang/core/string",

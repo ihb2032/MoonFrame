@@ -6,7 +6,7 @@
 
 ///|
 test "the workspace helpers refuse degenerate shifts" {
-  let fa = dec_work()
+  let fa = FixedArray::make(DEC_WORK_LIMBS, 0L)
   fa[0] = 42L
   dec_shift_left(fa, 0)
   assert_eq(fa[0], 42L)
@@ -27,11 +27,11 @@ test "exponent arithmetic saturates instead of wrapping" {
 test "the finisher's range corners" {
   // A zero coefficient clamps its stored exponent into the format —
   // a saturated one past Emax, a saturated one below Etiny.
-  let z_hi = dec_work()
+  let z_hi = FixedArray::make(DEC_WORK_LIMBS, 0L)
   let (v_hi, _) = dec_finish(false, z_hi, 2_000_000_000, false)
   assert_true(v_hi.is_zero())
   assert_eq(v_hi.exponent().unwrap(), DEC_EMAX)
-  let z_lo = dec_work()
+  let z_lo = FixedArray::make(DEC_WORK_LIMBS, 0L)
   let (v_lo, _) = dec_finish(false, z_lo, -2_000_000_000, false)
   assert_true(v_lo.is_zero())
   assert_eq(v_lo.exponent().unwrap(), DEC_ETINY)
@@ -40,7 +40,7 @@ test "the finisher's range corners" {
   // nines at Etiny−1 (a value just under 1E-6142) rounds up through
   // the carry to 10^33 at Etiny+1 (rendered with its cohort's 33
   // trailing zeros — the value is 1E-6142).
-  let nines = dec_work()
+  let nines = FixedArray::make(DEC_WORK_LIMBS, 0L)
   nines[3] = 99999999L // 8 digits — 35 with the three limbs below
   nines[2] = 999999999L
   nines[1] = 999999999L
@@ -54,8 +54,8 @@ test "the finisher's range corners" {
 test "the long divider's overshoot correction fires" {
   // A remainder window whose top estimate overstates the quotient —
   // q·divisor past the remainder — so the correction walks it back.
-  let rem = FixedArray::makei(DEC_WORK_LIMBS + 1, _ => 0L)
-  let divisor = dec_work()
+  let rem = FixedArray::make(DEC_WORK_LIMBS + 1, 0L)
+  let divisor = FixedArray::make(DEC_WORK_LIMBS, 0L)
   divisor[0] = 999999999L
   divisor[1] = 999999999L
   rem[0] = 1L

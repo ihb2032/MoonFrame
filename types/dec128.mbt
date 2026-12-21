@@ -25,11 +25,6 @@
 const DEC_BASE : Int64 = 1_000_000_000L
 
 ///|
-/// The stored coefficient's limb count — four limbs hold 36 digits,
-/// the format's 34 with room for a carry.
-const DEC_LIMBS : Int32 = 4
-
-///|
 /// The workspace limb count — eight limbs hold 72 digits: the 68-digit
 /// exact product, and the aligned addends, both with headroom.
 const DEC_WORK_LIMBS : Int32 = 8
@@ -61,17 +56,22 @@ const DEC_DIGIT_LIMIT : Int32 = 70
 ///|
 /// An IEEE 754 decimal128 value. The fields are the representation,
 /// not the API: build values with the constructors (`of_int64`,
-/// `parse_opt`, …) and read them with the predicates and conversions —
-/// `neg` is the sign bit (true = negative; on NaN it carries nothing),
-/// `kind` names the exceptional shapes (0 finite, 1 infinity, 2 NaN),
-/// `limbs` is the little-endian base-10^9 coefficient, and `exp` the
-/// quantum exponent (the value is ±(Σ limbs[i]·BASE^i)·10^exp).
+/// `parse_opt`, …) and read them with the predicates and conversions.
+/// The coefficient is four inline base-10^9 `Int32` limbs
+/// (`l0` little-endian through `l3`), `flags` packs the sign bit and the
+/// kind (0 finite, 1 infinity, 2 NaN), and `exp` is the quantum exponent
+/// (the value is ±(Σ limb·BASE^i)·10^exp). The struct is a `#valtype`,
+/// so a `Dec128` value lives inline in an array or tuple with no heap
+/// array of its own.
 #derive(Debug)
+#valtype
 pub struct Dec128 {
-  priv neg : Bool
-  priv kind : Int32 // 0 finite, 1 infinity, 2 NaN
-  priv limbs : FixedArray[Int64]
+  priv l0 : Int32
+  priv l1 : Int32
+  priv l2 : Int32
+  priv l3 : Int32
   priv exp : Int32
+  priv flags : Int32
 }
 
 ///|
@@ -84,12 +84,52 @@ const DEC_KIND_INF : Int32 = 1
 ///|
 const DEC_KIND_NAN : Int32 = 2
 
+///|
+/// The sign bit in `flags`; the kind rides bits 1..2.
+const DEC_NEG_BIT : Int32 = 1
+
+///|
+fn dec_pack_flags(neg : Bool, kind : Int32) -> Int32 {
+  (if neg { 1 } else { 0 }) | (kind << 1)
+}
+
+///|
+fn dec_neg(d : Dec128) -> Bool {
+  (d.flags & DEC_NEG_BIT) != 0
+}
+
+///|
+fn dec_kind(d : Dec128) -> Int32 {
+  (d.flags >> 1) & 3
+}
+
 // ── workspace mechanics ───────────────────────────────────────────────
 
 ///|
-/// A zeroed workspace.
-fn dec_work() -> FixedArray[Int64] {
-  FixedArray::makei(DEC_WORK_LIMBS, _ => 0L)
+/// Reusable scratch workspaces for the single-threaded decimal
+/// operations: `a`/`b` carry the aligned addends (or a loaded value),
+/// `z` backs a zero result, and `q`/`r`/`p` are division's quotient,
+/// remainder and product. Every operation clears or loads the slot it
+/// uses before reading it; the slots are disjoint per live phase, so a
+/// call never aliases a live teammate. The engine is single-threaded by
+/// contract, which is what makes one module-level pool safe.
+priv struct DecScratch {
+  a : FixedArray[Int64]
+  b : FixedArray[Int64]
+  z : FixedArray[Int64]
+  q : FixedArray[Int64]
+  r : FixedArray[Int64]
+  p : FixedArray[Int64]
+}
+
+///|
+let dec_scratch : DecScratch = {
+  a: FixedArray::make(DEC_WORK_LIMBS, 0L),
+  b: FixedArray::make(DEC_WORK_LIMBS, 0L),
+  z: FixedArray::make(DEC_WORK_LIMBS, 0L),
+  q: FixedArray::make(DEC_WORK_LIMBS, 0L),
+  r: FixedArray::make(DEC_WORK_LIMBS + 1, 0L),
+  p: FixedArray::make(DEC_WORK_LIMBS + 1, 0L),
 }
 
 ///|
@@ -107,8 +147,8 @@ fn dec_carry(fa : FixedArray[Int64]) -> Unit {
 
 ///|
 /// The significant limb count — the highest nonzero limb plus one, or
-/// zero for an all-zero array. Reads the array's own length: the
-/// stored coefficient carries four limbs, a workspace eight.
+/// zero for an all-zero array. Reads the array's own length: all
+/// workspaces here carry eight (or nine) limbs.
 fn dec_sig_limbs(fa : FixedArray[Int64]) -> Int32 {
   let mut n = fa.length()
   while n > 0 && fa[n - 1] == 0L {
@@ -132,6 +172,61 @@ fn dec_sig_digits(fa : FixedArray[Int64]) -> Int32 {
     d = d + 1
   }
   (n - 1) * 9 + d
+}
+
+///|
+/// One inline coefficient limb as `Int64` (`i` in 0..3).
+fn dec_limb(d : Dec128, i : Int32) -> Int64 {
+  match i {
+    0 => d.l0.to_int64()
+    1 => d.l1.to_int64()
+    2 => d.l2.to_int64()
+    _ => d.l3.to_int64()
+  }
+}
+
+///|
+/// The significant limb count of a stored value's inline coefficient.
+fn dec_stored_sig_limbs(d : Dec128) -> Int32 {
+  if d.l3 != 0 {
+    4
+  } else if d.l2 != 0 {
+    3
+  } else if d.l1 != 0 {
+    2
+  } else if d.l0 != 0 {
+    1
+  } else {
+    0
+  }
+}
+
+///|
+/// The decimal digit at `pos` from the little end of the inline
+/// coefficient (the stored counterpart of `dec_digit_at`).
+fn dec_stored_digit_at(d : Dec128, pos : Int32) -> Int32 {
+  let mut v = dec_limb(d, pos / 9)
+  for _ in 0..<(pos % 9) {
+    v = v / 10L
+  }
+  (v % 10L).to_int()
+}
+
+///|
+/// The significant decimal digit count of a stored value's inline
+/// coefficient — the workspace walk's twin without materialising one.
+fn dec_stored_sig_digits(d : Dec128) -> Int32 {
+  let n = dec_stored_sig_limbs(d)
+  if n == 0 {
+    return 0
+  }
+  let mut top = dec_limb(d, n - 1)
+  let mut digits = 1
+  while top >= 10L {
+    top = top / 10L
+    digits = digits + 1
+  }
+  (n - 1) * 9 + digits
 }
 
 ///|
@@ -407,7 +502,14 @@ fn dec_of_parts(
   fa : FixedArray[Int64],
   exp : Int32,
 ) -> Dec128 {
-  { neg, kind, limbs: FixedArray::makei(DEC_LIMBS, i => fa[i]), exp, }
+  {
+    l0: fa[0].to_int(),
+    l1: fa[1].to_int(),
+    l2: fa[2].to_int(),
+    l3: fa[3].to_int(),
+    exp,
+    flags: dec_pack_flags(neg, kind),
+  }
 }
 
 // ── constructors ─────────────────────────────────────────────────────
@@ -417,10 +519,12 @@ fn dec_of_parts(
 /// nothing a value layer can read.
 pub fn Dec128::nan() -> Dec128 {
   {
-    neg: false,
-    kind: DEC_KIND_NAN,
-    limbs: FixedArray::makei(DEC_LIMBS, _ => 0L),
+    l0: 0,
+    l1: 0,
+    l2: 0,
+    l3: 0,
     exp: 0,
+    flags: dec_pack_flags(false, DEC_KIND_NAN),
   }
 }
 
@@ -428,10 +532,12 @@ pub fn Dec128::nan() -> Dec128 {
 /// An infinity — `infinity(neg=true)` is −∞.
 pub fn Dec128::infinity(neg~ : Bool = false) -> Dec128 {
   {
-    neg,
-    kind: DEC_KIND_INF,
-    limbs: FixedArray::makei(DEC_LIMBS, _ => 0L),
+    l0: 0,
+    l1: 0,
+    l2: 0,
+    l3: 0,
     exp: 0,
+    flags: dec_pack_flags(neg, DEC_KIND_INF),
   }
 }
 
@@ -440,22 +546,25 @@ pub fn Dec128::infinity(neg~ : Bool = false) -> Dec128 {
 /// format keeps a sign for.
 pub fn Dec128::zero(neg~ : Bool = false) -> Dec128 {
   {
-    neg,
-    kind: DEC_KIND_FINITE,
-    limbs: FixedArray::makei(DEC_LIMBS, _ => 0L),
+    l0: 0,
+    l1: 0,
+    l2: 0,
+    l3: 0,
     exp: 0,
+    flags: dec_pack_flags(neg, DEC_KIND_FINITE),
   }
 }
 
 ///|
 /// The magnitude of an Int64 as workspace limbs (the unsigned domain —
 /// `Int64::MIN`'s own magnitude is not a positive Int64), with its
-/// sign.
+/// sign, written into the reusable `a` scratch slot.
 fn dec_load_i64(v : Int64) -> (Bool, FixedArray[Int64]) {
   let neg = v < 0L
   let bits = v.reinterpret_as_uint64()
   let mag = if neg { 0UL - bits } else { bits }
-  let fa = dec_work()
+  let fa = dec_scratch.a
+  dec_clear(fa)
   let mut rest = mag
   let mut i = 0
   let base = DEC_BASE.reinterpret_as_uint64()
@@ -511,36 +620,36 @@ pub fn Dec128::from_double(d : Double) -> Dec128 {
 ///|
 /// NaN — the value that equals nothing, itself included.
 pub fn Dec128::is_nan(self : Dec128) -> Bool {
-  self.kind == DEC_KIND_NAN
+  dec_kind(self) == DEC_KIND_NAN
 }
 
 ///|
 /// ±∞.
 pub fn Dec128::is_infinite(self : Dec128) -> Bool {
-  self.kind == DEC_KIND_INF
+  dec_kind(self) == DEC_KIND_INF
 }
 
 ///|
 /// A finite value — the zeroes and the subnormals among them.
 pub fn Dec128::is_finite(self : Dec128) -> Bool {
-  self.kind == DEC_KIND_FINITE
+  dec_kind(self) == DEC_KIND_FINITE
 }
 
 ///|
 /// The sign bit — negative for the negative finite values, −0, and −∞;
 /// false on NaN (its sign carries nothing).
 pub fn Dec128::is_negative(self : Dec128) -> Bool {
-  if self.kind == DEC_KIND_NAN {
+  if dec_kind(self) == DEC_KIND_NAN {
     false
   } else {
-    self.neg
+    dec_neg(self)
   }
 }
 
 ///|
 /// A zero coefficient — +0 or −0 (never true on the exceptionals).
 pub fn Dec128::is_zero(self : Dec128) -> Bool {
-  self.kind == DEC_KIND_FINITE && dec_sig_limbs(self.limbs) == 0
+  dec_kind(self) == DEC_KIND_FINITE && dec_stored_sig_limbs(self) == 0
 }
 
 ///|
@@ -549,7 +658,7 @@ pub fn Dec128::is_zero(self : Dec128) -> Bool {
 /// value). A cohort's members differ in exactly this and the
 /// coefficient's trailing zeros.
 pub fn Dec128::exponent(self : Dec128) -> Int32? {
-  if self.kind == DEC_KIND_FINITE {
+  if dec_kind(self) == DEC_KIND_FINITE {
     Some(self.exp)
   } else {
     None
@@ -562,8 +671,8 @@ pub fn Dec128::exponent(self : Dec128) -> Int32? {
 /// zero has no leading digit and answers one below its quantum, and the
 /// exceptionals answer `None`.
 pub fn Dec128::adjusted_exponent(self : Dec128) -> Int32? {
-  if self.kind == DEC_KIND_FINITE {
-    Some(dec_add_i32(self.exp, dec_sig_digits(self.limbs) - 1))
+  if dec_kind(self) == DEC_KIND_FINITE {
+    Some(dec_add_i32(self.exp, dec_stored_sig_digits(self) - 1))
   } else {
     None
   }
@@ -574,21 +683,21 @@ pub fn Dec128::adjusted_exponent(self : Dec128) -> Int32? {
 /// zeros kept — the cohort's own spelling ("150" at exponent −2 is
 /// 1.50, not 1.5). Empty for a zero; `None` on the exceptionals.
 pub fn Dec128::coefficient_digits(self : Dec128) -> Array[Int32]? {
-  if self.kind != DEC_KIND_FINITE {
+  if dec_kind(self) != DEC_KIND_FINITE {
     return None
   }
   let out : Array[Int32] = []
-  let n = dec_sig_limbs(self.limbs)
+  let n = dec_stored_sig_limbs(self)
   if n == 0 {
     return Some(out)
   }
   // The top limb unpadded, every limb below it to nine digits.
-  let top = self.limbs[n - 1].to_string()
+  let top = dec_limb(self, n - 1).to_string()
   for ch in top {
     out.push(ch.to_int() - 48)
   }
   for j = n - 2; j >= 0; j = j - 1 {
-    let mut limb = self.limbs[j]
+    let mut limb = dec_limb(self, j)
     let rev : Array[Int32] = []
     for _ in 0..<9 {
       rev.push((limb % 10L).to_int())
@@ -609,8 +718,8 @@ pub fn Dec128::coefficient_digits(self : Dec128) -> Array[Int32]? {
 /// with implicit trailing zeros (1.0 against 1.00 reads equal). Both
 /// finite and nonzero (the callers screen zero and the exceptionals).
 fn dec_cmp_magnitude(a : Dec128, b : Dec128) -> Int32 {
-  let aa = dec_add_i32(a.exp, dec_sig_digits(a.limbs) - 1)
-  let ab = dec_add_i32(b.exp, dec_sig_digits(b.limbs) - 1)
+  let aa = dec_add_i32(a.exp, dec_stored_sig_digits(a) - 1)
+  let ab = dec_add_i32(b.exp, dec_stored_sig_digits(b) - 1)
   if aa != ab {
     return if aa < ab { -1 } else { 1 }
   }
@@ -634,9 +743,9 @@ fn dec_cmp_magnitude(a : Dec128, b : Dec128) -> Int32 {
 /// stable sort keeps their input order), magnitudes ascending.
 pub fn Dec128::cmp_total(self : Dec128, other : Dec128) -> Int32 {
   let rank = (d : Dec128) => {
-    if d.kind == DEC_KIND_NAN {
+    if dec_kind(d) == DEC_KIND_NAN {
       3
-    } else if d.kind == DEC_KIND_INF {
+    } else if dec_kind(d) == DEC_KIND_INF {
       2
     } else {
       1
@@ -652,18 +761,24 @@ pub fn Dec128::cmp_total(self : Dec128, other : Dec128) -> Int32 {
       return if ra == 3 { 1 } else { -1 }
     }
     if ra == 2 {
-      return if self.neg { -1 } else { 1 }
+      return if dec_neg(self) { -1 } else { 1 }
     }
-    return if other.neg { 1 } else { -1 }
+    return if dec_neg(other) { 1 } else { -1 }
   }
   if ra == 3 {
     return 0 // one NaN bucket in the total order
   }
   if ra == 2 {
-    return if self.neg == other.neg { 0 } else if self.neg { -1 } else { 1 }
+    return if dec_neg(self) == dec_neg(other) {
+      0
+    } else if dec_neg(self) {
+      -1
+    } else {
+      1
+    }
   }
-  let za = dec_sig_limbs(self.limbs) == 0
-  let zb = dec_sig_limbs(other.limbs) == 0
+  let za = dec_stored_sig_limbs(self) == 0
+  let zb = dec_stored_sig_limbs(other) == 0
   if za || zb {
     if za && zb {
       return 0 // −0 and +0 equal
@@ -674,15 +789,15 @@ pub fn Dec128::cmp_total(self : Dec128, other : Dec128) -> Int32 {
     // returned sign follows which side is zero — reading only the
     // nonzero side's sign would reverse every `nonzero`-vs-zero pair.
     if za {
-      return if other.neg { 1 } else { -1 }
+      return if dec_neg(other) { 1 } else { -1 }
     }
-    return if self.neg { -1 } else { 1 }
+    return if dec_neg(self) { -1 } else { 1 }
   }
-  if self.neg != other.neg {
-    return if self.neg { -1 } else { 1 }
+  if dec_neg(self) != dec_neg(other) {
+    return if dec_neg(self) { -1 } else { 1 }
   }
   let m = dec_cmp_magnitude(self, other)
-  if self.neg {
+  if dec_neg(self) {
     -m
   } else {
     m
@@ -699,9 +814,9 @@ pub extend Dec128 with @shrink.Shrink::{shrink}
 /// fuzzers walk down, on the lazy iterator constructor the core's own
 /// integer shrinks use — no array is built to name two candidates.
 pub impl @shrink.Shrink for Dec128 with fn shrink(self : Dec128) -> Iter[Dec128] {
-  guard self.kind == DEC_KIND_FINITE else { return Iter::empty() }
+  guard dec_kind(self) == DEC_KIND_FINITE else { return Iter::empty() }
   let trunc = self.trunc()
-  let zero = Dec128::zero(neg=self.neg)
+  let zero = Dec128::zero(neg=dec_neg(self))
   let mut stage = if trunc.equal(self) || trunc.is_zero() { 0 } else { 1 }
   Iter(() => {
     if stage == 0 {
@@ -730,27 +845,27 @@ pub extend Dec128 with Debug::{to_repr}
 /// 1.00), ±0 equals ∓0, and NaN equals nothing, itself included (the
 /// Double Eq precedent; a hash carrier must canonicalize first).
 pub impl Eq for Dec128 with fn equal(self : Dec128, other : Dec128) -> Bool {
-  if self.kind == DEC_KIND_NAN || other.kind == DEC_KIND_NAN {
+  if dec_kind(self) == DEC_KIND_NAN || dec_kind(other) == DEC_KIND_NAN {
     return false
   }
-  if self.kind != other.kind {
+  if dec_kind(self) != dec_kind(other) {
     return false
   }
-  if self.kind != DEC_KIND_FINITE {
-    return self.neg == other.neg
+  if dec_kind(self) != DEC_KIND_FINITE {
+    return dec_neg(self) == dec_neg(other)
   }
-  let za = dec_sig_limbs(self.limbs) == 0
-  let zb = dec_sig_limbs(other.limbs) == 0
+  let za = dec_stored_sig_limbs(self) == 0
+  let zb = dec_stored_sig_limbs(other) == 0
   if za || zb {
     return za && zb
   }
-  self.neg == other.neg && dec_cmp_magnitude(self, other) == 0
+  dec_neg(self) == dec_neg(other) && dec_cmp_magnitude(self, other) == 0
 }
 
 ///|
 /// IEEE less-than — `false` whenever either side is NaN.
 pub fn Dec128::lt(self : Dec128, other : Dec128) -> Bool {
-  if self.kind == DEC_KIND_NAN || other.kind == DEC_KIND_NAN {
+  if dec_kind(self) == DEC_KIND_NAN || dec_kind(other) == DEC_KIND_NAN {
     false
   } else {
     self.cmp_total(other) < 0
@@ -760,7 +875,7 @@ pub fn Dec128::lt(self : Dec128, other : Dec128) -> Bool {
 ///|
 /// IEEE less-or-equal — `false` whenever either side is NaN.
 pub fn Dec128::le(self : Dec128, other : Dec128) -> Bool {
-  if self.kind == DEC_KIND_NAN || other.kind == DEC_KIND_NAN {
+  if dec_kind(self) == DEC_KIND_NAN || dec_kind(other) == DEC_KIND_NAN {
     false
   } else {
     self.cmp_total(other) <= 0
@@ -786,12 +901,13 @@ pub fn Dec128::ge(self : Dec128, other : Dec128) -> Bool {
 /// trunc's own −0). The `Decimal → Int` cast reads this before its range
 /// check, the decimal twin of the double's truncating conversion.
 pub fn Dec128::trunc(self : Dec128) -> Dec128 {
-  if self.kind != DEC_KIND_FINITE || self.exp >= 0 {
+  if dec_kind(self) != DEC_KIND_FINITE || self.exp >= 0 {
     return self
   }
-  let fa = dec_load(self)
+  let fa = dec_scratch.a
+  dec_load_into(self, fa)
   let _ = dec_drop_digits(fa, -self.exp)
-  dec_of_parts(self.neg, DEC_KIND_FINITE, fa, 0)
+  dec_of_parts(dec_neg(self), DEC_KIND_FINITE, fa, 0)
 }
 
 ///|
@@ -799,22 +915,20 @@ pub fn Dec128::trunc(self : Dec128) -> Dec128 {
 /// keeps an empty coefficient and its sign), so value-equal decimals
 /// hash and key alike. The exceptionals are their own canonical shapes.
 pub fn Dec128::canonical(self : Dec128) -> Dec128 {
-  if self.kind != DEC_KIND_FINITE {
+  if dec_kind(self) != DEC_KIND_FINITE {
     return self
   }
-  let fa = dec_work()
-  for i in 0..<DEC_LIMBS {
-    fa[i] = self.limbs[i]
-  }
+  let fa = dec_scratch.a
+  dec_load_into(self, fa)
   let mut exp = self.exp
   if dec_sig_limbs(fa) == 0 {
-    return dec_of_parts(self.neg, DEC_KIND_FINITE, fa, 0)
+    return dec_of_parts(dec_neg(self), DEC_KIND_FINITE, fa, 0)
   }
   while dec_sig_digits(fa) > 1 && dec_digit_at(fa, 0) == 0 {
     let _ = dec_drop_digits(fa, 1)
     exp = dec_add_i32(exp, 1)
   }
-  dec_of_parts(self.neg, DEC_KIND_FINITE, fa, exp)
+  dec_of_parts(dec_neg(self), DEC_KIND_FINITE, fa, exp)
 }
 
 // ── arithmetic ───────────────────────────────────────────────────────
@@ -823,29 +937,29 @@ pub fn Dec128::canonical(self : Dec128) -> Dec128 {
 /// Negation — the sign flipped on the finite values and the zeroes
 /// (−0 stays a value); NaN unchanged (its sign carries nothing).
 pub fn Dec128::neg(self : Dec128) -> Dec128 {
-  if self.kind == DEC_KIND_NAN {
+  if dec_kind(self) == DEC_KIND_NAN {
     return self
   }
-  { ..self, neg: !self.neg, }
+  { ..self, flags: dec_pack_flags(!dec_neg(self), dec_kind(self)), }
 }
 
 ///|
 /// Absolute value — the sign cleared; NaN unchanged.
 pub fn Dec128::abs(self : Dec128) -> Dec128 {
-  if self.kind == DEC_KIND_NAN {
+  if dec_kind(self) == DEC_KIND_NAN {
     return self
   }
-  { ..self, neg: false, }
+  { ..self, flags: dec_pack_flags(false, dec_kind(self)), }
 }
 
 ///|
-/// Copy the stored limbs into a fresh workspace.
-fn dec_load(d : Dec128) -> FixedArray[Int64] {
-  let fa = dec_work()
-  for i in 0..<DEC_LIMBS {
-    fa[i] = d.limbs[i]
-  }
-  fa
+/// Load the stored inline limbs into a cleared workspace `fa`.
+fn dec_load_into(d : Dec128, fa : FixedArray[Int64]) -> Unit {
+  dec_clear(fa)
+  fa[0] = d.l0.to_int64()
+  fa[1] = d.l1.to_int64()
+  fa[2] = d.l2.to_int64()
+  fa[3] = d.l3.to_int64()
 }
 
 ///|
@@ -873,7 +987,9 @@ pub fn Dec128::sub(self : Dec128, other : Dec128) -> Dec128 {
 /// nearest rule's: a sum of two zeroes is negative only when both
 /// addends are (after the subtrahend's sign flip).
 fn dec_zero_at(preferred : Int32, neg : Bool) -> Dec128 {
-  dec_finish(neg, dec_work(), preferred, false).0
+  let fa = dec_scratch.z
+  dec_clear(fa)
+  dec_finish(neg, fa, preferred, false).0
 }
 
 ///|
@@ -883,43 +999,44 @@ fn dec_zero_at(preferred : Int32, neg : Bool) -> Dec128 {
 /// digits are zeros, so a drop is exact; the finisher still clamps a
 /// quantum below the subnormal floor.
 fn dec_refine_to_exp(v : Dec128, preferred : Int32) -> Dec128 {
-  let digits = dec_sig_digits(v.limbs)
+  let digits = dec_stored_sig_digits(v)
   let needed = dec_add_i32(digits, dec_sub_i32(v.exp, preferred))
   let keep = if needed > DEC_PREC { DEC_PREC } else { needed }
   let shift = dec_sub_i32(keep, digits)
   let new_exp = dec_add_i32(preferred, dec_sub_i32(needed, keep))
-  let fa = dec_load(v)
+  let fa = dec_scratch.a
+  dec_load_into(v, fa)
   if shift > 0 {
     dec_shift_left(fa, shift)
   }
-  dec_finish(v.neg, fa, new_exp, false).0
+  dec_finish(dec_neg(v), fa, new_exp, false).0
 }
 
 ///|
 /// The adder behind `add` / `sub`.
 fn dec_add_sub(a : Dec128, b : Dec128, sub : Bool) -> Dec128 {
-  if a.kind == DEC_KIND_NAN || b.kind == DEC_KIND_NAN {
+  if dec_kind(a) == DEC_KIND_NAN || dec_kind(b) == DEC_KIND_NAN {
     return Dec128::nan()
   }
   let bn = if sub { b.neg() } else { b }
-  if a.kind == DEC_KIND_INF || bn.kind == DEC_KIND_INF {
-    if a.kind == DEC_KIND_INF && bn.kind == DEC_KIND_INF {
-      if a.neg == bn.neg {
+  if dec_kind(a) == DEC_KIND_INF || dec_kind(bn) == DEC_KIND_INF {
+    if dec_kind(a) == DEC_KIND_INF && dec_kind(bn) == DEC_KIND_INF {
+      if dec_neg(a) == dec_neg(bn) {
         return a
       }
       return Dec128::nan() // ∞ + (−∞): the invalid shape
     }
-    return if a.kind == DEC_KIND_INF { a } else { bn }
+    return if dec_kind(a) == DEC_KIND_INF { a } else { bn }
   }
   // The preferred exponent is the finer of the two even when one
   // addend is zero: `1.5 + 0.00` is `1.50`, and two zeroes keep the
   // finer quantum (their sign is the round-to-nearest rule's).
   let preferred = if a.exp < bn.exp { a.exp } else { bn.exp }
-  let a_zero = dec_sig_limbs(a.limbs) == 0
-  let b_zero = dec_sig_limbs(bn.limbs) == 0
+  let a_zero = dec_stored_sig_limbs(a) == 0
+  let b_zero = dec_stored_sig_limbs(bn) == 0
   if a_zero || b_zero {
     if a_zero && b_zero {
-      return dec_zero_at(preferred, a.neg && bn.neg)
+      return dec_zero_at(preferred, dec_neg(a) && dec_neg(bn))
     }
     return if a_zero {
       dec_refine_to_exp(bn, preferred)
@@ -941,16 +1058,18 @@ fn dec_add_sub(a : Dec128, b : Dec128, sub : Bool) -> Dec128 {
   let e_coarse = if a.exp >= bn.exp { a.exp } else { bn.exp }
   let window_foot = dec_add_i32(e_coarse, -DEC_ALIGN_GUARD)
   let e_work = if window_foot > e_fine { window_foot } else { e_fine }
-  let wa = dec_load(a)
-  let wb = dec_load(bn)
+  let wa = dec_scratch.a
+  dec_load_into(a, wa)
+  let wb = dec_scratch.b
+  dec_load_into(bn, wb)
   let ra = dec_align_to(wa, a.exp, e_work)
   let rb = dec_align_to(wb, bn.exp, e_work)
-  if a.neg == bn.neg {
+  if dec_neg(a) == dec_neg(bn) {
     dec_add_work(wa, wb)
     // Same sign: either fallen remainder raises the exact magnitude
     // above the truncated sum.
     let residual = if ra != 0 || rb != 0 { 1 } else { 0 }
-    dec_finish(a.neg, wa, e_work, false, residual~).0
+    dec_finish(dec_neg(a), wa, e_work, false, residual~).0
   } else {
     let m = dec_cmp_work(wa, wb)
     if m == 0 {
@@ -961,12 +1080,12 @@ fn dec_add_sub(a : Dec128, b : Dec128, sub : Bool) -> Dec128 {
       // |a| > |b|: a fallen digit in `a` leaves the exact difference
       // above the truncated one; one in `b` leaves it below.
       let residual = if ra != 0 { 1 } else if rb != 0 { -1 } else { 0 }
-      dec_finish(a.neg, wa, e_work, false, residual~).0
+      dec_finish(dec_neg(a), wa, e_work, false, residual~).0
     } else {
       dec_sub_work(wb, wa)
       // |b| > |a|, the mirror.
       let residual = if rb != 0 { 1 } else if ra != 0 { -1 } else { 0 }
-      dec_finish(bn.neg, wb, e_work, false, residual~).0
+      dec_finish(dec_neg(bn), wb, e_work, false, residual~).0
     }
   }
 }
@@ -977,19 +1096,20 @@ fn dec_add_sub(a : Dec128, b : Dec128, sub : Bool) -> Dec128 {
 /// the preferred. Division's refinement — the exact quotient's guard
 /// scaling shifts back out.
 fn dec_refine_up(out : Dec128, preferred : Int32) -> Dec128 {
-  if out.kind != DEC_KIND_FINITE || dec_sig_limbs(out.limbs) == 0 {
+  if dec_kind(out) != DEC_KIND_FINITE || dec_stored_sig_limbs(out) == 0 {
     return out
   }
   if out.exp >= preferred {
     return out
   }
-  let fa = dec_load(out)
+  let fa = dec_scratch.a
+  dec_load_into(out, fa)
   let mut exp = out.exp
   while exp < preferred && dec_sig_digits(fa) > 1 && dec_digit_at(fa, 0) == 0 {
     let _ = dec_drop_digits(fa, 1)
     exp = dec_add_i32(exp, 1)
   }
-  dec_of_parts(out.neg, DEC_KIND_FINITE, fa, exp)
+  dec_of_parts(dec_neg(out), DEC_KIND_FINITE, fa, exp)
 }
 
 ///|
@@ -1059,37 +1179,41 @@ fn dec_cmp_work(a : FixedArray[Int64], b : FixedArray[Int64]) -> Int32 {
 /// an exact one keeping the operands' exponents' sum — the preferred
 /// exponent, cohort trailing zeros and all.
 pub fn Dec128::mul(self : Dec128, other : Dec128) -> Dec128 {
-  if self.kind == DEC_KIND_NAN || other.kind == DEC_KIND_NAN {
+  if dec_kind(self) == DEC_KIND_NAN || dec_kind(other) == DEC_KIND_NAN {
     return Dec128::nan()
   }
-  if self.kind == DEC_KIND_INF || other.kind == DEC_KIND_INF {
+  if dec_kind(self) == DEC_KIND_INF || dec_kind(other) == DEC_KIND_INF {
     // ∞ × 0 is the NaN — and the zero test reads the *finite* side's
     // coefficient: an infinity's own limbs are zero by construction.
-    let self_zero = self.kind == DEC_KIND_FINITE &&
-      dec_sig_limbs(self.limbs) == 0
-    let other_zero = other.kind == DEC_KIND_FINITE &&
-      dec_sig_limbs(other.limbs) == 0
+    let self_zero = dec_kind(self) == DEC_KIND_FINITE &&
+      dec_stored_sig_limbs(self) == 0
+    let other_zero = dec_kind(other) == DEC_KIND_FINITE &&
+      dec_stored_sig_limbs(other) == 0
     if self_zero || other_zero {
       return Dec128::nan()
     }
-    return Dec128::infinity(neg=self.neg != other.neg)
+    return Dec128::infinity(neg=dec_neg(self) != dec_neg(other))
   }
-  if dec_sig_limbs(self.limbs) == 0 || dec_sig_limbs(other.limbs) == 0 {
+  if dec_stored_sig_limbs(self) == 0 || dec_stored_sig_limbs(other) == 0 {
     // A zero product keeps the preferred exponent, the operands'
     // exponents' sum, clamped into the quantum range.
-    return dec_zero_at(dec_add_i32(self.exp, other.exp), self.neg != other.neg)
+    return dec_zero_at(
+      dec_add_i32(self.exp, other.exp),
+      dec_neg(self) != dec_neg(other),
+    )
   }
-  let out = dec_work()
-  let na = dec_sig_limbs(self.limbs)
-  let nb = dec_sig_limbs(other.limbs)
+  let out = dec_scratch.a
+  dec_clear(out)
+  let na = dec_stored_sig_limbs(self)
+  let nb = dec_stored_sig_limbs(other)
   for i in 0..<na {
     for j in 0..<nb {
-      out[i + j] = out[i + j] + self.limbs[i] * other.limbs[j]
+      out[i + j] = out[i + j] + dec_limb(self, i) * dec_limb(other, j)
       dec_carry(out)
     }
   }
   dec_finish(
-    self.neg != other.neg,
+    dec_neg(self) != dec_neg(other),
     out,
     dec_add_i32(self.exp, other.exp),
     false,
@@ -1105,47 +1229,52 @@ pub fn Dec128::mul(self : Dec128, other : Dec128) -> Dec128 {
 /// shifts back out toward the preferred exponent — dividend exponent
 /// minus divisor exponent.
 pub fn Dec128::div(self : Dec128, other : Dec128) -> Dec128 {
-  if self.kind == DEC_KIND_NAN || other.kind == DEC_KIND_NAN {
+  if dec_kind(self) == DEC_KIND_NAN || dec_kind(other) == DEC_KIND_NAN {
     return Dec128::nan()
   }
-  if self.kind == DEC_KIND_INF {
-    if other.kind == DEC_KIND_INF {
+  if dec_kind(self) == DEC_KIND_INF {
+    if dec_kind(other) == DEC_KIND_INF {
       return Dec128::nan()
     }
-    return Dec128::infinity(neg=self.neg != other.neg)
+    return Dec128::infinity(neg=dec_neg(self) != dec_neg(other))
   }
-  if other.kind == DEC_KIND_INF {
+  if dec_kind(other) == DEC_KIND_INF {
     // A finite over an infinity is the zero at the subnormal floor (the
     // infinity names no quantum; the standard's division rule clamps).
-    return dec_zero_at(DEC_ETINY, self.neg != other.neg)
+    return dec_zero_at(DEC_ETINY, dec_neg(self) != dec_neg(other))
   }
-  let a_zero = dec_sig_limbs(self.limbs) == 0
-  let b_zero = dec_sig_limbs(other.limbs) == 0
+  let a_zero = dec_stored_sig_limbs(self) == 0
+  let b_zero = dec_stored_sig_limbs(other) == 0
   if a_zero && b_zero {
     return Dec128::nan()
   }
   if b_zero {
-    return Dec128::infinity(neg=self.neg != other.neg)
+    return Dec128::infinity(neg=dec_neg(self) != dec_neg(other))
   }
   if a_zero {
     // A zero over a finite keeps the preferred exponent, the operands'
     // exponents' difference.
-    return dec_zero_at(dec_sub_i32(self.exp, other.exp), self.neg != other.neg)
+    return dec_zero_at(
+      dec_sub_i32(self.exp, other.exp),
+      dec_neg(self) != dec_neg(other),
+    )
   }
   // Scale the dividend so the quotient shows at least 35 digits — the
   // stored operands hold at most 34 digits each, so the width is never
   // negative (the clamp a 35-plus-digit dividend would need cannot
   // arise inside the format).
-  let da = dec_sig_digits(self.limbs)
-  let db = dec_sig_digits(other.limbs)
+  let da = dec_stored_sig_digits(self)
+  let db = dec_stored_sig_digits(other)
   let s = DEC_PREC + 1 + db - da
-  let numer = dec_load(self)
+  let numer = dec_scratch.a
+  dec_load_into(self, numer)
   dec_shift_left(numer, s)
-  let divisor = dec_load(other)
+  let divisor = dec_scratch.b
+  dec_load_into(other, divisor)
   let (quot, rem_exact) = dec_div_work(numer, divisor)
   let exp = dec_add_i32(dec_sub_i32(self.exp, other.exp), -s)
   let (out, fin_exact) = dec_finish(
-    self.neg != other.neg,
+    dec_neg(self) != dec_neg(other),
     quot,
     exp,
     !rem_exact,
@@ -1170,9 +1299,11 @@ fn dec_div_work(
   numer : FixedArray[Int64],
   divisor : FixedArray[Int64],
 ) -> (FixedArray[Int64], Bool) {
-  let quot = dec_work()
+  let quot = dec_scratch.q
+  dec_clear(quot)
   // The running remainder, one limb longer than the divisor's count.
-  let rem = FixedArray::makei(DEC_WORK_LIMBS + 1, _ => 0L)
+  let rem = dec_scratch.r
+  dec_clear(rem)
   for i = DEC_WORK_LIMBS - 1; i >= 0; i = i - 1 {
     // rem = rem · BASE + numer[i].
     let mut carry = numer[i]
@@ -1222,7 +1353,7 @@ fn dec_rem_lt_mul(
   divisor : FixedArray[Int64],
   q : Int64,
 ) -> Bool {
-  let prod = FixedArray::makei(DEC_WORK_LIMBS + 1, _ => 0L)
+  let prod = dec_scratch.p
   let mut carry = 0L
   for i in 0..<(DEC_WORK_LIMBS + 1) {
     let d = if i < DEC_WORK_LIMBS { divisor[i] } else { 0L }
@@ -1273,7 +1404,7 @@ fn dec_rem_sub_mul(
 /// coefficient, which has no significant digit to overflow and is the
 /// zero at any quantum (`quantize(0, 1E-35)` is `0E-35`).
 pub fn Dec128::quantize(self : Dec128, places~ : Int32) -> Dec128 {
-  if self.kind != DEC_KIND_FINITE {
+  if dec_kind(self) != DEC_KIND_FINITE {
     return self
   }
   // `-places` must saturate: negating `Int32::MIN` wraps back to
@@ -1287,7 +1418,8 @@ pub fn Dec128::quantize(self : Dec128, places~ : Int32) -> Dec128 {
   if target < DEC_ETINY || target > DEC_EMAX {
     return Dec128::nan()
   }
-  let fa = dec_load(self)
+  let fa = dec_scratch.a
+  dec_load_into(self, fa)
   // The width test reads the coefficient's significant digits, which a
   // zero does not have: a zero coefficient fits every quantum inside the
   // format's range (the zero is `0E<target>` there), so it is exempt
@@ -1322,7 +1454,7 @@ pub fn Dec128::quantize(self : Dec128, places~ : Int32) -> Dec128 {
     dec_add_i32(target, dec_sig_digits(fa) - 1) > DEC_EMAX {
     return Dec128::nan()
   }
-  dec_of_parts(self.neg, DEC_KIND_FINITE, fa, target)
+  dec_of_parts(dec_neg(self), DEC_KIND_FINITE, fa, target)
 }
 
 ///|
@@ -1330,10 +1462,11 @@ pub fn Dec128::quantize(self : Dec128, places~ : Int32) -> Dec128 {
 /// `None` otherwise (a fraction, a magnitude past Int64, or an
 /// exceptional).
 pub fn Dec128::to_int64(self : Dec128) -> Int64? {
-  if self.kind != DEC_KIND_FINITE {
+  if dec_kind(self) != DEC_KIND_FINITE {
     return None
   }
-  let fa = dec_load(self)
+  let fa = dec_scratch.a
+  dec_load_into(self, fa)
   if dec_sig_limbs(fa) == 0 {
     // A zero is the integer zero at any quantum — the shift-width guard
     // below reads the coefficient's digits, which a zero does not have.
@@ -1353,7 +1486,7 @@ pub fn Dec128::to_int64(self : Dec128) -> Int64? {
     }
     dec_shift_left(fa, self.exp)
   }
-  dec_work_to_int64(self.neg, fa)
+  dec_work_to_int64(dec_neg(self), fa)
 }
 
 ///|
@@ -1397,13 +1530,13 @@ fn dec_parse_double_rounded(s : String, neg : Bool) -> Double {
 /// parser (a correctly-rounded conversion), the exceptionals mapped
 /// across, an overflowing finite magnitude to ±∞.
 pub fn Dec128::to_double(self : Dec128) -> Double {
-  if self.kind == DEC_KIND_NAN {
+  if dec_kind(self) == DEC_KIND_NAN {
     return @double.not_a_number
   }
-  if self.kind == DEC_KIND_INF {
-    return if self.neg { @double.neg_infinity } else { @double.infinity }
+  if dec_kind(self) == DEC_KIND_INF {
+    return if dec_neg(self) { @double.neg_infinity } else { @double.infinity }
   }
-  dec_parse_double_rounded(self.to_string_value(), self.neg)
+  dec_parse_double_rounded(self.to_string_value(), dec_neg(self))
 }
 
 // ── parse and render ─────────────────────────────────────────────────
@@ -1452,7 +1585,8 @@ pub fn Dec128::parse_opt(s : String) -> Dec128? {
   // Digits: the integer part, an optional point, the fraction. Leading
   // zeros carry no magnitude — skipped before the workspace; past 70
   // significant digits the tail drops into the sticky bit.
-  let fa = dec_work()
+  let fa = dec_scratch.a
+  dec_clear(fa)
   let mut seen_any_digit = false
   let mut seen_significant = false
   let mut sig_collected = 0
@@ -1565,13 +1699,13 @@ pub impl Show for Dec128 with fn output(self : Dec128, logger) -> Unit {
 /// position. The zeroes carry their own quantum (`0`, `0.00`, `0E+2`),
 /// and the exceptionals spell `inf` / `-inf` / `NaN`.
 fn Dec128::to_string_value(self : Dec128) -> String {
-  if self.kind == DEC_KIND_NAN {
+  if dec_kind(self) == DEC_KIND_NAN {
     return "NaN"
   }
-  if self.kind == DEC_KIND_INF {
-    return if self.neg { "-inf" } else { "inf" }
+  if dec_kind(self) == DEC_KIND_INF {
+    return if dec_neg(self) { "-inf" } else { "inf" }
   }
-  let sign = if self.neg { "-" } else { "" }
+  let sign = if dec_neg(self) { "-" } else { "" }
   let digits = self.coefficient_digits().unwrap_or([])
   if digits.length() == 0 {
     if self.exp == 0 {

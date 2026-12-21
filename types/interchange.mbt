@@ -99,14 +99,14 @@ pub fn Dec128::to_unscaled(
   // finite value's exponent is its own field and its digits its limbs.
   let canon = self.abs().canonical()
   let exponent = canon.exp
-  let count = dec_sig_digits(canon.limbs)
+  let count = dec_stored_sig_digits(canon)
   if exponent + scale < 0 || count + exponent + scale > 38 {
     return None
   }
   let mut hi = 0UL
   let mut lo = 0UL
   for pos = count - 1; pos >= 0; pos = pos - 1 {
-    let digit = dec_digit_at(canon.limbs, pos).to_uint64()
+    let digit = dec_stored_digit_at(canon, pos).to_uint64()
     let (next_hi, next_lo) = times_ten_plus(hi, lo, digit)
     hi = next_hi
     lo = next_lo

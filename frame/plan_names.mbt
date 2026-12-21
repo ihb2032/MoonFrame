@@ -53,14 +53,16 @@
 /// through the joins' requirement splits, and a deep unary chain under a
 /// join is exactly the plan shape that would otherwise overflow the native
 /// stack and abort.
-fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
-  let values : Array[@set.Set[String]?] = []
+fn LogicalPlan::output_names(
+  self : LogicalPlan,
+) -> @flat_map.FlatHashSet[String]? {
+  let values : Array[@flat_map.FlatHashSet[String]?] = []
   for node in self.post_order() {
     match node {
       Scan(InMemory(df)) => {
-        let names = @set.Set([])
+        let names = @flat_map.FlatHashSet::FlatHashSet([])
         for name in df.columns() {
-          names.insert(name)
+          ignore(names.insert(name))
         }
         values.push(Some(names))
       }
@@ -91,12 +93,12 @@ fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
               match (right_names, left_names) {
                 (Some(r), Some(l)) => {
                   let on_keys = bare_on_key_names(options)
-                  let merged = @set.Set([])
-                  r.each(name => merged.insert(name))
+                  let merged = @flat_map.FlatHashSet::FlatHashSet([])
+                  r.each(name => ignore(merged.insert(name)))
                   l.each(name => {
                     match
                       left_output_spelling(name, r, on_keys, options.suffix) {
-                      Some(spelling) => merged.insert(spelling)
+                      Some(spelling) => ignore(merged.insert(spelling))
                       None => ()
                     }
                   })
@@ -117,8 +119,8 @@ fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
                   // and still unoffered). Under-offering is the safe
                   // direction: it only declines a sink.
                   let on_keys = bare_on_key_names(options)
-                  let merged = @set.Set([])
-                  l.each(name => merged.insert(name))
+                  let merged = @flat_map.FlatHashSet::FlatHashSet([])
+                  l.each(name => ignore(merged.insert(name)))
                   // A clash-free right column keeps its name; a clashing one is
                   // output under the suffixed spelling only — the exact output
                   // vocabulary, since the joins read this set for positive
@@ -126,7 +128,7 @@ fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
                   r.each(name => {
                     match
                       right_output_spelling(name, l, on_keys, options.suffix) {
-                      Some(spelling) => merged.insert(spelling)
+                      Some(spelling) => ignore(merged.insert(spelling))
                       None => ()
                     }
                   })
@@ -142,12 +144,12 @@ fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
         // vocabulary regardless of what its input offered — the input's set
         // (already folded by the walk) is popped and dropped.
         let _below = pop_top(values)
-        let names = @set.Set([])
+        let names = @flat_map.FlatHashSet::FlatHashSet([])
         for expr in keys {
-          names.insert(expr.output_name())
+          ignore(names.insert(expr.output_name()))
         }
         for expr in exprs {
-          names.insert(expr.output_name())
+          ignore(names.insert(expr.output_name()))
         }
         values.push(Some(names))
       }
@@ -170,12 +172,15 @@ fn LogicalPlan::output_names(self : LogicalPlan) -> @set.Set[String]? {
 /// its output statically (or sits over an input that cannot) yields `None`.
 /// The row verbs (filter / sort / windows / unique / fills) rename nothing;
 /// the reshapers are spelled per verb below.
-fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? {
+fn frame_op_names(
+  op : FrameOp,
+  below : @flat_map.FlatHashSet[String]?,
+) -> @flat_map.FlatHashSet[String]? {
   match op {
     Select(exprs) => {
-      let names = @set.Set([])
+      let names = @flat_map.FlatHashSet::FlatHashSet([])
       for expr in exprs {
-        names.insert(expr.output_name())
+        ignore(names.insert(expr.output_name()))
       }
       Some(names)
     }
@@ -184,7 +189,7 @@ fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? 
         None => None
         Some(names) => {
           for expr in exprs {
-            names.insert(expr.output_name())
+            ignore(names.insert(expr.output_name()))
           }
           Some(names)
         }
@@ -207,12 +212,16 @@ fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? 
       match below {
         None => None
         Some(names) => {
-          let dropped = @set.Set([])
+          let dropped = @flat_map.FlatHashSet::FlatHashSet([])
           for expr in exprs {
-            dropped.insert(expr.output_name())
+            ignore(dropped.insert(expr.output_name()))
           }
-          let kept = @set.Set([])
-          names.each(name => if !dropped.contains(name) { kept.insert(name) })
+          let kept = @flat_map.FlatHashSet::FlatHashSet([])
+          names.each(name => {
+            if !dropped.contains(name) {
+              ignore(kept.insert(name))
+            }
+          })
           Some(kept)
         }
       }
@@ -233,7 +242,7 @@ fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? 
       match below {
         None => None
         Some(names) => {
-          names.insert(name)
+          ignore(names.insert(name))
           Some(names)
         }
       }
@@ -252,11 +261,11 @@ fn frame_op_names(op : FrameOp, below : @set.Set[String]?) -> @set.Set[String]? 
 /// coalescing may drop from the right side at collect. Empty for a sided or
 /// cross join (those never coalesce) and for derived `on` keys (a computed
 /// key outputs no column of its own).
-fn bare_on_key_names(options : JoinOptions) -> @set.Set[String] {
-  let names = @set.Set([])
+fn bare_on_key_names(options : JoinOptions) -> @flat_map.FlatHashSet[String] {
+  let names = @flat_map.FlatHashSet::FlatHashSet([])
   for key in options.on_keys() {
     match key.node() {
-      @ir.ExprNode::Col(name) => names.insert(name)
+      @ir.ExprNode::Col(name) => ignore(names.insert(name))
       _ => ()
     }
   }
@@ -278,8 +287,8 @@ fn bare_on_key_names(options : JoinOptions) -> @set.Set[String] {
 /// same spellings, so the two can only agree.
 fn right_output_spelling(
   name : String,
-  left_names : @set.Set[String],
-  on_keys : @set.Set[String],
+  left_names : @flat_map.FlatHashSet[String],
+  on_keys : @flat_map.FlatHashSet[String],
   suffix : String,
 ) -> String? {
   if !left_names.contains(name) {
@@ -302,8 +311,8 @@ fn right_output_spelling(
 /// is `right_output_spelling` with the sides exchanged.
 fn left_output_spelling(
   name : String,
-  right_names : @set.Set[String],
-  on_keys : @set.Set[String],
+  right_names : @flat_map.FlatHashSet[String],
+  on_keys : @flat_map.FlatHashSet[String],
   suffix : String,
 ) -> String? {
   if !right_names.contains(name) {
@@ -326,11 +335,11 @@ fn left_output_spelling(
 /// `DuplicateColumn`: the plan fails at collect either way, so the walk
 /// answers `None` (names unknowable) rather than guess at a failing plan.
 fn sequential_rename(
-  names : @set.Set[String],
+  names : @flat_map.FlatHashSet[String],
   pairs : Array[(String, String)],
-) -> @set.Set[String]? {
-  let out = @set.Set([])
-  names.each(name => out.insert(name))
+) -> @flat_map.FlatHashSet[String]? {
+  let out = @flat_map.FlatHashSet::FlatHashSet([])
+  names.each(name => ignore(out.insert(name)))
   // Indexed access rather than a tuple pattern: the coverage reporter's
   // parser cannot parse a tuple pattern in a `for` header, and a source it
   // cannot parse fails the coverage gate.
@@ -343,8 +352,8 @@ fn sequential_rename(
     if old_name != new_name && out.contains(new_name) {
       return None
     }
-    out.remove(old_name)
-    out.insert(new_name)
+    ignore(out.remove(old_name))
+    ignore(out.insert(new_name))
   }
   Some(out)
 }

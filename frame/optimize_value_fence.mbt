@@ -56,8 +56,8 @@ fn value_risk_in_plan(plan : LogicalPlan) -> ValueRisk {
 /// subtree reports `union` at its own root, and propagates `stage` to
 /// its parent's arm.
 priv struct RiskAcc {
-  stage : @set.Set[String]
-  union : @set.Set[String]
+  stage : @flat_map.FlatHashSet[String]
+  union : @flat_map.FlatHashSet[String]
   any : Bool
 }
 
@@ -77,7 +77,7 @@ priv struct RiskAcc {
 /// above such a leaf every column read is a potential family member,
 /// the pivot's conservatism applied to the leaf itself.
 priv struct ValueRisk {
-  names : @set.Set[String]
+  names : @flat_map.FlatHashSet[String]
   any : Bool
 }
 
@@ -102,13 +102,13 @@ fn flat_risk(acc : RiskAcc) -> ValueRisk {
 fn risk_of_scan(source : ScanSource) -> RiskAcc {
   match source {
     InMemory(df) => {
-      let cols = @set.Set([])
+      let cols = @flat_map.FlatHashSet::FlatHashSet([])
       for f in df.schema().fields() {
         let dt = f.dtype()
         if dt is @types.DataType::Date ||
           dt is @types.DataType::Timestamp ||
           dt is @types.DataType::Duration {
-          cols.insert(f.name())
+          ignore(cols.insert(f.name()))
         }
       }
       leaf_acc(cols)
@@ -123,7 +123,7 @@ fn risk_of_scan(source : ScanSource) -> RiskAcc {
       // a `dtypes` pin carries `Date` / `Timestamp`; a parquet footer
       // can name the family without the builder reading it, so that
       // source raises it unconditionally.
-      let empty = @set.Set([])
+      let empty = @flat_map.FlatHashSet::FlatHashSet([])
       { stage: empty, union: empty, any: fs.may_carry_temporal, }
     }
   }
@@ -203,7 +203,7 @@ fn risk_of_join(
 ///|
 /// A leaf's accumulator: its own columns are its stage and its whole
 /// union.
-fn leaf_acc(cols : @set.Set[String]) -> RiskAcc {
+fn leaf_acc(cols : @flat_map.FlatHashSet[String]) -> RiskAcc {
   { stage: cols, union: cols, any: false, }
 }
 
@@ -216,17 +216,21 @@ fn leaf_acc(cols : @set.Set[String]) -> RiskAcc {
 fn proj_acc(
   exprs : Array[@expr.Expr],
   below : RiskAcc,
-  touches : (@ir.ExprNode, @set.Set[String]) -> Bool,
+  touches : (@ir.ExprNode, @flat_map.FlatHashSet[String]) -> Bool,
 ) -> RiskAcc {
-  let cols = @set.Set([])
-  let defined = @set.Set([])
+  let cols = @flat_map.FlatHashSet::FlatHashSet([])
+  let defined = @flat_map.FlatHashSet::FlatHashSet([])
   for e in exprs {
-    defined.insert(e.output_name())
+    ignore(defined.insert(e.output_name()))
     if below.any || touches(e.node(), below.stage) {
-      cols.insert(e.output_name())
+      ignore(cols.insert(e.output_name()))
     }
   }
-  below.stage.each(name => if !defined.contains(name) { cols.insert(name) })
+  below.stage.each(name => {
+    if !defined.contains(name) {
+      ignore(cols.insert(name))
+    }
+  })
   { stage: cols, union: union_sets(below.union, cols), any: below.any, }
 }
 
@@ -242,9 +246,9 @@ fn proj_acc(
 /// direction: a family name stays in the risk set unless a pair
 /// provably moved it.
 fn rename_acc(below : RiskAcc, pairs : Array[(String, String)]) -> RiskAcc {
-  let renamed = @set.Set([])
+  let renamed = @flat_map.FlatHashSet::FlatHashSet([])
   for name in below.stage {
-    renamed.insert(name)
+    ignore(renamed.insert(name))
   }
   // Indexed access rather than a tuple pattern: the coverage reporter's
   // parser cannot parse a tuple pattern in a `for` header, and a source it
@@ -253,8 +257,8 @@ fn rename_acc(below : RiskAcc, pairs : Array[(String, String)]) -> RiskAcc {
     let old_name = pair.0
     let new_name = pair.1
     if renamed.contains(old_name) {
-      renamed.remove(old_name)
-      renamed.insert(new_name)
+      ignore(renamed.remove(old_name))
+      ignore(renamed.insert(new_name))
     }
   }
   { stage: renamed, union: union_sets(below.union, renamed), any: below.any, }
@@ -265,11 +269,11 @@ fn rename_acc(below : RiskAcc, pairs : Array[(String, String)]) -> RiskAcc {
 /// in one `value_name` column; the index side keeps its names, so the
 /// child's stage rides along beside it.
 fn unpivot_acc(below : RiskAcc, value_name : String) -> RiskAcc {
-  let cols = @set.Set([])
+  let cols = @flat_map.FlatHashSet::FlatHashSet([])
   for name in below.stage {
-    cols.insert(name)
+    ignore(cols.insert(name))
   }
-  cols.insert(value_name)
+  ignore(cols.insert(value_name))
   { stage: cols, union: union_sets(below.union, cols), any: below.any, }
 }
 
@@ -298,17 +302,17 @@ fn agg_acc(
   keys : Array[@expr.Expr],
   exprs : Array[@expr.Expr],
   below : RiskAcc,
-  touches : (@ir.ExprNode, @set.Set[String]) -> Bool,
+  touches : (@ir.ExprNode, @flat_map.FlatHashSet[String]) -> Bool,
 ) -> RiskAcc {
-  let cols = @set.Set([])
+  let cols = @flat_map.FlatHashSet::FlatHashSet([])
   for e in keys {
     if below.any || touches(e.node(), below.stage) {
-      cols.insert(e.output_name())
+      ignore(cols.insert(e.output_name()))
     }
   }
   for e in exprs {
     if below.any || touches(e.node(), below.stage) {
-      cols.insert(e.output_name())
+      ignore(cols.insert(e.output_name()))
     }
   }
   { stage: cols, union: union_sets(below.union, cols), any: below.any, }
@@ -326,14 +330,14 @@ fn join_acc(
   suffixed : RiskAcc,
   suffix : String,
 ) -> RiskAcc {
-  let merged = @set.Set([])
-  left.stage.each(name => merged.insert(name))
-  right.stage.each(name => merged.insert(name))
-  suffixed.stage.each(name => merged.insert(name + suffix))
-  let union = @set.Set([])
-  left.union.each(name => union.insert(name))
-  right.union.each(name => union.insert(name))
-  merged.each(name => union.insert(name))
+  let merged = @flat_map.FlatHashSet::FlatHashSet([])
+  left.stage.each(name => ignore(merged.insert(name)))
+  right.stage.each(name => ignore(merged.insert(name)))
+  suffixed.stage.each(name => ignore(merged.insert(name + suffix)))
+  let union = @flat_map.FlatHashSet::FlatHashSet([])
+  left.union.each(name => ignore(union.insert(name)))
+  right.union.each(name => ignore(union.insert(name)))
+  merged.each(name => ignore(union.insert(name)))
   { stage: merged, union, any: left.any || right.any, }
 }
 
@@ -343,12 +347,12 @@ fn join_acc(
 /// accumulators are consumed, never shared, so a caller cannot mutate
 /// them through the result).
 fn union_sets(
-  below_union : @set.Set[String],
-  stage : @set.Set[String],
-) -> @set.Set[String] {
-  let union = @set.Set([])
-  below_union.each(name => union.insert(name))
-  stage.each(name => union.insert(name))
+  below_union : @flat_map.FlatHashSet[String],
+  stage : @flat_map.FlatHashSet[String],
+) -> @flat_map.FlatHashSet[String] {
+  let union = @flat_map.FlatHashSet::FlatHashSet([])
+  below_union.each(name => ignore(union.insert(name)))
+  stage.each(name => ignore(union.insert(name)))
   union
 }
 
@@ -364,7 +368,10 @@ fn union_sets(
 /// `Str` / … reads the same operand — so the descent rides
 /// `each_child` for all of them, the arm list staying the exhaustive
 /// half.
-fn expr_touches_temporal(expr : @ir.ExprNode, risk : @set.Set[String]) -> Bool {
+fn expr_touches_temporal(
+  expr : @ir.ExprNode,
+  risk : @flat_map.FlatHashSet[String],
+) -> Bool {
   expr_touches_family(expr, risk, v => {
     v is @types.Scalar::Date(_) ||
     v is @types.Scalar::Timestamp(_) ||
@@ -379,7 +386,7 @@ fn expr_touches_temporal(expr : @ir.ExprNode, risk : @set.Set[String]) -> Bool {
 /// `each_child` walks nothing under them.
 fn expr_touches_family(
   expr : @ir.ExprNode,
-  risk : @set.Set[String],
+  risk : @flat_map.FlatHashSet[String],
   lit : (@types.Scalar) -> Bool,
 ) -> Bool {
   let stack : Array[@ir.ExprNode] = [expr]
@@ -514,28 +521,61 @@ fn stage_value_raises(exprs : Array[@expr.Expr], risk : ValueRisk) -> Bool {
 /// scans a source, joins two sides and aggregates the same way, so only
 /// the unary step differs (a window sinks, a filter sinks). The pass
 /// supplies that hook and the rest live here once.
+///
+/// The walk is over the distinct nodes in post-order with a value memo, so
+/// a shared subplan is built once; a node whose original appears as a child
+/// of more than one parent has its rebuilt plan recorded in `shared` before
+/// its parents run, and the unary hook receives that list so a sinking pass
+/// can leave a shared node as a floor instead of rewriting it into a private
+/// copy (which would split the shared execution into two).
 fn LogicalPlan::rebuild_with_risk(
   self : LogicalPlan,
-  unary : (FrameOp, (LogicalPlan, RiskAcc)) -> (LogicalPlan, RiskAcc),
+  unary : (FrameOp, (LogicalPlan, RiskAcc), Array[LogicalPlan]) -> (
+    LogicalPlan,
+    RiskAcc,
+  ),
 ) -> LogicalPlan {
-  self.rebuild_postorder(
-    source => (Scan(source), risk_of_scan(source)),
-    unary,
-    (options, left, right) => {
-      let (l, l_risk) = left
-      let (r, r_risk) = right
-      (Join(l, r, options), risk_of_join(options, l_risk, r_risk))
-    },
-    (keys, exprs, below) => {
-      let (input, below_risk) = below
-      (
-        Aggregate(input, keys, exprs),
-        risk_of_aggregate(keys, exprs, below_risk),
-      )
-    },
-    (keys, op2, below) => {
-      let (input, below_risk) = below
-      (AggregateAll(input, keys, op2), below_risk)
-    },
-  ).0
+  let nodes = self.post_order_unique()
+  let parents : Array[Int32] = Array::make(nodes.length(), 0)
+  if self.has_shared_subplan() {
+    for node in nodes {
+      for child in node.plan_children() {
+        let ci = plan_index_of(nodes, child)
+        if ci >= 0 {
+          parents[ci] = parents[ci] + 1
+        }
+      }
+    }
+  }
+  let values : Array[(LogicalPlan, RiskAcc)] = []
+  let shared : Array[LogicalPlan] = []
+  for i in 0..<nodes.length() {
+    let node = nodes[i]
+    let value : (LogicalPlan, RiskAcc) = match node {
+      Scan(source) => (Scan(source), risk_of_scan(source))
+      Unary(input, op) =>
+        unary(op, dag_child_value(values, nodes, i, input), shared)
+      Join(left, right, options) => {
+        let (l, l_risk) = dag_child_value(values, nodes, i, left)
+        let (r, r_risk) = dag_child_value(values, nodes, i, right)
+        (Join(l, r, options), risk_of_join(options, l_risk, r_risk))
+      }
+      Aggregate(input, keys, exprs) => {
+        let (below, below_risk) = dag_child_value(values, nodes, i, input)
+        (
+          Aggregate(below, keys, exprs),
+          risk_of_aggregate(keys, exprs, below_risk),
+        )
+      }
+      AggregateAll(input, keys, op2) => {
+        let (below, below_risk) = dag_child_value(values, nodes, i, input)
+        (AggregateAll(below, keys, op2), below_risk)
+      }
+    }
+    values.push(value)
+    if parents[i] >= 2 {
+      shared.push(value.0)
+    }
+  }
+  values.unsafe_get(nodes.length() - 1).0
 }

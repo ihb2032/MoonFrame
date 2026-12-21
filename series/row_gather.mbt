@@ -43,13 +43,8 @@ pub fn Series::mask_true_indices(self : Series) -> Array[Int32]? {
     | @column.ColumnData::List(_)
     | @column.ColumnData::Struct(_) => return None
   }
-  let valid = self.validity_bools()
   let kept : Array[Int32] = []
-  for i in 0..<cells.length() {
-    if valid[i] && cells[i] {
-      kept.push(i)
-    }
-  }
+  self.storage.validity().for_each_set_bit(i => if cells[i] { kept.push(i) })
   Some(kept)
 }
 

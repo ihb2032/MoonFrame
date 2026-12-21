@@ -17,6 +17,7 @@ import {
   "gaato/snappy@0.1.1",
   "gaato/crc@0.1.1",
   "Milky2018/xml@0.6.1",
+  "ihb2032/tervyx@0.2.0",
 }
 
 readme = "README.mbt.md"

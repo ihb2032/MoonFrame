@@ -26,3 +26,9 @@ internal/buffer/Bitmap::for_each_set_bit — per-set-bit visitor retained with t
 internal/column/ColumnStorage::gather_selection — basic selection gather kept for the pipeline fusion rewrite
 internal/column/SelectionVector::narrow — consecutive-filter narrowing primitive kept for the pipeline fusion rewrite
 internal/column/SelectionVector::to_indices — selection-to-row-map materialisation kept for the pipeline fusion rewrite
+
+# Utf8 byte-view primitives introduced with the string-buffer rewrite: the
+# kernel string operators, row hashing and ordering consume them.
+internal/buffer/Utf8Array::from_parts_unchecked — zero-copy byte-part constructor for decoders and byte-producing string kernels
+internal/buffer/Utf8Array::cell_bytes — zero-copy cell byte view for the string-kernel, row-hashing and ordering rewrite
+internal/buffer/Utf8Array::is_ascii_range — cell ASCII probe for the string-kernel ASCII fast path

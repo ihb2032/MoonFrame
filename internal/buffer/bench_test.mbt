@@ -48,6 +48,28 @@ fn count_equal_cells(a : Utf8Array, b : Utf8Array, n : Int32) -> Int32 {
 }
 
 ///|
+/// Sum the byte lengths of every cell's zero-copy view.
+fn sum_cell_byte_lengths(a : Utf8Array, n : Int32) -> Int32 {
+  let mut total = 0
+  for i in 0..<n {
+    total = total + a.cell_bytes(i).length()
+  }
+  total
+}
+
+///|
+/// Count the cells whose bytes are all 7-bit ASCII.
+fn count_ascii_cells(a : Utf8Array, n : Int32) -> Int32 {
+  let mut count = 0
+  for i in 0..<n {
+    if a.is_ascii_range(i) {
+      count = count + 1
+    }
+  }
+  count
+}
+
+///|
 test "bitmap operations @ 1M" (b : @bench.T) {
   let n = 1000000
   let opts : Array[Int32?] = Array::makei(n, i => {
@@ -128,6 +150,12 @@ test "utf8 buffer operations @ 100k" (b : @bench.T) {
   })
   b.bench(name="utf8/cell_eq/mixed/100000", () => {
     b.keep(count_equal_cells(arr, other, n))
+  })
+  b.bench(name="utf8/cell_bytes/mixed/100000", () => {
+    b.keep(sum_cell_byte_lengths(arr, n))
+  })
+  b.bench(name="utf8/is_ascii_range/mixed/100000", () => {
+    b.keep(count_ascii_cells(arr, n))
   })
   b.bench(name="utf8/slice_view/mixed/50000", () => {
     b.keep(arr.slice_view(1, n / 2))

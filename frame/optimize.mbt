@@ -1,6 +1,7 @@
 ///|
 /// The query optimizer: a fixed pipeline of **total** plan→plan rewrites —
-/// pure tree walking, no raise, no abort — that `collect` runs in front of
+/// pure plan walking with identity memoisation for DAG-shaped plans, no
+/// raise, no abort — that `collect` runs in front of
 /// the executor and `explain(optimized=true)` renders for inspection. The
 /// passes and their run order are the table `optimizer_passes` right below;
 /// the whole-plan rules that run after them are the table
@@ -85,17 +86,12 @@ fn LogicalPlan::optimize_with(
   self : LogicalPlan,
   flags : Optimizations,
 ) -> LogicalPlan {
-  // A DAG-shaped plan — nested self-joins share node objects by reference —
-  // is left as-built: the passes rebuild tree-wise, so rewriting would
-  // materialise every shared subplan once per occurrence (2^depth new nodes
-  // for nested self-joins, an OOM abort long before execution), and the
-  // memoised executor already runs each shared subplan exactly once without
-  // help. Tree plans — every chain the builders produce without sharing a
-  // `LazyFrame` value across both sides of a join — rewrite exactly as
-  // before.
-  if self.has_shared_subplan() {
-    return self
-  }
+  // DAG-shaped plans (nested self-joins share node objects by reference) go
+  // through the same pipeline as trees: every pass walks the distinct nodes
+  // once by physical identity and memoises the rebuilt node, so a shared
+  // subplan is rewritten once and stays shared in the result — the executor
+  // still runs it once, and the plan no longer skips all pushdown because a
+  // `join` reused a `LazyFrame`.
   let mut optimized = self
   for rewrite in optimizer_passes {
     if (rewrite.enabled)(flags) {

@@ -139,19 +139,19 @@ test "lazy: projection + filter collect @ 100k" (b : @bench.T) {
 /// The star-share question, measured where it could cost: over a file
 /// source. The same logical query spelled with a shared base — one
 /// `scan_csv` value on both sides of the join, the natural CTE-style
-/// reuse — against two independently built scans, whose optimizer runs
-/// free (the shared plan's stands down). Each row carries a distinct
-/// `key`, so the join keeps the filtered rows instead of fanning out on
-/// duplicate right-side keys. At 100k rows (eight columns, one filter, a
-/// two-column right projection) the shared side is faster: the memoised
-/// executor parses the file once for both consumers, while the independent
-/// pair parses it twice (the absorbed filter still walks every row for its
-/// predicate columns, and the narrowed right read is a second pass over the
-/// file). The star-share exit is a tax only on shapes whose pushdown would
-/// save more than a second parse — this pair pins the common shape where
-/// the as-built DAG path is already the better deal, the number any
-/// depth-limited DAG rewrite would have to beat before it is worth
-/// building.
+/// reuse — against two independently built scans. Each row carries a
+/// distinct `key`, so the join keeps the filtered rows instead of fanning
+/// out on duplicate right-side keys. At 100k rows (eight columns, one
+/// filter, a two-column right projection) the shared side is faster: the
+/// memoised executor parses the file once for both consumers and the
+/// optimizer keeps the shared scan node as a floor (it does not narrow it
+/// into two private copies), while the independent pair parses it twice
+/// (the absorbed filter still walks every row for its predicate columns,
+/// and the narrowed right read is a second pass over the file). The
+/// star-share exit is a tax only on shapes whose pushdown would save more
+/// than a second parse — this pair pins the common shape where keeping the
+/// shared scan whole is the better deal, the number any DAG rewrite that
+/// splits shared scans would have to beat.
 test "star-shared vs independent csv scans @ 100k" (b : @bench.T) {
   let n = 100000
   let fallback = fact_frame(1)
@@ -190,7 +190,7 @@ test "star-shared vs independent csv scans @ 100k" (b : @bench.T) {
   // The two spellings are the same query: their results agree before the
   // timings mean anything.
   assert_eq(shared(), independent())
-  b.bench(name="star-shared/optimizer-stands-down/\{n}", () => {
+  b.bench(name="star-shared/memoised-single-parse/\{n}", () => {
     b.keep(shared() catch { _ => fallback })
   })
   b.bench(name="star-independent/pushdown-runs/\{n}", () => {

@@ -622,12 +622,11 @@ pub fn LazyGroupBy::len(self : LazyGroupBy) -> LazyFrame {
 /// and a required-columns pass then drops scan columns nothing downstream
 /// reads (and, for a file source, never parses them); the rules
 /// then run in one sweep — merging adjacent `with_columns` stages that
-/// commute, then folding column-free expression subtrees to literals —
-/// unless the
-/// plan is DAG-shaped (the same `LazyFrame` reaching both sides of a
-/// `join`), in which case it runs as built: a shared subtree makes the
-/// rewrite passes' node count explode, so they stand down rather than
-/// trade soundness for the work. The rewrites'
+/// commute, then folding column-free expression subtrees to literals. A
+/// DAG-shaped plan (the same `LazyFrame` reaching both sides of a `join`)
+/// gets the same rewrites: each distinct node is rebuilt once by identity,
+/// a shared subplan stays shared, and a sinking pass stops at a shared node
+/// instead of duplicating it. The rewrites'
 /// contract is exactly this method's, so they change
 /// what work happens, and for a successful result never what comes back: the
 /// (optimized) plan is walked bottom-up, delegating each node to the public
@@ -715,15 +714,13 @@ pub fn LazyFrame::collect_batches(
 /// it while reading — and the projection pushdown shows
 /// up as a narrowing `SELECT` over an in-memory `SCAN` or as the column list
 /// on a `SCAN_CSV` source, so printing both forms is the before/after view
-/// of what the optimizer moved and pruned — except on a DAG-shaped plan
-/// (the same `LazyFrame` on both sides of a `join`), which `collect` runs
-/// as built, so `optimized=true` renders the same tree as the default
-/// under a leading `NOTE: shared subplan` line saying the rewrites were
-/// skipped (a shared subtree is also marked `"(shared, rendered above)"`).
-/// (Plans are immutable, so the flag rewrites a copy and never perturbs
-/// this frame.)
+/// of what the optimizer moved and pruned. A DAG-shaped plan (the same
+/// `LazyFrame` on both sides of a `join`) is optimized too: shared subtrees
+/// stay shared, and the renderer marks a repeat with `"(shared, rendered
+/// above)"`. (Plans are immutable, so the flag rewrites a copy and never
+/// perturbs this frame.)
 ///
-/// Total either way — the rewrite is a pure tree walk, so a plan that
+/// Total either way — the rewrite is a pure plan walk, so a plan that
 /// would fail to `collect` still explains, which is the point: inspect
 /// first, compute later.
 pub fn LazyFrame::explain(
@@ -731,14 +728,6 @@ pub fn LazyFrame::explain(
   optimized~ : Bool = false,
 ) -> String {
   let buf = StringBuilder()
-  if optimized && self.plan.has_shared_subplan() {
-    // A DAG-shaped plan runs as built — the passes rebuild tree-wise, so a
-    // shared subplan is left unoptimized (see `optimize`). Say so up front;
-    // without this line the tree below would look optimized when it is the
-    // as-built plan verbatim.
-    buf <+
-      "NOTE: shared subplan — optimization skipped; the tree below is the as-built plan\n"
-  }
   let plan = if optimized { self.plan.optimize() } else { self.plan }
   plan.render(buf, 0)
   buf.to_string()

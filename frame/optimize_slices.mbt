@@ -17,10 +17,13 @@ fn LogicalPlan::push_slices(self : LogicalPlan) -> LogicalPlan {
   // The value risk (the temporal family) rides the shared risk rebuild — a
   // sunk window moves rows, never names, so a window node's accumulator is
   // its input's.
-  self.rebuild_with_risk((op, input_risk) => {
+  self.rebuild_with_risk((op, input_risk, shared) => {
     let (input, risk) = input_risk
     if op is Head(_) || op is Tail(_) || op is Slice(_, _) {
-      (input.place_slice(op, value_risk=flat_risk(risk)), risk)
+      (
+        input.place_slice(op, value_risk=flat_risk(risk), shared_rebuilt=shared),
+        risk,
+      )
     } else {
       (Unary(input, op), risk_of_unary(op, risk))
     }
@@ -47,6 +50,7 @@ fn LogicalPlan::place_slice(
   self : LogicalPlan,
   window : FrameOp,
   value_risk~ : ValueRisk,
+  shared_rebuilt~ : Array[LogicalPlan],
 ) -> LogicalPlan {
   let crossed : Array[(LogicalPlan) -> LogicalPlan] = []
   // The value fence: a stage whose expressions combine temporal cells
@@ -59,6 +63,12 @@ fn LogicalPlan::place_slice(
   let mut window = window
   let mut descending = true
   while descending {
+    // A shared subplan (one node serving more than one consumer) is a
+    // floor: sinking the window into a private copy would duplicate that
+    // subplan's execution and drop the sharing the DAG had.
+    if plan_is_shared(shared_rebuilt, cur) {
+      break
+    }
     match cur {
       Unary(inner, Select(exprs)) =>
         if select_stage_crossable(exprs, value_risk) {
@@ -95,25 +105,29 @@ fn LogicalPlan::place_slice(
   // an earlier descent already sank there (`fuse_windows` again — no
   // composite, no absorption, the node stays), and a shape the window
   // vocabulary does not carry stays a node too.
-  let mut result = match cur {
-    Scan(File(fs)) if fs.driver.absorbs_window() && fs.predicate is None => {
-      // Absorb the (possibly fused) window's scan spelling, if it has
-      // one: the pass sinks only `Head` / `Tail` / `Slice`, so this is
-      // `Some` for every window that reaches the floor.
-      let absorbed : @scan.ScanWindow? = match fs.window {
-        Some(already) =>
-          match fuse_windows(window, window_as_frame_op(already)) {
-            Some(fused) => frame_op_as_window(fused)
-            None => None
-          }
-        None => frame_op_as_window(window)
+  let mut result = if plan_is_shared(shared_rebuilt, cur) {
+    Unary(cur, window)
+  } else {
+    match cur {
+      Scan(File(fs)) if fs.driver.absorbs_window() && fs.predicate is None => {
+        // Absorb the (possibly fused) window's scan spelling, if it has
+        // one: the pass sinks only `Head` / `Tail` / `Slice`, so this is
+        // `Some` for every window that reaches the floor.
+        let absorbed : @scan.ScanWindow? = match fs.window {
+          Some(already) =>
+            match fuse_windows(window, window_as_frame_op(already)) {
+              Some(fused) => frame_op_as_window(fused)
+              None => None
+            }
+          None => frame_op_as_window(window)
+        }
+        match absorbed {
+          Some(w) => Scan(File({ ..fs, window: Some(w), }))
+          None => Unary(cur, window)
+        }
       }
-      match absorbed {
-        Some(w) => Scan(File({ ..fs, window: Some(w), }))
-        None => Unary(cur, window)
-      }
+      _ => Unary(cur, window)
     }
-    _ => Unary(cur, window)
   }
   for i = crossed.length() - 1; i >= 0; i = i - 1 {
     let rewrap = crossed[i]

@@ -1,20 +1,81 @@
 ///|
-/// The projection pass's file map: `push_projection` is the iterative walk
-/// over `ProjStep`, and the small requirement helpers (`columns_read`,
-/// `widened`, `narrow_scan_source`, `add_all`) sit beside
-/// it. The pass itself and its per-node requirement rules are documented on
-/// `push_projection`.
+/// The projection pass's file map: `push_projection` is the iterative,
+/// DAG-memoised walk, and the small requirement helpers (`columns_read`,
+/// `widened`, `narrow_scan_source`, `add_all`) sit beside it. The pass itself
+/// and its per-node requirement rules are documented on `push_projection`.
 
 ///|
-/// One step of the iterative projection pass: `Visit` descends into a node
-/// under the requirement it inherits; `Rebuild1` / `RebuildJoin` reassemble a
-/// node from its rebuilt child(ren) once they sit on the value stack. Lifting
-/// the pass off the call stack (the `LogicalPlan` analogue of `eval_expr`'s
-/// `EvalStep`) lets an arbitrarily deep plan optimize without overflowing.
-priv enum ProjStep {
-  Visit(LogicalPlan, @set.Set[String]?)
-  Rebuild1((LogicalPlan) -> LogicalPlan)
-  RebuildJoin(JoinOptions)
+/// Merge one parent's requirement into a shared node's accumulated
+/// requirement. `None` is the widest requirement (whole output) and absorbs
+/// every `Some`; two `Some` sets union (mutating the accumulated set).
+/// Returns the merged requirement and whether it widened (a `Some` becoming
+/// `None`, or any new name entering the set) so the fixed-point worklist
+/// only re-visits a node whose requirement actually grew.
+fn proj_merge_req(
+  accumulated : @flat_map.FlatHashSet[String]?,
+  incoming : @flat_map.FlatHashSet[String]?,
+) -> (@flat_map.FlatHashSet[String]?, Bool) {
+  match accumulated {
+    None => (None, false)
+    Some(existing) =>
+      match incoming {
+        None => (None, true)
+        Some(extra) => {
+          let before = existing.length()
+          let items : Array[String] = []
+          extra.each(name => items.push(name))
+          for name in items {
+            ignore(existing.insert(name))
+          }
+          (Some(existing), existing.length() > before)
+        }
+      }
+  }
+}
+
+///|
+/// Find the distinct-node index of `child` among the post-order-unique list
+/// `nodes` below `upto` (the index of the node whose child this is). The
+/// walk's postorder emits every child before its parent, so the identity
+/// match exists; the scan stops at the previous slot rather than indexing
+/// out of bounds, keeping this total.
+fn proj_child_index(
+  nodes : Array[LogicalPlan],
+  upto : Int32,
+  child : LogicalPlan,
+) -> Int32 {
+  let mut j = 0
+  while j + 1 < upto && !physical_equal(nodes[j], child) {
+    j = j + 1
+  }
+  j
+}
+
+///|
+/// Feed one parent edge's requirement into `child`'s accumulated requirement
+/// in the projection fixed point, scheduling the child when it is first
+/// reached or when its merged requirement widened.
+fn proj_propagate(
+  nodes : Array[LogicalPlan],
+  seen : Array[Bool],
+  reqs : Array[@flat_map.FlatHashSet[String]?],
+  pending : Array[Int32],
+  upto : Int32,
+  child : LogicalPlan,
+  child_req : @flat_map.FlatHashSet[String]?,
+) -> Unit {
+  let ci = proj_child_index(nodes, upto, child)
+  if !seen[ci] {
+    seen[ci] = true
+    reqs[ci] = child_req
+    pending.push(ci)
+  } else {
+    let (merged, widened) = proj_merge_req(reqs[ci], child_req)
+    if widened {
+      reqs[ci] = merged
+      pending.push(ci)
+    }
+  }
 }
 
 ///|
@@ -54,6 +115,13 @@ priv enum ProjStep {
 /// root, which always starts at `None`. The `Aggregate` executor reads
 /// its keys in key-list order, not input order, so it qualifies too.
 ///
+/// DAG-shaped plans (a `LazyFrame` shared on both sides of a join) are
+/// handled by the same rules: requirements are accumulated per distinct node
+/// by physical identity (a shared node gets the union of every parent's
+/// requirement, or `None` if any parent needs its whole output), iterated to
+/// a fixed point before the plan is rebuilt bottom-up from a value memo —
+/// every shared subplan is rebuilt once and stays shared in the result.
+///
 /// Deliberately deferred: pruning dead expressions from `Select` /
 /// `WithColumns` lists (changes which expressions evaluate, hence which
 /// *errors* a failing plan reports), sinking filters below `Sort`, and
@@ -61,69 +129,90 @@ priv enum ProjStep {
 /// whole file, where the columnar and SQL sources stream batch by batch).
 fn LogicalPlan::push_projection(
   self : LogicalPlan,
-  required : @set.Set[String]?,
+  required : @flat_map.FlatHashSet[String]?,
 ) -> LogicalPlan {
-  let work : Array[ProjStep] = [Visit(self, required)]
-  let values : Array[LogicalPlan] = []
-  while work.length() > 0 {
-    match pop_top(work) {
-      Visit(node, req) =>
-        match node {
-          // Each scan source narrows its own way (`narrow_scan_source`): the
-          // in-memory frame gets a `Select` inserted, a file source writes the
-          // requirement into its projection field.
-          Scan(source) => values.push(node.narrow_scan_source(source, req))
-          // A bare-column `Select` sitting directly on an in-memory scan is
-          // *already* the narrowing that `narrow_scan_source` would insert
-          // below it, so letting the scan narrow too would stack a second,
-          // identical projection — and re-optimizing would stack another every
-          // pass. Keep this `Select` as the narrowing and hand the scan no
-          // requirement, so the pass is idempotent and a bare projection over
-          // an in-memory frame is never doubled. Only in-memory: a file
-          // source narrows by writing its projection field (no inserted node),
-          // which already recomputes to the same set.
-          Unary(input, op) if input.already_narrows_inmemory(op) => {
-            work.push(Rebuild1(c => Unary(c, op)))
-            work.push(Visit(input, None))
-          }
-          // Every unary op rebuilds identically over its rewritten child; only
-          // the requirement it hands its input differs (`frame_op_required`).
-          Unary(input, op) => {
-            work.push(Rebuild1(c => Unary(c, op)))
-            work.push(Visit(input, op.frame_op_required(req)))
-          }
-          // A requirement splits across the sides by output-name
-          // provenance (see `join_requirements`); an unbounded one leaves
-          // both sides whole, the barrier treatment.
-          Join(left, right, options) => {
-            let (left_req, right_req) = join_requirements(
-              left, right, options, req,
-            )
-            work.push(RebuildJoin(options))
-            work.push(Visit(right, right_req))
-            work.push(Visit(left, left_req))
-          }
-          // By-name originator, like a `Select`: keys + aggregated expressions.
-          Aggregate(input, keys, exprs) => {
-            let needed = columns_read(exprs)
-            add_all(needed, columns_read(keys))
-            work.push(Rebuild1(c => Aggregate(c, keys, exprs)))
-            work.push(Visit(input, Some(needed)))
-          }
-          // Barrier: the node aggregates every non-key column of whatever its
-          // input produces, and the column list exists only at collect — so
-          // nothing below it is provably droppable, and the input keeps its
-          // whole output (`None`, the barrier treatment).
-          AggregateAll(input, keys, op) => {
-            work.push(Rebuild1(c => AggregateAll(c, keys, op)))
-            work.push(Visit(input, None))
-          }
-        }
-      Rebuild1(f) => values.push(f(pop_top(values)))
-      RebuildJoin(options) => rejoin(values, options)
+  let nodes = self.post_order_unique()
+  let total = nodes.length()
+  let root = total - 1
+  let reqs : Array[@flat_map.FlatHashSet[String]?] = Array::make(total, None)
+  let seen : Array[Bool] = Array::make(total, false)
+  seen[root] = true
+  reqs[root] = required
+  let pending : Array[Int32] = [root]
+  while pending.length() > 0 {
+    let i = pop_top(pending)
+    let node = nodes[i]
+    let req = reqs[i]
+    match node {
+      Scan(_) => ()
+      // A bare-column `Select` sitting directly on an in-memory scan is
+      // *already* the narrowing that `narrow_scan_source` would insert
+      // below it, so letting the scan narrow too would stack a second,
+      // identical projection — and re-optimizing would stack another every
+      // pass. Keep this `Select` as the narrowing and hand the scan no
+      // requirement, so the pass is idempotent and a bare projection over
+      // an in-memory frame is never doubled. Only in-memory: a file
+      // source narrows by writing its projection field (no inserted node),
+      // which already recomputes to the same set.
+      Unary(input, op) if input.already_narrows_inmemory(op) =>
+        proj_propagate(nodes, seen, reqs, pending, i, input, None)
+      // Every unary op rebuilds identically over its rewritten child; only
+      // the requirement it hands its input differs (`frame_op_required`).
+      Unary(input, op) =>
+        proj_propagate(
+          nodes,
+          seen,
+          reqs,
+          pending,
+          i,
+          input,
+          op.frame_op_required(req),
+        )
+      // A requirement splits across the sides by output-name
+      // provenance (see `join_requirements`); an unbounded one leaves
+      // both sides whole, the barrier treatment.
+      Join(left, right, options) => {
+        let (left_req, right_req) = join_requirements(left, right, options, req)
+        proj_propagate(nodes, seen, reqs, pending, i, right, right_req)
+        proj_propagate(nodes, seen, reqs, pending, i, left, left_req)
+      }
+      // By-name originator, like a `Select`: keys + aggregated expressions.
+      Aggregate(input, keys, exprs) => {
+        let needed = columns_read(exprs)
+        add_all(needed, columns_read(keys))
+        proj_propagate(nodes, seen, reqs, pending, i, input, Some(needed))
+      }
+      // Barrier: the node aggregates every non-key column of whatever its
+      // input produces, and the column list exists only at collect — so
+      // nothing below it is provably droppable, and the input keeps its
+      // whole output (`None`, the barrier treatment).
+      AggregateAll(input, _, _) =>
+        proj_propagate(nodes, seen, reqs, pending, i, input, None)
     }
   }
-  pop_top(values)
+  // Rebuild bottom-up from the distinct postorder, memoising each rebuilt
+  // node so shared subplans stay shared and are rebuilt exactly once.
+  let rebuilt : Array[LogicalPlan] = []
+  for i in 0..<total {
+    let node = nodes[i]
+    let req = reqs[i]
+    let value = match node {
+      Scan(source) => node.narrow_scan_source(source, req)
+      Unary(input, op) => Unary(dag_child_value(rebuilt, nodes, i, input), op)
+      Join(left, right, options) =>
+        Join(
+          dag_child_value(rebuilt, nodes, i, left),
+          dag_child_value(rebuilt, nodes, i, right),
+          options,
+        )
+      Aggregate(input, keys, exprs) =>
+        Aggregate(dag_child_value(rebuilt, nodes, i, input), keys, exprs)
+      AggregateAll(input, keys, op) =>
+        AggregateAll(dag_child_value(rebuilt, nodes, i, input), keys, op)
+    }
+    rebuilt.push(value)
+  }
+  rebuilt.unsafe_get(root)
 }
 
 ///|
@@ -138,30 +227,38 @@ fn LogicalPlan::push_projection(
 /// output (`None`).
 fn FrameOp::frame_op_required(
   self : FrameOp,
-  req : @set.Set[String]?,
-) -> @set.Set[String]? {
+  req : @flat_map.FlatHashSet[String]?,
+) -> @flat_map.FlatHashSet[String]? {
   match self {
     Select(exprs) => Some(columns_read(exprs))
     WithColumns(exprs) =>
       match req {
         None => None
         Some(needed) => {
-          let defined : @set.Set[String] = @set.Set([])
+          let defined : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+          )
           for expr in exprs {
-            defined.insert(expr.output_name())
+            ignore(defined.insert(expr.output_name()))
           }
-          let pass : @set.Set[String] = @set.Set([])
-          needed.each(name => if !defined.contains(name) { pass.insert(name) })
+          let pass : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+          )
+          needed.each(name => {
+            if !defined.contains(name) {
+              ignore(pass.insert(name))
+            }
+          })
           add_all(pass, columns_read(exprs))
           Some(pass)
         }
       }
-    Filter(predicate) => widened(req, predicate.referenced_columns())
+    Filter(predicate) =>
+      widened(req, flat_name_set(predicate.referenced_columns()))
     Sort(by) => {
-      let keys : @set.Set[String] = @set.Set([])
+      let keys : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+      )
       for key in by {
         let (expr, _, _) = key
-        add_all(keys, expr.referenced_columns())
+        add_all(keys, flat_name_set(expr.referenced_columns()))
       }
       widened(req, keys)
     }
@@ -230,8 +327,8 @@ fn join_requirements(
   left : LogicalPlan,
   right : LogicalPlan,
   options : JoinOptions,
-  req : @set.Set[String]?,
-) -> (@set.Set[String]?, @set.Set[String]?) {
+  req : @flat_map.FlatHashSet[String]?,
+) -> (@flat_map.FlatHashSet[String]?, @flat_map.FlatHashSet[String]?) {
   match req {
     None => (None, None)
     Some(needed) => {
@@ -240,24 +337,24 @@ fn join_requirements(
       // join nothing.
       let on = options.on_keys()
       let (left_key_reads, right_key_reads) : (
-        @set.Set[String],
-        @set.Set[String],
+        @flat_map.FlatHashSet[String],
+        @flat_map.FlatHashSet[String],
       ) = if on.is_empty() {
         (columns_read(options.left_keys()), columns_read(options.right_keys()))
       } else {
         let shared = columns_read(on)
-        let for_left = @set.Set([])
+        let for_left = @flat_map.FlatHashSet::FlatHashSet([])
         add_all(for_left, shared)
-        let for_right = @set.Set([])
+        let for_right = @flat_map.FlatHashSet::FlatHashSet([])
         add_all(for_right, shared)
         (for_left, for_right)
       }
       match options.how {
         Semi | Anti => {
-          let left_req = @set.Set([])
+          let left_req = @flat_map.FlatHashSet::FlatHashSet([])
           add_all(left_req, needed)
           add_all(left_req, left_key_reads)
-          let right_req = @set.Set([])
+          let right_req = @flat_map.FlatHashSet::FlatHashSet([])
           add_all(right_req, right_key_reads)
           (Some(left_req), Some(right_req))
         }
@@ -327,18 +424,18 @@ fn join_requirements(
 fn rename_aware_split(
   primary : LogicalPlan,
   secondary : LogicalPlan,
-  primary_key_reads : @set.Set[String],
-  secondary_key_reads : @set.Set[String],
-  needed : @set.Set[String],
+  primary_key_reads : @flat_map.FlatHashSet[String],
+  secondary_key_reads : @flat_map.FlatHashSet[String],
+  needed : @flat_map.FlatHashSet[String],
   suffix : String,
-) -> (@set.Set[String]?, @set.Set[String]?) {
+) -> (@flat_map.FlatHashSet[String]?, @flat_map.FlatHashSet[String]?) {
   // The bidirectional barrier: either side unknowable, neither narrows.
   guard primary.output_names() is Some(p) && secondary.output_names() is Some(s) else {
     return (None, None)
   }
-  let mapped_back = @set.Set([])
-  let pin_secondary = @set.Set([])
-  let pin_primary = @set.Set([])
+  let mapped_back = @flat_map.FlatHashSet::FlatHashSet([])
+  let pin_secondary = @flat_map.FlatHashSet::FlatHashSet([])
+  let pin_primary = @flat_map.FlatHashSet::FlatHashSet([])
   s.each(bare => {
     if p.contains(bare) {
       // The suffix spelling this secondary column takes: with an empty
@@ -349,23 +446,23 @@ fn rename_aware_split(
       // dissolve the clash after all.
       let suffixed = bare + suffix
       if p.contains(suffixed) {
-        pin_secondary.insert(bare)
-        pin_primary.insert(bare)
-        pin_primary.insert(suffixed)
+        ignore(pin_secondary.insert(bare))
+        ignore(pin_primary.insert(bare))
+        ignore(pin_primary.insert(suffixed))
       }
       // The secondary frame's own column of the suffixed name: the
       // rename collides inside the join's secondary inventory.
       if s.contains(suffixed) {
-        pin_secondary.insert(bare)
-        pin_secondary.insert(suffixed)
-        pin_primary.insert(bare)
+        ignore(pin_secondary.insert(bare))
+        ignore(pin_secondary.insert(suffixed))
+        ignore(pin_primary.insert(bare))
       }
     }
   })
-  let secondary_acc = @set.Set([])
+  let secondary_acc = @flat_map.FlatHashSet::FlatHashSet([])
   needed.each(name => {
     if s.contains(name) {
-      secondary_acc.insert(name)
+      ignore(secondary_acc.insert(name))
     }
     // A suffixed output name maps back to the secondary column it
     // renamed; an empty suffix strips nothing, so the `contains` test
@@ -373,29 +470,42 @@ fn rename_aware_split(
     if suffix != "" && name.has_suffix(suffix) {
       let bare = name[0:name.length() - suffix.length()].to_owned()
       if s.contains(bare) {
-        secondary_acc.insert(bare)
-        mapped_back.insert(bare)
+        ignore(secondary_acc.insert(bare))
+        ignore(mapped_back.insert(bare))
       }
     }
   })
   add_all(secondary_acc, secondary_key_reads)
   add_all(secondary_acc, pin_secondary)
-  let primary_acc = @set.Set([])
-  needed.each(name => if p.contains(name) { primary_acc.insert(name) })
-  mapped_back.each(name => if p.contains(name) { primary_acc.insert(name) })
+  let primary_acc = @flat_map.FlatHashSet::FlatHashSet([])
+  needed.each(name => if p.contains(name) { ignore(primary_acc.insert(name)) })
+  mapped_back.each(name => {
+    if p.contains(name) {
+      ignore(primary_acc.insert(name))
+    }
+  })
   add_all(primary_acc, primary_key_reads)
   add_all(primary_acc, pin_primary)
   (Some(primary_acc), Some(secondary_acc))
 }
 
 ///|
+/// Copy a core `Set[String]` (the public `Expr::referenced_columns` result)
+/// into the optimizer's flat set.
+fn flat_name_set(names : @set.Set[String]) -> @flat_map.FlatHashSet[String] {
+  let out : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([])
+  names.each(name => ignore(out.insert(name)))
+  out
+}
+
+///|
 /// Union of every column the expressions read, via
 /// `Expr::referenced_columns` (which deliberately includes a ternary's
 /// condition columns — pruning must keep them alive).
-fn columns_read(exprs : Array[@expr.Expr]) -> @set.Set[String] {
-  let acc : @set.Set[String] = @set.Set([])
+fn columns_read(exprs : Array[@expr.Expr]) -> @flat_map.FlatHashSet[String] {
+  let acc : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([])
   for expr in exprs {
-    add_all(acc, expr.referenced_columns())
+    add_all(acc, flat_name_set(expr.referenced_columns()))
   }
   acc
 }
@@ -403,8 +513,11 @@ fn columns_read(exprs : Array[@expr.Expr]) -> @set.Set[String] {
 ///|
 /// Fold one name set into an accumulator (core `Set` has no in-place
 /// union).
-fn add_all(acc : @set.Set[String], names : @set.Set[String]) -> Unit {
-  names.each(name => acc.insert(name))
+fn add_all(
+  acc : @flat_map.FlatHashSet[String],
+  names : @flat_map.FlatHashSet[String],
+) -> Unit {
+  names.each(name => ignore(acc.insert(name)))
 }
 
 ///|
@@ -437,8 +550,11 @@ fn LogicalPlan::already_narrows_inmemory(
   // per expression instead would cost `O(exprs · columns)` on every `Select`
   // over an in-memory scan — which a wide frame pays in full, since a projection
   // that keeps most columns reaches the last expression before answering.
-  let available : @set.Set[String] = @set.Set(cols)
-  let read : @set.Set[String] = @set.Set([])
+  let available : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet(
+    cols.exact_view(),
+  )
+  let read : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   for expr in exprs {
     // Any computed entry, or a name the scan lacks, means this is not a clean
     // projection onto the scan's columns: it either transforms or raises
@@ -447,7 +563,7 @@ fn LogicalPlan::already_narrows_inmemory(
     guard expr.node() is @ir.ExprNode::Col(name) && available.contains(name) else {
       return false
     }
-    read.insert(name)
+    ignore(read.insert(name))
   }
   inmemory_narrows_to(read.length(), cols.length())
 }
@@ -471,7 +587,7 @@ fn LogicalPlan::already_narrows_inmemory(
 fn LogicalPlan::narrow_scan_source(
   self : LogicalPlan,
   source : ScanSource,
-  req : @set.Set[String]?,
+  req : @flat_map.FlatHashSet[String]?,
 ) -> LogicalPlan {
   match source {
     InMemory(df) =>
@@ -518,13 +634,14 @@ fn LogicalPlan::narrow_scan_source(
 /// and a bounded one is widened — into a fresh set, never mutating the
 /// caller's — by the names this node reads.
 fn widened(
-  required : @set.Set[String]?,
-  extra : @set.Set[String],
-) -> @set.Set[String]? {
+  required : @flat_map.FlatHashSet[String]?,
+  extra : @flat_map.FlatHashSet[String],
+) -> @flat_map.FlatHashSet[String]? {
   match required {
     None => None
     Some(needed) => {
-      let acc : @set.Set[String] = @set.Set([])
+      let acc : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+      )
       add_all(acc, needed)
       add_all(acc, extra)
       Some(acc)

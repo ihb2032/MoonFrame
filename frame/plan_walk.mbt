@@ -62,30 +62,67 @@ fn[T] pop_top(stack : Array[T]) -> T {
 }
 
 ///|
-/// Reassemble a `Join` from the two inputs a post-order fold leaves on its
-/// value stack — the right operand on top (pushed last), the left just below —
-/// used by the projection pass's rebuild loop.
-fn rejoin(values : Array[LogicalPlan], options : JoinOptions) -> Unit {
-  let right = pop_top(values)
-  let left = pop_top(values)
-  values.push(Join(left, right, options))
+/// The distinct-node index of `node` in `nodes`, or -1 when absent.
+fn plan_index_of(nodes : Array[LogicalPlan], node : LogicalPlan) -> Int32 {
+  for i in 0..<nodes.length() {
+    if physical_equal(nodes[i], node) {
+      return i
+    }
+  }
+  -1
 }
 
 ///|
-/// The rebuild skeleton every local optimizer pass rides: nodes in
+/// Whether `node` is one of `plans` by physical identity — the shared-subplan
+/// guard the sinking passes consult so they never rewrite a shared node into
+/// a private copy.
+fn plan_is_shared(plans : Array[LogicalPlan], node : LogicalPlan) -> Bool {
+  for p in plans {
+    if physical_equal(p, node) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// The rebuilt value of child `child` from the post-order-unique list
+/// `nodes`, where `values[j]` is the rebuilt value of `nodes[j]` and
+/// `upto` is the index of the node being rebuilt (so every child sits in
+/// `[0, upto)`). The lookup is a bounded identity scan: `post_order_unique`
+/// guarantees the child was emitted before its parent, so the match always
+/// exists; the scan falls back to the previous slot rather than indexing
+/// out of bounds if that invariant is ever broken, keeping this total.
+fn[V] dag_child_value(
+  values : Array[V],
+  nodes : Array[LogicalPlan],
+  upto : Int32,
+  child : LogicalPlan,
+) -> V {
+  let mut j = 0
+  while j + 1 < upto && !physical_equal(nodes[j], child) {
+    j = j + 1
+  }
+  values.unsafe_get(j)
+}
+
+///|
+/// The rebuild skeleton every local optimizer pass rides: distinct nodes in
 /// post-order (children before parents, left subtree before right) off one
-/// value stack, each node recombined from its children's already-built
-/// values through the hook its kind selects. The pass-specific behaviour
-/// lives entirely in the hooks — which `FrameOp` to sink, how to fold a
-/// stage's expressions, what accumulator to thread beside the plan — while
-/// the five-arm match and the stack plumbing are spelled once here, so a
-/// node kind added to `LogicalPlan` fails this one match until its hook
-/// carries it, not each pass's loop. Each hook receives the payloads it
-/// needs (`Scan` its source, `Join` its options with the two sides' values
-/// left-then-right, the aggregates their key and expression lists), never
-/// the node itself: a rebuilt plan is a fresh tree over the same payloads.
-/// Iterative over an explicit value stack (not the call stack) and total
-/// at any depth.
+/// memo, each node recombined from its children's already-built values
+/// through the hook its kind selects — a shared subplan node is rebuilt at
+/// its first occurrence and every later occurrence reuses that same rebuilt
+/// value (so the rebuilt plan stays a DAG and no shared subtree is expanded
+/// twice). The pass-specific behaviour lives entirely in the hooks — which
+/// `FrameOp` to sink, how to fold a stage's expressions, what accumulator
+/// to thread beside the plan — while the five-arm match and the stack
+/// plumbing are spelled once here, so a node kind added to `LogicalPlan`
+/// fails this one match until its hook carries it, not each pass's loop.
+/// Each hook receives the payloads it needs (`Scan` its source, `Join` its
+/// options with the two sides' values left-then-right, the aggregates their
+/// key and expression lists), never the node itself: a rebuilt plan is a
+/// fresh tree over the same payloads. Iterative over an explicit value
+/// stack (not the call stack) and total at any depth.
 fn[V] LogicalPlan::rebuild_postorder(
   self : LogicalPlan,
   scan : (ScanSource) -> V,
@@ -94,23 +131,26 @@ fn[V] LogicalPlan::rebuild_postorder(
   aggregate : (Array[@expr.Expr], Array[@expr.Expr], V) -> V,
   aggregate_all : (Array[@expr.Expr], LazyAggAll, V) -> V,
 ) -> V {
+  let nodes = self.post_order_unique()
   let values : Array[V] = []
-  for node in self.post_order() {
-    match node {
-      Scan(source) => values.push(scan(source))
-      Unary(_, op) => values.push(unary(op, pop_top(values)))
-      Join(_, _, options) => {
-        let right = pop_top(values)
-        let left = pop_top(values)
-        values.push(join(options, left, right))
+  for i in 0..<nodes.length() {
+    let node = nodes[i]
+    let value = match node {
+      Scan(source) => scan(source)
+      Unary(input, op) => unary(op, dag_child_value(values, nodes, i, input))
+      Join(left, right, options) => {
+        let left_v = dag_child_value(values, nodes, i, left)
+        let right_v = dag_child_value(values, nodes, i, right)
+        join(options, left_v, right_v)
       }
-      Aggregate(_, keys, exprs) =>
-        values.push(aggregate(keys, exprs, pop_top(values)))
-      AggregateAll(_, keys, op2) =>
-        values.push(aggregate_all(keys, op2, pop_top(values)))
+      Aggregate(input, keys, exprs) =>
+        aggregate(keys, exprs, dag_child_value(values, nodes, i, input))
+      AggregateAll(input, keys, op2) =>
+        aggregate_all(keys, op2, dag_child_value(values, nodes, i, input))
     }
+    values.push(value)
   }
-  pop_top(values)
+  values.unsafe_get(nodes.length() - 1)
 }
 
 ///|

@@ -109,7 +109,7 @@ fn LogicalPlan::push_predicates(self : LogicalPlan) -> LogicalPlan {
   // full walk each), and every hook runs the same single-source risk
   // steps the standalone walk runs, so the incremental value and a fresh
   // walk agree node for node.
-  self.rebuild_with_risk((op, input_risk) => {
+  self.rebuild_with_risk((op, input_risk, shared) => {
     let (input, risk) = input_risk
     // A `Filter` sinks into its rewritten input via `place_filter`;
     // every other unary op is an identity rebuild over its
@@ -118,7 +118,14 @@ fn LogicalPlan::push_predicates(self : LogicalPlan) -> LogicalPlan {
     // unchanged.
     match op {
       Filter(predicate) =>
-        (input.place_filter(predicate, value_risk=flat_risk(risk)), risk)
+        (
+          input.place_filter(
+            predicate,
+            value_risk=flat_risk(risk),
+            shared_rebuilt=shared,
+          ),
+          risk,
+        )
       _ => (Unary(input, op), risk_of_unary(op, risk))
     }
   })
@@ -137,6 +144,7 @@ fn LogicalPlan::place_filter(
   self : LogicalPlan,
   predicate : @expr.Expr,
   value_risk? : ValueRisk,
+  shared_rebuilt~ : Array[LogicalPlan],
 ) -> LogicalPlan {
   // The value fence, predicate half: a predicate whose own evaluation
   // refuses on temporal values keeps its row set — sinking
@@ -190,6 +198,9 @@ fn LogicalPlan::place_filter(
   let mut cur = self
   let mut descending = true
   while descending {
+    if plan_is_shared(shared_rebuilt, cur) {
+      break
+    }
     match cur {
       Unary(inner, Select(exprs)) =>
         if select_stage_crossable(exprs, value_risk) &&
@@ -269,25 +280,31 @@ fn LogicalPlan::place_filter(
   // literal broadcasts over that height exactly as it does over a fully-read
   // one. (While a column-less frame was pinned to `0×0` such a predicate had
   // to be held back above the scan, or the lost row count dropped every row.)
-  let mut result = match cur {
-    // Only a file source with no absorbed predicate yet takes this one in;
-    // struct-update keeps the driver and the pushed projection verbatim.
-    // The predicate must be row-stable: a driver may apply an absorbed
-    // predicate per batch (the parquet driver does, once per row group),
-    // so a scope-dependent predicate absorbed here would be recomputed
-    // per batch instead of over the whole file.
-    Scan(File(fs)) if fs.predicate is None && row_stable(predicate.node()) =>
-      Scan(File({ ..fs, predicate: Some(predicate), }))
-    // A filter sitting directly on a join may split into one side — the
-    // crossing rules for that hop are `split_filter_into_join`'s; failing
-    // them, the join floors the filter like any other node.
-    Join(left, right, options) =>
-      match
-        split_filter_into_join(left, right, options, predicate, value_risk) {
-        Some(joined) => joined
-        None => Unary(cur, Filter(predicate))
-      }
-    _ => Unary(cur, Filter(predicate))
+  let mut result = if plan_is_shared(shared_rebuilt, cur) {
+    Unary(cur, Filter(predicate))
+  } else {
+    match cur {
+      // Only a file source with no absorbed predicate yet takes this one in;
+      // struct-update keeps the driver and the pushed projection verbatim.
+      // The predicate must be row-stable: a driver may apply an absorbed
+      // predicate per batch (the parquet driver does, once per row group),
+      // so a scope-dependent predicate absorbed here would be recomputed
+      // per batch instead of over the whole file.
+      Scan(File(fs)) if fs.predicate is None && row_stable(predicate.node()) =>
+        Scan(File({ ..fs, predicate: Some(predicate), }))
+      // A filter sitting directly on a join may split into one side — the
+      // crossing rules for that hop are `split_filter_into_join`'s; failing
+      // them, the join floors the filter like any other node.
+      Join(left, right, options) =>
+        match
+          split_filter_into_join(
+            left, right, options, predicate, value_risk, shared_rebuilt,
+          ) {
+          Some(joined) => joined
+          None => Unary(cur, Filter(predicate))
+        }
+      _ => Unary(cur, Filter(predicate))
+    }
   }
   for i = crossed.length() - 1; i >= 0; i = i - 1 {
     let rewrap = crossed[i]
@@ -366,6 +383,7 @@ fn split_filter_into_join(
   options : JoinOptions,
   predicate : @expr.Expr,
   value_risk : ValueRisk,
+  shared_rebuilt : Array[LogicalPlan],
 ) -> LogicalPlan? {
   if !row_stable(predicate.node()) {
     return None
@@ -389,7 +407,7 @@ fn split_filter_into_join(
   if keys.any(k => value_raises_on_values(k.node(), value_risk)) {
     return None
   }
-  let reads = predicate.referenced_columns()
+  let reads = flat_name_set(predicate.referenced_columns())
   let left_names = left.output_names()
   let right_names = right.output_names()
   // A left predicate stays above every join that can null-extend its left
@@ -420,13 +438,13 @@ fn split_filter_into_join(
         None
       }
     (Inner | Cross, Some(l), Some(r)) => {
-      let attributable = @set.Set([])
+      let attributable = @flat_map.FlatHashSet::FlatHashSet([])
       let rewrites : Map[String, String] = Map([])
       let on_keys = bare_on_key_names(options)
       r.each(name => {
         match right_output_spelling(name, l, on_keys, options.suffix) {
           Some(spelling) => {
-            attributable.insert(spelling)
+            ignore(attributable.insert(spelling))
             if spelling != name {
               rewrites[spelling] = name
             }
@@ -443,14 +461,14 @@ fn split_filter_into_join(
     (Left | Outer | Semi | Anti, _, _) | (_, None, _) | (_, _, None) => None
   }
   if can_left {
-    Some(Join(left.place_filter(predicate), right, options))
+    Some(Join(left.place_filter(predicate, shared_rebuilt~), right, options))
   } else if can_right is Some(rewrites) {
     let sunk = if rewrites.length() > 0 {
       @expr.Expr::of_node(predicate.node().rename_columns(rewrites))
     } else {
       predicate
     }
-    Some(Join(left, right.place_filter(sunk), options))
+    Some(Join(left, right.place_filter(sunk, shared_rebuilt~), options))
   } else {
     None
   }
@@ -460,7 +478,10 @@ fn split_filter_into_join(
 /// Whether every name in `reads` is in `names` — the attribution test both
 /// join sinks consult. An empty `reads` (a literal predicate) is vacuously
 /// within every set, including the left one it then sinks into.
-fn reads_within(reads : @set.Set[String], names : @set.Set[String]) -> Bool {
+fn reads_within(
+  reads : @flat_map.FlatHashSet[String],
+  names : @flat_map.FlatHashSet[String],
+) -> Bool {
   let mut within = true
   reads.each(name => if !names.contains(name) { within = false })
   within

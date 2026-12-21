@@ -139,12 +139,13 @@ fn try_fast_is_in(
     // (an `Int`, exact across 2^53) abandons the fast path as everywhere
     // else.
     @column.ColumnData::F64(data) => {
-      let set : @set.Set[Double] = @set.Set([])
+      let set : @flat_map.FlatHashSet[Double] = @flat_map.FlatHashSet::FlatHashSet([],
+      )
       for m in members {
         match m {
           @types.Scalar::Float(v) =>
             if !v.is_nan() {
-              set.insert(if v == 0.0 { 0.0 } else { v })
+              ignore(set.insert(if v == 0.0 { 0.0 } else { v }))
             }
           @types.Scalar::Null => ()
           _ => return None
@@ -187,12 +188,13 @@ fn try_fast_is_in(
     // a NaN member is dropped — nothing equals a NaN — while a NaN cell
     // answers false outright, the Float arm's stance.
     @column.ColumnData::Dec(data) => {
-      let set : Map[String, Unit] = Map([])
+      let set : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+      )
       for m in members {
         match m {
           @types.Scalar::Decimal(v) =>
             if !v.is_nan() {
-              set[@series.dec_key_string(v)] = ()
+              ignore(set.insert(@series.dec_key_string(v)))
             }
           @types.Scalar::Null => ()
           _ => return None
@@ -230,13 +232,13 @@ fn[T : Eq + Hash] hash_set_is_in(
   members : ArrayView[@types.Scalar],
   key_of : (@types.Scalar) -> T?,
 ) -> Series? {
-  let set : Map[T, Unit] = Map([])
+  let set : @flat_map.FlatHashSet[T] = @flat_map.FlatHashSet::FlatHashSet([])
   for m in members {
     match m {
       @types.Scalar::Null => ()
       _ =>
         match key_of(m) {
-          Some(k) => set[k] = ()
+          Some(k) => ignore(set.insert(k))
           None => return None
         }
     }

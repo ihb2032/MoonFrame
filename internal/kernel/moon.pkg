@@ -5,9 +5,9 @@ import {
   "ihb2032/MoonFrame/internal/text",
   "ihb2032/MoonFrame/series",
   "ihb2032/MoonFrame/types",
+  "ihb2032/tervyx/flat_map",
   "moonbitlang/core/double",
   "moonbitlang/core/math",
-  "moonbitlang/core/set",
   "moonbitlang/core/string",
 }
 

@@ -187,8 +187,10 @@ pub fn Series::drop_nulls(self : Series) -> Series raise @types.DataError {
     return self
   }
   // Keep the indices of the valid cells, in order, then gather them —
-  // `gather_series` rebuilds the series with a fully-valid bitmap.
-  let valid = self.storage.validity().to_bools()
-  let kept = Array::makei(valid.length(), i => i).filter(i => valid[i])
+  // `gather_series` rebuilds the series with a fully-valid bitmap. The mask
+  // counts its own ones for the exact capacity and writes them directly.
+  let validity = self.storage.validity()
+  let kept : Array[Int32] = Array::make(validity.count_ones(), 0)
+  ignore(validity.selected_indices_into(kept))
   self.gather_series(kept)
 }

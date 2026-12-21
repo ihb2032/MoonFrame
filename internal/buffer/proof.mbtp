@@ -1,0 +1,19 @@
+///|
+/// `words_needed` on the 64-bit word layout: `⌈len / 64⌉`, clamped to zero.
+predicate words_needed64_ok(len : Int32, words : Int32) {
+  if len <= 0 {
+    words == 0
+  } else {
+    words >= 1 && words * 64 >= len && (words - 1) * 64 < len
+  }
+}
+
+///|
+/// `bit_position` on the 64-bit word layout: `pos = word * 64 + offset`,
+/// with the offset inside one word.
+predicate bit_position64_ok(pos : Int32, res : (Int32, Int32)) {
+  match res {
+    (word, offset) =>
+      word >= 0 && 0 <= offset && offset < 64 && word * 64 + offset == pos
+  }
+}

@@ -1,7 +1,26 @@
 import {
   "ihb2032/MoonFrame/types",
+  "moonbitlang/core/simd",
 }
 
 import {
   "moonbitlang/core/bench",
 } for "test"
+
+// `bitmap_simd.mbt` uses the experimental SIMD package on wasm/native; the
+// import is unused on the other two targets, hence the paired warning
+// exemption (the same pair the dependency's own probe package carries).
+
+warnings = "-alert_experimental-unused_package"
+
+proof_enabled = true
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/simd" ],
+  targets: {
+    "bitmap_64.mbt": [ "not", "js" ],
+    "bitmap_js.mbt": [ "js" ],
+    "bitmap_simd.mbt": [ "wasm", "native" ],
+    "bitmap_scalar.mbt": [ "wasm-gc", "js" ],
+  },
+)

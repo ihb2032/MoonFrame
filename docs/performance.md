@@ -12,8 +12,12 @@ These are analytical notes on complexity and layout; for measured throughput a
   JSON / CSV / NDJSON record emitters take one whole-frame
   `to_scalar_matrix()` read, while table rendering (`to_markdown` /
   `to_html`) scalarises only the visible row window, per column.
-- **Validity bitmap.** Nulls live in a byte-packed bitmap (1 bit per row,
+- **Validity bitmap.** Nulls live in a bit-packed bitmap (1 bit per row,
   `1 = valid`) kept separate from the data buffer — Arrow's representation.
+  The backing words are 64-bit on `wasm` / `wasm-gc` / `native` and 32-bit on
+  `js` (no `BigInt` in bit arithmetic); an all-valid mask carries a flag and
+  no word array, so its `null_count` and slot reads are `O(1)` and it
+  allocates nothing.
 - **`O(1)` column lookup.** A `name → index` map backs every name resolution —
   the schema's map, read by `get_column` and by `index_of` / `field` /
   `select` / `rename` — so a wide frame never scans a name array, whether

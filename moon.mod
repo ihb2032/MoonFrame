@@ -9,7 +9,7 @@ warnings = "+a-unnecessary_annotation-test_unqualified_package-unqualified_local
 import {
   "moonbitlang/x@0.5.10",
   "moonbit-community/NyaCSV@0.3.4",
-  "moonbitstack/moondb@0.3.3",
+  "moonbitstack/moondb@0.4.6",
   "moonbitstack/moondate@0.2.2",
   "moonbitlang/mbtexcel@0.4.0",
   "gaato/lz4@0.1.1",

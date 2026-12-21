@@ -29,12 +29,12 @@
 #
 # The other statements the manifest DSL allows — `pkgtype(…)`, `options(…)`,
 # `formatter(…)`, `rule(…)`, `dev_build(…)`, `warnings = …`,
-# `supported_targets = …` — are configuration, not dependencies, and are
-# skipped (multi-line ones included: the reader tracks their delimiters until
-# they close). A statement whose head is none of those and not `import` fails
-# the run: the day the DSL grows a dependency keyword, this failure is what
-# makes someone teach the reader, instead of shipping a manifest every graph
-# silently under-reads.
+# `supported_targets = …`, `proof_enabled = …` — are configuration, not
+# dependencies, and are skipped (multi-line ones included: the reader tracks
+# their delimiters until they close). A statement whose head is none of those
+# and not `import` fails the run: the day the DSL grows a dependency keyword,
+# this failure is what makes someone teach the reader, instead of shipping a
+# manifest every graph silently under-reads.
 #
 # moon_pkg_imports <manifest> <pkg> <module>
 #   Prints one `<pkg> <dep>` line per *production* import of a package in
@@ -156,7 +156,7 @@ moon_pkg_imports() {
       }
       if (h == "pkgtype" || h == "options" || h == "formatter" ||
           h == "rule" || h == "dev_build" || h == "warnings" ||
-          h == "supported_targets") {
+          h == "supported_targets" || h == "proof_enabled") {
         m = mask(line)
         d = gsub(/\(/, "(", m) - gsub(/\)/, ")", m)
         d += gsub(/\[/, "[", m) - gsub(/\]/, "]", m)
@@ -164,7 +164,7 @@ moon_pkg_imports() {
         if (d > 0) state = "consume"
         next
       }
-      fail("unrecognised statement `" h "` — the reader knows import / pkgtype / options / formatter / rule / dev_build / warnings / supported_targets; a dependency keyword spelled any other way would vanish from every graph that reads this manifest")
+      fail("unrecognised statement `" h "` — the reader knows import / pkgtype / options / formatter / rule / dev_build / warnings / supported_targets / proof_enabled; a dependency keyword spelled any other way would vanish from every graph that reads this manifest")
     }
     END {
       if (failed) exit

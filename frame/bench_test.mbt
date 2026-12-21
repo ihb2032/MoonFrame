@@ -140,15 +140,16 @@ test "lazy: projection + filter collect @ 100k" (b : @bench.T) {
 /// source. The same logical query spelled with a shared base — one
 /// `scan_csv` value on both sides of the join, the natural CTE-style
 /// reuse — against two independently built scans, whose optimizer runs
-/// free (the shared plan's stands down). The measured answer at 100k rows
-/// (eight columns, one filter, a two-column right projection): the shared
-/// side WINS by a fifth — the memoised executor parses the file once for
-/// both consumers, while the "optimised" independent pair parses it twice
-/// (the absorbed filter still walks every row for its predicate columns,
-/// and the narrowed right read is a second pass over the file). The
-/// star-share exit is a tax only on shapes whose pushdown would save more
-/// than a second parse — this pair pins the common shape where the
-/// as-built DAG path is already the better deal, the number any
+/// free (the shared plan's stands down). Each row carries a distinct
+/// `key`, so the join keeps the filtered rows instead of fanning out on
+/// duplicate right-side keys. At 100k rows (eight columns, one filter, a
+/// two-column right projection) the shared side is faster: the memoised
+/// executor parses the file once for both consumers, while the independent
+/// pair parses it twice (the absorbed filter still walks every row for its
+/// predicate columns, and the narrowed right read is a second pass over the
+/// file). The star-share exit is a tax only on shapes whose pushdown would
+/// save more than a second parse — this pair pins the common shape where
+/// the as-built DAG path is already the better deal, the number any
 /// depth-limited DAG rewrite would have to beat before it is worth
 /// building.
 test "star-shared vs independent csv scans @ 100k" (b : @bench.T) {
@@ -160,9 +161,7 @@ test "star-shared vs independent csv scans @ 100k" (b : @bench.T) {
   for i = 0; i < n; i = i + 1 {
     let x = i.to_int64()
     let value = (x * 2654435761L + 1013904223L) % 100000L
-    buf.write_string(
-      "\{i % 1000},\{value},\{(i % 100000) * 15},pad\{i},x,y,z,w\n",
-    )
+    buf.write_string("\{i},\{value},\{(i % 100000) * 15},pad\{i},x,y,z,w\n")
   }
   @fs.write_string_to_file(path, buf.to_string()) catch {
     @fs.IOError(msg) => raise @types.DataError::IoError(msg)

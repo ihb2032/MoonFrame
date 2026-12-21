@@ -401,19 +401,17 @@ before anything is sent.
 Beyond the complexity notes above, a `moon bench` micro-benchmark suite measures
 real throughput. Run it from the repo root with `moon bench`.
 
-The three packages that own a `bench_test.mbt` file are `series`, `frame`, <!-- doc-guard: unresolved -->
-and `io`; the packages that only define values or build trees (`types`,
-`expr`, `internal/ir`) have nothing to time. The core engine internals are
-measured through a caller instead, which is what that caller actually pays:
-`internal/kernel` (the vectorized column passes) and `internal/column` (the
-two storage backends and the validity bitmap) through the `frame` expression
-benchmarks, `internal/order` (the stable index sort) through `frame`'s `sort`,
-and `internal/text` / `internal/numeric` (per-cell parsing, ordering, and exact
-mixed-numeric comparison) through the `io` reader benchmarks and the `series`
-reductions; `chart` and the native format codecs in `internal/` do not yet have
-dedicated benchmarks. A regression isolated to one of them would want its own
-micro-benchmark added here. Because the benches are
-ordinary test blocks, `moon check` compiles them and `moon bench` executes
+The five packages that own a `bench_test.mbt` file are `series`, `frame`, <!-- doc-guard: unresolved -->
+`io`, `internal/buffer`, and `internal/kernel`; the packages that only define
+values or build trees (`types`, `expr`, `internal/ir`) have nothing to time.
+`internal/column` (the two storage backends) is measured through the `frame`
+and `series` caller benchmarks, `internal/order` (the stable index sort)
+through `frame`'s `sort`, and `internal/text` / `internal/numeric` (per-cell
+parsing, ordering, and exact mixed-numeric comparison) through the `io` reader
+benchmarks and the `series` reductions; `chart` and the native format codecs
+in `internal/` do not yet have dedicated benchmarks. A regression isolated to
+one of them would want its own micro-benchmark added here. Because the benches
+are ordinary test blocks, `moon check` compiles them and `moon bench` executes
 them — and CI runs both, so a benchmark that stops compiling or running fails
 the build. There is deliberately **no** performance threshold, since timings
 are machine-dependent and a pass/fail bar would be flaky. The suite covers, at
@@ -428,7 +426,22 @@ are machine-dependent and a pass/fail bar would be flaky. The suite covers, at
   `group_by(...).agg(...)`; plus `select` + `filter`, the `filter` + `group_by`
   + `sum` pipeline run eagerly and through the lazy optimizer, and star-shared
   versus independent CSV scans at 100K rows.
-- **`io`** — `parse_csv_str` and `parse_ndjson_str` throughput.
+- **`io`** — `parse_csv_str`, `parse_ndjson_str`, `parse_json_str`, and the
+  `format_csv` / `format_json` / `format_ndjson` serialisers.
+- **`internal/buffer`** — the validity `Bitmap` constructors, `null_count`,
+  `to_bools`, per-bit reads, and gather views, plus the UTF-8 `Utf8Array`
+  encoders, decoders, byte-wise equality, slice views, and gathers.
+- **`internal/kernel`** — representative vectorized passes over each kernel
+  family: arithmetic, comparison, Kleene logic, nullable numeric, Decimal
+  arithmetic, unary numeric and calendar/clock extraction, string operators,
+  positional window transforms, `is_in` / `is_between`, `ternary`, and `clip`.
+
+To compare backends, run `sh .github/scripts/bench_matrix.sh`: it runs
+`moon bench --release` for `native`, `wasm`, `wasm-gc`, and `js` and prints one
+bench-by-backend matrix of mean times in microseconds, sorted slowest-first on
+the first backend (pass target names to restrict the set). Quote the
+same-machine numbers in the PR body when changing an operator; the script is a
+local comparison aid, not a CI gate.
 
 The headline result confirms the design intent: on all-valid numeric columns the
 `Numeric` backend reduces several times faster than `Builtin`, the widest gap

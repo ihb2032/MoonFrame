@@ -190,14 +190,15 @@ pub fn Scalar::named_dtype(self : Scalar) -> DataType? {
     // Each field's dtype, in order; the field names must also spell a
     // schema, so a repeated name leaves the value unnamed.
     let fields : Array[Field] = []
-    let index : Map[String, Int32] = Map([])
+    let index : @flat_map.FlatHashMap[String, Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+    )
     for entry in v.fields() {
       match entry.value().named_dtype() {
         Some(d) => {
           if index.contains(entry.name()) {
             return None
           }
-          index[entry.name()] = fields.length()
+          ignore(index.set(entry.name(), fields.length()))
           fields.push(Field::Field(entry.name(), d))
         }
         None => return None
@@ -235,12 +236,13 @@ pub fn ListValue::element_dtype(self : ListValue) -> DataType {
 /// answers `None` — the shape `StructValue::schema` refuses by name.
 pub fn StructValue::schema_opt(self : StructValue) -> Schema? {
   let fields : Array[Field] = []
-  let index : Map[String, Int32] = Map([])
+  let index : @flat_map.FlatHashMap[String, Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+  )
   for field in self.fields {
     if index.contains(field.name) {
       return None
     }
-    index[field.name] = fields.length()
+    ignore(index.set(field.name, fields.length()))
     fields.push(Field::Field(field.name, field.value.dtype()))
   }
   // The uniqueness walk above is the schema constructor's own check,

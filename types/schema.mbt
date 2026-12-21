@@ -20,7 +20,7 @@
 #derive(Eq, Debug)
 pub struct Schema {
   priv fields : Array[Field]
-  priv index : Map[String, Int32]
+  priv index : @flat_map.FlatHashMap[String, Int32]
 }
 
 ///|
@@ -52,13 +52,16 @@ pub fn Schema::Schema(fields : Array[Field]) -> Schema raise DataError {
 /// the duplicate), and building them separately is how the two could disagree.
 /// Every `Schema` built from a field vector comes through here; `select`, which
 /// walks names rather than fields, runs the same one-pass rule inline.
-fn name_index(fields : Array[Field]) -> Map[String, Int32] raise DataError {
-  let index : Map[String, Int32] = Map([])
+fn name_index(
+  fields : Array[Field],
+) -> @flat_map.FlatHashMap[String, Int32] raise DataError {
+  let index : @flat_map.FlatHashMap[String, Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+  )
   for i, f in fields {
     if index.contains(f.name) {
       raise DuplicateColumn(f.name)
     }
-    index[f.name] = i
+    ignore(index.set(f.name, i))
   }
   index
 }
@@ -165,14 +168,15 @@ pub fn Schema::select(
   // The result's own name index doubles as the duplicate check, so the
   // projection needs no second membership structure — and the checks stay in
   // `names` order, which is what decides *which* error a bad selection reports.
-  let index : Map[String, Int32] = Map([])
+  let index : @flat_map.FlatHashMap[String, Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+  )
   for n in names {
     if index.contains(n) {
       raise DuplicateColumn(n)
     }
     // `field` raises `ColumnNotFound(n)` for an unknown name; it propagates.
     picked.push(self.field(n))
-    index[n] = picked.length() - 1
+    ignore(index.set(n, picked.length() - 1))
   }
   { fields: picked, index, }
 }

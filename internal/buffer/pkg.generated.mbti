@@ -16,10 +16,17 @@ pub struct Bitmap {
   // private fields
 }
 pub fn Bitmap::all_valid(Int32) -> Self
+pub fn Bitmap::and_not(Self, Self) -> Self raise @types.DataError
+pub fn Bitmap::and_with(Self, Self) -> Self raise @types.DataError
+pub fn Bitmap::count_ones(Self) -> Int32
+pub fn Bitmap::for_each_set_bit(Self, (Int32) -> Unit) -> Unit
 pub fn[T] Bitmap::from_options(Array[T?]) -> Self
 pub fn Bitmap::is_null(Self, Int32) -> Bool raise @types.DataError
 pub fn Bitmap::is_valid_total(Self, Int32) -> Bool
+pub fn Bitmap::not(Self) -> Self
 pub fn Bitmap::null_count(Self) -> Int32
+pub fn Bitmap::or(Self, Self) -> Self raise @types.DataError
+pub fn Bitmap::selected_indices_into(Self, Array[Int32]) -> Int32
 pub fn Bitmap::slice_view(Self, Int32, Int32) -> Self
 pub fn Bitmap::take_view(Self, ArrayView[Int32]) -> Self
 pub fn Bitmap::to_bools(Self) -> Array[Bool]

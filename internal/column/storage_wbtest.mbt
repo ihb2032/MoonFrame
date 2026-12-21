@@ -216,7 +216,7 @@ test "slice_total keeps the backend, shares validity, and is total" {
 
 ///|
 test "slice_total clamps out-of-range bounds instead of raising" {
-  let b = ColumnStorage::Builtin(BuiltinColumn::from_ints([1, 2, 3]))
+  let b = ColumnStorage::Builtin(test_ints([1, 2, 3]))
   // start < 0 -> 0 and end > len -> len: the whole column.
   assert_eq(b.slice_total(-2, 99).len(), 3)
   // start > len -> len: an empty tail slice.
@@ -258,7 +258,7 @@ test "the Builtin road passes Builtin through and widens Numeric losslessly" {
   assert_eq(builtin.cast(@types.DataType::Int), ColumnStorage::Builtin(raw))
   assert_eq(
     numeric.cast(@types.DataType::Int),
-    ColumnStorage::Builtin(BuiltinColumn::from_ints([1, 2, 3])),
+    ColumnStorage::Builtin(test_ints([1, 2, 3])),
   )
 }
 
@@ -296,7 +296,7 @@ test "ColumnStorage equality is content-based, not backend-sensitive" {
   assert_eq(num, ColumnStorage::Numeric(NumericColumn::from_ints([1, 2])))
   // Different backend, SAME content -> equal (the BACKEND-1 fix): a Numeric and
   // a Builtin column of the same all-valid Int data are logically identical.
-  assert_eq(num, ColumnStorage::Builtin(BuiltinColumn::from_ints([1, 2])))
+  assert_eq(num, ColumnStorage::Builtin(test_ints([1, 2])))
   // Different value -> unequal.
   assert_not_eq(num, ColumnStorage::Numeric(NumericColumn::from_ints([1, 3])))
   // Different length -> unequal.
@@ -355,7 +355,7 @@ test "ColumnStorage equality settles the dtype before the buffer" {
   let date = ColumnStorage::Builtin(
     BuiltinColumn::from_i64_options(@types.DataType::Date, [Some(5L)]),
   )
-  assert_not_eq(date, ColumnStorage::Builtin(BuiltinColumn::from_ints([5L])))
+  assert_not_eq(date, ColumnStorage::Builtin(test_ints([5L])))
   let ts = ColumnStorage::Builtin(
     BuiltinColumn::from_i64_options(@types.DataType::Timestamp, [Some(5L)]),
   )

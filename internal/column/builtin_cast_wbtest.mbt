@@ -129,7 +129,7 @@ test "to_string_column renders value-style for every dtype" {
 
 ///|
 test "cast dispatches by dtype and rejects Bool / Null targets" {
-  let col = BuiltinColumn::from_ints([1, 2, 3])
+  let col = test_ints([1, 2, 3])
   assert_eq(col.cast(@types.DataType::Int), col)
   assert_eq(col.cast(@types.DataType::Float).dtype(), @types.DataType::Float)
   assert_eq(col.cast(@types.DataType::String).dtype(), @types.DataType::String)

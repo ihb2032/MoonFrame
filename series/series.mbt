@@ -277,40 +277,51 @@ pub fn Series::from_scalars(
       }
     }
   }
+  let n = cells.length()
   match target {
-    @types.DataType::Int =>
-      Series::from_int_options(
-        name,
-        typed_cells(cells, target, name, cell => {
-          if cell is @types.Scalar::Int(v) {
-            Some(v)
-          } else {
-            None
-          }
-        }),
-      )
-    @types.DataType::Float =>
-      Series::from_float_options(
-        name,
-        typed_cells(cells, target, name, cell => {
-          if cell is @types.Scalar::Float(v) {
-            Some(v)
-          } else {
-            None
-          }
-        }),
-      )
-    @types.DataType::Bool =>
-      Series::from_bool_options(
-        name,
-        typed_cells(cells, target, name, cell => {
-          if cell is @types.Scalar::Bool(v) {
-            Some(v)
-          } else {
-            None
-          }
-        }),
-      )
+    @types.DataType::Int => {
+      let b = @column.ColumnBuilder::new_i64(target, n)
+      for cell in cells {
+        match cell {
+          @types.Scalar::Null => @column.ColumnBuilder::push_i64(b, 0L, false)
+          @types.Scalar::Int(v) => @column.ColumnBuilder::push_i64(b, v, true)
+          other =>
+            raise @types.DataError::TypeMismatch(
+              @types.TypeMismatchDetail::Expected(target, other.dtype(), name),
+            )
+        }
+      }
+      Series::from_builtin(name, @column.ColumnBuilder::finish(b))
+    }
+    @types.DataType::Float => {
+      let b = @column.ColumnBuilder::new_f64(n)
+      for cell in cells {
+        match cell {
+          @types.Scalar::Null => @column.ColumnBuilder::push_f64(b, 0.0, false)
+          @types.Scalar::Float(v) => @column.ColumnBuilder::push_f64(b, v, true)
+          other =>
+            raise @types.DataError::TypeMismatch(
+              @types.TypeMismatchDetail::Expected(target, other.dtype(), name),
+            )
+        }
+      }
+      Series::from_builtin(name, @column.ColumnBuilder::finish(b))
+    }
+    @types.DataType::Bool => {
+      let b = @column.ColumnBuilder::new_bool(n)
+      for cell in cells {
+        match cell {
+          @types.Scalar::Null =>
+            @column.ColumnBuilder::push_bool(b, false, false)
+          @types.Scalar::Bool(v) => @column.ColumnBuilder::push_bool(b, v, true)
+          other =>
+            raise @types.DataError::TypeMismatch(
+              @types.TypeMismatchDetail::Expected(target, other.dtype(), name),
+            )
+        }
+      }
+      Series::from_builtin(name, @column.ColumnBuilder::finish(b))
+    }
     @types.DataType::String =>
       Series::from_string_options(
         name,
@@ -322,41 +333,66 @@ pub fn Series::from_scalars(
           }
         }),
       )
-    @types.DataType::Date =>
-      Series::from_date_options(
-        name,
-        typed_cells(cells, target, name, cell => {
-          if cell is @types.Scalar::Date(v) {
-            Some(v)
-          } else {
-            None
-          }
-        }),
-      )
-    @types.DataType::Timestamp =>
-      Series::from_timestamp_options(
-        name,
-        typed_cells(cells, target, name, cell => {
-          if cell is @types.Scalar::Timestamp(v) {
-            Some(v)
-          } else {
-            None
-          }
-        }),
-      )
-    @types.DataType::Decimal =>
-      Series::from_decimals(name, typed_cells(cells, target, name, dec_cell))
-    @types.DataType::Duration =>
-      Series::from_duration_options(
-        name,
-        typed_cells(cells, target, name, cell => {
-          if cell is @types.Scalar::Duration(v) {
-            Some(v)
-          } else {
-            None
-          }
-        }),
-      )
+    @types.DataType::Date => {
+      let b = @column.ColumnBuilder::new_i64(target, n)
+      for cell in cells {
+        match cell {
+          @types.Scalar::Null => @column.ColumnBuilder::push_i64(b, 0L, false)
+          @types.Scalar::Date(v) => @column.ColumnBuilder::push_i64(b, v, true)
+          other =>
+            raise @types.DataError::TypeMismatch(
+              @types.TypeMismatchDetail::Expected(target, other.dtype(), name),
+            )
+        }
+      }
+      Series::from_builtin(name, @column.ColumnBuilder::finish(b))
+    }
+    @types.DataType::Timestamp => {
+      let b = @column.ColumnBuilder::new_i64(target, n)
+      for cell in cells {
+        match cell {
+          @types.Scalar::Null => @column.ColumnBuilder::push_i64(b, 0L, false)
+          @types.Scalar::Timestamp(v) =>
+            @column.ColumnBuilder::push_i64(b, v, true)
+          other =>
+            raise @types.DataError::TypeMismatch(
+              @types.TypeMismatchDetail::Expected(target, other.dtype(), name),
+            )
+        }
+      }
+      Series::from_builtin(name, @column.ColumnBuilder::finish(b))
+    }
+    @types.DataType::Decimal => {
+      let b = @column.ColumnBuilder::new_decimal(n)
+      for cell in cells {
+        match cell {
+          @types.Scalar::Null =>
+            @column.ColumnBuilder::push_decimal(b, @types.Dec128::nan(), false)
+          @types.Scalar::Decimal(v) =>
+            @column.ColumnBuilder::push_decimal(b, v, true)
+          other =>
+            raise @types.DataError::TypeMismatch(
+              @types.TypeMismatchDetail::Expected(target, other.dtype(), name),
+            )
+        }
+      }
+      Series::from_builtin(name, @column.ColumnBuilder::finish(b))
+    }
+    @types.DataType::Duration => {
+      let b = @column.ColumnBuilder::new_i64(target, n)
+      for cell in cells {
+        match cell {
+          @types.Scalar::Null => @column.ColumnBuilder::push_i64(b, 0L, false)
+          @types.Scalar::Duration(v) =>
+            @column.ColumnBuilder::push_i64(b, v, true)
+          other =>
+            raise @types.DataError::TypeMismatch(
+              @types.TypeMismatchDetail::Expected(target, other.dtype(), name),
+            )
+        }
+      }
+      Series::from_builtin(name, @column.ColumnBuilder::finish(b))
+    }
     @types.DataType::Null =>
       raise @types.DataError::Unsupported(
         "cannot build a column of dtype Null: \{name}",
@@ -631,19 +667,6 @@ pub fn Series::iter(self : Series) -> Iter[@types.Scalar] {
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::storage(self : Series) -> @column.ColumnStorage {
   self.storage
-}
-
-///|
-#coverage.skip
-/// The decimal projection's cell screen: `Some` for a decimal cell,
-/// `None` for anything else — `typed_cells` turns a `None` into the
-/// off-dtype `TypeMismatch` refusal.
-fn dec_cell(cell : @types.Scalar) -> @types.Dec128? {
-  if cell is @types.Scalar::Decimal(v) {
-    Some(v)
-  } else {
-    None
-  }
 }
 
 ///|

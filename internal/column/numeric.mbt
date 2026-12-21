@@ -11,10 +11,11 @@
 /// The win is twofold and measurable, white-box-tested end to end:
 ///
 ///   1. **construction / sub-views** allocate no validity `Bytes`:
-///      `from_ints` / `from_floats` are just the data array, and `slice` /
-///      `take` copy only the data — where `BuiltinColumn` additionally
-///      allocates a `Bitmap` (`from_ints`), repacks one (`take`), or carries a
-///      zero-copy view of its parent's (`slice`);
+///      `from_ints` / `from_floats` are just the data array, `slice` is a
+///      zero-copy data view, and `take` copies only the data — where
+///      `BuiltinColumn` additionally allocates a `Bitmap` (`from_ints`),
+///      repacks one (`take`), or carries a zero-copy view of its parent's
+///      (`slice`);
 ///   2. **reductions** read the raw array with no `validity().to_bools()`
 ///      materialisation and no per-slot `if valid[i]` branch that `Series`'
 ///      reductions run: `sum` / `mean` are a tight fold over the array, and
@@ -201,9 +202,10 @@ fn NumericColumn::take(
 /// lossless: the data array is reused (the source column owns it and is
 /// immutable, so the two may safely share it) and `Bitmap::all_valid(len)`
 /// records that every slot is present. The widening is value-preserving — it
-/// equals `BuiltinColumn::from_ints` / `from_floats` on the same data (proven
-/// by the white-box structural equality). It reuses the array via a struct literal rather than
-/// `from_ints` / `from_floats`, which now defensively copy.
+/// equals a column built from the same data through the copying
+/// `from_floats` or the `I64` builder (proven by the white-box structural
+/// equality). It reuses the array via a struct literal rather than a copying
+/// constructor.
 fn NumericColumn::to_builtin(self : NumericColumn) -> BuiltinColumn {
   match self.data {
     Int(a) =>

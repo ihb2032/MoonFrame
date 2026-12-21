@@ -47,7 +47,7 @@ fn int_list(cells : Array[Int64]) -> @types.Scalar {
 
 ///|
 fn int_child(cells : Array[Int64]) -> ColumnStorage {
-  ColumnStorage::Builtin(BuiltinColumn::from_ints(cells))
+  ColumnStorage::Builtin(test_ints(cells))
 }
 
 ///|

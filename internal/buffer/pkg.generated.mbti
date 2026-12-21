@@ -32,6 +32,13 @@ pub fn Bitmap::take_view(Self, ArrayView[Int32]) -> Self
 pub fn Bitmap::to_bools(Self) -> Array[Bool]
 pub fn Bitmap::to_repr(Self) -> @debug.Repr
 
+pub struct BitmapBuilder {
+  // private fields
+}
+pub fn BitmapBuilder::finish(Self) -> Bitmap
+pub fn BitmapBuilder::new(Int32) -> Self
+pub fn BitmapBuilder::push(Self, Bool) -> Unit
+
 #derive(@debug.Debug)
 pub struct Utf8Array {
   // private fields

@@ -65,25 +65,29 @@ pub extend ColumnData with Debug::{to_repr}
 // ── Constructors ──────────────────────────────────────────────────────
 
 ///|
-/// Build an `Int` column from raw values (no nulls). `values` is copied, so
-/// the column owns its data and is unaffected by later mutation of the array.
-pub fn BuiltinColumn::from_ints(values : Array[Int64]) -> BuiltinColumn {
-  {
-    dtype: @types.DataType::Int,
-    data: I64(values.copy()),
-    validity: @buffer.Bitmap::all_valid(values.length()),
-  }
+/// Transfer ownership of a freshly built `Int` buffer and its validity mask
+/// into a column without copying. The caller guarantees
+/// `validity.len() == data.length()` and that every null slot holds the `0`
+/// placeholder.
+pub fn BuiltinColumn::from_raw_ints(
+  data : ArrayView[Int64],
+  validity : @buffer.Bitmap,
+) -> BuiltinColumn {
+  { dtype: @types.DataType::Int, data: I64(data), validity, }
 }
 
 ///|
 /// Build an `Int` column where `None` entries are nulls. `None` slots
 /// receive `0` as the data placeholder; public APIs never expose it.
 pub fn BuiltinColumn::from_int_options(values : Array[Int64?]) -> BuiltinColumn {
-  {
-    dtype: @types.DataType::Int,
-    data: I64(values.map(v => v.unwrap_or(0))),
-    validity: @buffer.Bitmap::from_options(values),
+  let b = ColumnBuilder::new_i64(@types.DataType::Int, values.length())
+  for v in values {
+    match v {
+      Some(x) => b.push_i64(x, true)
+      None => b.push_i64(0L, false)
+    }
   }
+  b.finish()
 }
 
 ///|
@@ -98,16 +102,30 @@ pub fn BuiltinColumn::from_floats(values : Array[Double]) -> BuiltinColumn {
 }
 
 ///|
+/// Transfer ownership of a freshly built `Float` buffer and its validity mask
+/// into a column without copying. The caller guarantees
+/// `validity.len() == data.length()` and the `0.0` placeholder at null slots.
+pub fn BuiltinColumn::from_raw_floats(
+  data : ArrayView[Double],
+  validity : @buffer.Bitmap,
+) -> BuiltinColumn {
+  { dtype: @types.DataType::Float, data: F64(data), validity, }
+}
+
+///|
 /// Build a `Float` column where `None` entries are nulls. `None` slots
 /// receive `0.0` as the data placeholder.
 pub fn BuiltinColumn::from_float_options(
   values : Array[Double?],
 ) -> BuiltinColumn {
-  {
-    dtype: @types.DataType::Float,
-    data: F64(values.map(v => v.unwrap_or(0.0))),
-    validity: @buffer.Bitmap::from_options(values),
+  let b = ColumnBuilder::new_f64(values.length())
+  for v in values {
+    match v {
+      Some(x) => b.push_f64(x, true)
+      None => b.push_f64(0.0, false)
+    }
   }
+  b.finish()
 }
 
 ///|
@@ -122,14 +140,28 @@ pub fn BuiltinColumn::from_bools(values : Array[Bool]) -> BuiltinColumn {
 }
 
 ///|
+/// Transfer ownership of a freshly built `Bool` buffer and its validity mask
+/// into a column without copying. The caller guarantees
+/// `validity.len() == data.length()` and the `false` placeholder at null slots.
+pub fn BuiltinColumn::from_raw_bools(
+  data : ArrayView[Bool],
+  validity : @buffer.Bitmap,
+) -> BuiltinColumn {
+  { dtype: @types.DataType::Bool, data: Bool(data), validity, }
+}
+
+///|
 /// Build a `Bool` column where `None` entries are nulls. `None` slots
 /// receive `false` as the data placeholder.
 pub fn BuiltinColumn::from_bool_options(values : Array[Bool?]) -> BuiltinColumn {
-  {
-    dtype: @types.DataType::Bool,
-    data: Bool(values.map(v => v.unwrap_or(false))),
-    validity: @buffer.Bitmap::from_options(values),
+  let b = ColumnBuilder::new_bool(values.length())
+  for v in values {
+    match v {
+      Some(x) => b.push_bool(x, true)
+      None => b.push_bool(false, false)
+    }
   }
+  b.finish()
 }
 
 ///|
@@ -148,6 +180,17 @@ pub fn BuiltinColumn::from_strings(
 }
 
 ///|
+/// Transfer ownership of a freshly built UTF-8 buffer and its validity mask
+/// into a `String` column without copying. The caller guarantees
+/// `validity.len() == data.len()` and the empty-cell placeholder at null slots.
+pub fn BuiltinColumn::from_raw_utf8(
+  data : @buffer.Utf8Array,
+  validity : @buffer.Bitmap,
+) -> BuiltinColumn {
+  { dtype: @types.DataType::String, data: Utf8(data), validity, }
+}
+
+///|
 /// Build a `String` column where `None` entries are nulls. `None` slots
 /// receive `""` as the data placeholder. Raises `InvalidOperation` past the
 /// string layout's payload bound (`Utf8Array::from_strings`'s `2^31 - 1`
@@ -160,6 +203,19 @@ pub fn BuiltinColumn::from_string_options(
     data: Utf8(@buffer.Utf8Array::from_string_options(values)),
     validity: @buffer.Bitmap::from_options(values),
   }
+}
+
+///|
+/// Transfer ownership of a freshly built `I64` buffer under a logical rider
+/// dtype and its validity mask into a column without copying. `dtype` fixes
+/// the column's identity; the caller guarantees it is an `I64` rider,
+/// `validity.len() == data.length()`, and the `0` placeholder at null slots.
+pub fn BuiltinColumn::from_raw_i64_with_dtype(
+  dtype : @types.DataType,
+  data : ArrayView[Int64],
+  validity : @buffer.Bitmap,
+) -> BuiltinColumn {
+  { dtype, data: I64(data), validity, }
 }
 
 ///|
@@ -181,11 +237,26 @@ pub fn BuiltinColumn::from_i64_options(
   dtype : @types.DataType,
   values : Array[Int64?],
 ) -> BuiltinColumn {
-  {
-    dtype,
-    data: I64(values.map(v => v.unwrap_or(0))),
-    validity: @buffer.Bitmap::from_options(values),
+  let b = ColumnBuilder::new_i64(dtype, values.length())
+  for v in values {
+    match v {
+      Some(x) => b.push_i64(x, true)
+      None => b.push_i64(0L, false)
+    }
   }
+  b.finish()
+}
+
+///|
+/// Transfer ownership of a freshly built `Decimal` buffer and its validity
+/// mask into a column without copying. The caller guarantees
+/// `validity.len() == data.length()` and the `Dec128::nan()` placeholder at
+/// null slots.
+pub fn BuiltinColumn::from_raw_decs(
+  data : ArrayView[@types.Dec128],
+  validity : @buffer.Bitmap,
+) -> BuiltinColumn {
+  { dtype: @types.DataType::Decimal, data: Dec(data), validity, }
 }
 
 ///|
@@ -197,11 +268,14 @@ pub fn BuiltinColumn::from_i64_options(
 pub fn BuiltinColumn::from_dec_options(
   values : Array[@types.Dec128?],
 ) -> BuiltinColumn {
-  {
-    dtype: @types.DataType::Decimal,
-    data: Dec(values.map(v => v.unwrap_or(@types.Dec128::nan()))),
-    validity: @buffer.Bitmap::from_options(values),
+  let b = ColumnBuilder::new_decimal(values.length())
+  for v in values {
+    match v {
+      Some(x) => b.push_decimal(x, true)
+      None => b.push_decimal(@types.Dec128::nan(), false)
+    }
   }
+  b.finish()
 }
 
 ///|
@@ -225,34 +299,38 @@ pub fn BuiltinColumn::from_scalars(
   cells : Array[@types.Scalar],
   name~ : String,
 ) -> BuiltinColumn raise @types.DataError {
+  let n = cells.length()
   match probe {
-    @types.DataType::Int =>
-      BuiltinColumn::from_int_options(
-        cells.map(c => {
-          match c {
-            @types.Scalar::Int(v) => Some(v)
-            _ => None
-          }
-        }),
-      )
-    @types.DataType::Float =>
-      BuiltinColumn::from_float_options(
-        cells.map(c => {
-          match c {
-            @types.Scalar::Float(v) => Some(v)
-            _ => None
-          }
-        }),
-      )
-    @types.DataType::Bool =>
-      BuiltinColumn::from_bool_options(
-        cells.map(c => {
-          match c {
-            @types.Scalar::Bool(v) => Some(v)
-            _ => None
-          }
-        }),
-      )
+    @types.DataType::Int => {
+      let b = ColumnBuilder::new_i64(probe, n)
+      for c in cells {
+        match c {
+          @types.Scalar::Int(v) => b.push_i64(v, true)
+          _ => b.push_i64(0L, false)
+        }
+      }
+      b.finish()
+    }
+    @types.DataType::Float => {
+      let b = ColumnBuilder::new_f64(n)
+      for c in cells {
+        match c {
+          @types.Scalar::Float(v) => b.push_f64(v, true)
+          _ => b.push_f64(0.0, false)
+        }
+      }
+      b.finish()
+    }
+    @types.DataType::Bool => {
+      let b = ColumnBuilder::new_bool(n)
+      for c in cells {
+        match c {
+          @types.Scalar::Bool(v) => b.push_bool(v, true)
+          _ => b.push_bool(false, false)
+        }
+      }
+      b.finish()
+    }
     @types.DataType::String =>
       BuiltinColumn::from_string_options(
         cells.map(c => {
@@ -262,45 +340,46 @@ pub fn BuiltinColumn::from_scalars(
           }
         }),
       )
-    @types.DataType::Date =>
-      BuiltinColumn::from_i64_options(
-        probe,
-        cells.map(c => {
-          match c {
-            @types.Scalar::Date(v) => Some(v)
-            _ => None
-          }
-        }),
-      )
-    @types.DataType::Timestamp =>
-      BuiltinColumn::from_i64_options(
-        probe,
-        cells.map(c => {
-          match c {
-            @types.Scalar::Timestamp(v) => Some(v)
-            _ => None
-          }
-        }),
-      )
-    @types.DataType::Decimal =>
-      BuiltinColumn::from_dec_options(
-        cells.map(c => {
-          match c {
-            @types.Scalar::Decimal(v) => Some(v)
-            _ => None
-          }
-        }),
-      )
-    @types.DataType::Duration =>
-      BuiltinColumn::from_i64_options(
-        probe,
-        cells.map(c => {
-          match c {
-            @types.Scalar::Duration(v) => Some(v)
-            _ => None
-          }
-        }),
-      )
+    @types.DataType::Date => {
+      let b = ColumnBuilder::new_i64(probe, n)
+      for c in cells {
+        match c {
+          @types.Scalar::Date(v) => b.push_i64(v, true)
+          _ => b.push_i64(0L, false)
+        }
+      }
+      b.finish()
+    }
+    @types.DataType::Timestamp => {
+      let b = ColumnBuilder::new_i64(probe, n)
+      for c in cells {
+        match c {
+          @types.Scalar::Timestamp(v) => b.push_i64(v, true)
+          _ => b.push_i64(0L, false)
+        }
+      }
+      b.finish()
+    }
+    @types.DataType::Decimal => {
+      let b = ColumnBuilder::new_decimal(n)
+      for c in cells {
+        match c {
+          @types.Scalar::Decimal(v) => b.push_decimal(v, true)
+          _ => b.push_decimal(@types.Dec128::nan(), false)
+        }
+      }
+      b.finish()
+    }
+    @types.DataType::Duration => {
+      let b = ColumnBuilder::new_i64(probe, n)
+      for c in cells {
+        match c {
+          @types.Scalar::Duration(v) => b.push_i64(v, true)
+          _ => b.push_i64(0L, false)
+        }
+      }
+      b.finish()
+    }
     @types.DataType::Null =>
       raise @types.DataError::Unsupported(
         "cannot build a column of dtype Null: \{name}",
@@ -629,11 +708,13 @@ pub fn storage_get_total(
 // ── Sub-views ─────────────────────────────────────────────────────────
 
 ///|
-/// Total `[start, end)` slice — the raw sub-range core. Copies the row data
-/// and takes a zero-copy validity view (`Bitmap::slice_view`). The caller
-/// must guarantee `0 <= start <= end <= len`;
-/// `ColumnStorage::slice_total` clamps before delegating, so this never
-/// reads out of bounds.
+/// Total `[start, end)` slice — the raw sub-range core. Fixed-width buffers
+/// (`I64` / `F64` / `Bool` / `Dec`) and the validity bitmap become zero-copy
+/// views (`ArrayView::clamped_view` / `Bitmap::slice_view`); the UTF-8 buffer
+/// shares its value bytes and rebuilds only the offsets window, and nested
+/// columns keep their own slice contract. The caller must guarantee
+/// `0 <= start <= end <= len`; `ColumnStorage::slice_total` clamps before
+/// delegating, so this never reads out of bounds.
 fn BuiltinColumn::slice_unchecked(
   self : BuiltinColumn,
   start : Int32,
@@ -641,11 +722,11 @@ fn BuiltinColumn::slice_unchecked(
 ) -> BuiltinColumn {
   let n = end - start
   let data_out : ColumnData = match self.data {
-    I64(a) => I64(Array::makei(n, i => a[start + i]))
-    F64(a) => F64(Array::makei(n, i => a[start + i]))
-    Bool(a) => Bool(Array::makei(n, i => a[start + i]))
+    I64(a) => I64(a.clamped_view(start~, end~))
+    F64(a) => F64(a.clamped_view(start~, end~))
+    Bool(a) => Bool(a.clamped_view(start~, end~))
     Utf8(a) => Utf8(a.slice_view(start, n))
-    Dec(a) => Dec(Array::makei(n, i => a[start + i]))
+    Dec(a) => Dec(a.clamped_view(start~, end~))
     List(a) => List(a.slice_view(start, n))
     Struct(a) => Struct(a.slice_view(start, n))
   }

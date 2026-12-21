@@ -149,6 +149,18 @@ test "from_scalars refuses a foreign cell on every dtype arm" {
       ),
     ),
   )
+  assert_eq(
+    foreign(@types.DataType::Decimal, @types.Scalar::Int(1)),
+    Err(
+      @types.DataError::TypeMismatch(
+        @types.TypeMismatchDetail::Expected(
+          @types.DataType::Decimal,
+          @types.DataType::Int,
+          "x",
+        ),
+      ),
+    ),
+  )
 }
 
 ///|

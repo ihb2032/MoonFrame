@@ -57,16 +57,15 @@ materializes back onto the general `Builtin` backend.
 
 ## Slicing
 
-`slice` / `head` / `tail` (and `DataFrame::slice`) copy the sliced row data
-into a fresh buffer but share the parent's validity bitmap as a zero-copy
-view, advancing the bitmap `offset` instead of repacking it (a `Numeric`
-column carries no bitmap, so only its data is copied, and an all-valid
-`Numeric` sub-range stays `Numeric`). So the *validity* is zero-copy, not the
-column: a slice's row data is a fresh buffer except a String column's
-immutable UTF-8 value bytes, which the slice view shares while it rebuilds
-only the offsets window. Equality is logical: a slice
-compares equal to a freshly built column with the same cells, regardless of the
-shared bitmap's `offset`.
+`slice` / `head` / `tail` (and `DataFrame::slice`) are zero-copy views for
+fixed-width columns: the `Int` / `Float` / `Bool` / `Decimal` data buffer and
+the validity bitmap both become `O(1)` views of the parent, advancing the
+bitmap `offset` instead of repacking it or copying values (an all-valid
+`Numeric` sub-range stays `Numeric` with no bitmap at all). A String column
+shares its immutable UTF-8 value bytes while rebuilding only the offsets
+window; nested columns keep their own slice contract. Equality is logical: a
+slice compares equal to a freshly built column with the same cells, regardless
+of the shared buffers' offsets.
 
 ## Operation complexity
 

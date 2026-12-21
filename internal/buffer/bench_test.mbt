@@ -17,6 +17,14 @@ fn count_valid_bits(bm : Bitmap, n : Int32) -> Int32 {
 }
 
 ///|
+/// Count the valid slots through the set-bit visitor.
+fn count_visited_bits(bm : Bitmap) -> Int32 {
+  let mut count = 0
+  bm.for_each_set_bit(_ => count = count + 1)
+  count
+}
+
+///|
 /// Sum the UTF-16 lengths of every decoded cell — a consumer that reads the
 /// buffer through `get` one cell at a time.
 fn sum_decoded_lengths(a : Utf8Array, n : Int32) -> Int32 {
@@ -50,6 +58,10 @@ test "bitmap operations @ 1M" (b : @bench.T) {
     }
   })
   let bm = Bitmap::from_options(opts)
+  let bm_b = Bitmap::from_options(
+    Array::makei(n, i => if i % 5 == 0 { None } else { Some(i) }),
+  )
+  let selected = Array::make(bm.count_ones(), 0)
   let view = bm.slice_view(3, n - 3)
   let idx = Array::makei(n / 2, i => i * 7 % n)
   b.bench(name="bitmap/all_valid/1000000", () => b.keep(Bitmap::all_valid(n)))
@@ -62,12 +74,27 @@ test "bitmap operations @ 1M" (b : @bench.T) {
   b.bench(name="bitmap/null_count/unaligned/999997", () => {
     b.keep(view.null_count())
   })
+  b.bench(name="bitmap/count_ones/1000000", () => b.keep(bm.count_ones()))
   b.bench(name="bitmap/to_bools/aligned/1000000", () => b.keep(bm.to_bools()))
   b.bench(name="bitmap/to_bools/unaligned/999997", () => b.keep(view.to_bools()))
   b.bench(name="bitmap/is_valid_total/1000000", () => {
     b.keep(count_valid_bits(bm, n))
   })
+  b.bench(name="bitmap/for_each_set_bit/1000000", () => {
+    b.keep(count_visited_bits(bm))
+  })
+  b.bench(name="bitmap/selected_indices_into/666666", () => {
+    b.keep(bm.selected_indices_into(selected))
+  })
   b.bench(name="bitmap/take_view/500000", () => b.keep(bm.take_view(idx)))
+  b.bench(name="bitmap/and_with/1000000", () => {
+    b.keep(bm.and_with(bm_b) catch { _ => bm })
+  })
+  b.bench(name="bitmap/or/1000000", () => b.keep(bm.or(bm_b) catch { _ => bm }))
+  b.bench(name="bitmap/and_not/1000000", () => {
+    b.keep(bm.and_not(bm_b) catch { _ => bm })
+  })
+  b.bench(name="bitmap/not/1000000", () => b.keep(bm.not()))
 }
 
 ///|

@@ -293,13 +293,14 @@ pub fn ColumnStorage::get(
 
 ///|
 /// Total `[start, end)` slice — the one slice entry the storage layer has.
-/// Keeps the backend and shares the validity buffer (zero-copy view) on the
-/// `Builtin` arm, with out-of-range bounds clamped into `[0, len]` (and
-/// `end` lifted to at least `start`) so it never aborts on a stray index.
-/// Every caller — the window verbs `head` / `tail` / `slice` — saturates its
-/// window against the frame height before reaching here, so the clamp is a
-/// no-op for all of them, while keeping this public entry abort-free for
-/// any other caller (`feedback_lib_no_abort`).
+/// Keeps the backend and returns zero-copy views on both arms: the `Builtin`
+/// arm shares its data buffer and validity bitmap, and the `Numeric` arm
+/// shares its data buffer (an all-valid column stays all-valid). Out-of-range
+/// bounds clamp into `[0, len]` (and `end` is lifted to at least `start`) so
+/// it never aborts on a stray index. Every caller — the window verbs `head` /
+/// `tail` / `slice` — saturates its window against the frame height before
+/// reaching here, so the clamp is a no-op for all of them, while keeping this
+/// public entry abort-free for any other caller (`feedback_lib_no_abort`).
 pub fn ColumnStorage::slice_total(
   self : ColumnStorage,
   start : Int32,
@@ -311,20 +312,18 @@ pub fn ColumnStorage::slice_total(
   let e = if e0 < s { s } else { e0 }
   match self {
     Builtin(c) => Builtin(c.slice_unchecked(s, e))
-    Numeric(c) => {
-      // The raw sub-range copy — no bitmap to repack, the construction win
-      // of a Numeric slice (an all-valid column stays all-valid). `s` / `e`
-      // are already clamped to `[0, len]` with `s <= e`.
-      let n = e - s
+    Numeric(c) =>
+      // The raw sub-range view — no data copy and no bitmap to repack (an
+      // all-valid column stays all-valid). `s` / `e` are already clamped to
+      // `[0, len]` with `s <= e`.
       Numeric({
         data: match c.data {
           NumericData::Int(a) =>
-            NumericData::Int(Array::makei(n, i => a[s + i]))
+            NumericData::Int(a.clamped_view(start=s, end=e))
           NumericData::Float(a) =>
-            NumericData::Float(Array::makei(n, i => a[s + i]))
+            NumericData::Float(a.clamped_view(start=s, end=e))
         },
       })
-    }
   }
 }
 

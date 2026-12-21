@@ -708,11 +708,13 @@ pub fn storage_get_total(
 // ── Sub-views ─────────────────────────────────────────────────────────
 
 ///|
-/// Total `[start, end)` slice — the raw sub-range core. Copies the row data
-/// and takes a zero-copy validity view (`Bitmap::slice_view`). The caller
-/// must guarantee `0 <= start <= end <= len`;
-/// `ColumnStorage::slice_total` clamps before delegating, so this never
-/// reads out of bounds.
+/// Total `[start, end)` slice — the raw sub-range core. Fixed-width buffers
+/// (`I64` / `F64` / `Bool` / `Dec`) and the validity bitmap become zero-copy
+/// views (`ArrayView::clamped_view` / `Bitmap::slice_view`); the UTF-8 buffer
+/// shares its value bytes and rebuilds only the offsets window, and nested
+/// columns keep their own slice contract. The caller must guarantee
+/// `0 <= start <= end <= len`; `ColumnStorage::slice_total` clamps before
+/// delegating, so this never reads out of bounds.
 fn BuiltinColumn::slice_unchecked(
   self : BuiltinColumn,
   start : Int32,
@@ -720,11 +722,11 @@ fn BuiltinColumn::slice_unchecked(
 ) -> BuiltinColumn {
   let n = end - start
   let data_out : ColumnData = match self.data {
-    I64(a) => I64(Array::makei(n, i => a[start + i]))
-    F64(a) => F64(Array::makei(n, i => a[start + i]))
-    Bool(a) => Bool(Array::makei(n, i => a[start + i]))
+    I64(a) => I64(a.clamped_view(start~, end~))
+    F64(a) => F64(a.clamped_view(start~, end~))
+    Bool(a) => Bool(a.clamped_view(start~, end~))
     Utf8(a) => Utf8(a.slice_view(start, n))
-    Dec(a) => Dec(Array::makei(n, i => a[start + i]))
+    Dec(a) => Dec(a.clamped_view(start~, end~))
     List(a) => List(a.slice_view(start, n))
     Struct(a) => Struct(a.slice_view(start, n))
   }

@@ -52,9 +52,9 @@ fn eval_logic(
           for i in 0..<n {
             let lvalid = @buffer.Bitmap::is_valid_total(lv, i)
             let rvalid = @buffer.Bitmap::is_valid_total(rv, i)
-            if (lvalid && !a[i]) || (rvalid && !b[i]) {
+            if (lvalid && !a.unsafe_get(i)) || (rvalid && !b.unsafe_get(i)) {
               @column.ColumnBuilder::push_bool(builder, false, true)
-            } else if lvalid && rvalid && a[i] && b[i] {
+            } else if lvalid && rvalid && a.unsafe_get(i) && b.unsafe_get(i) {
               @column.ColumnBuilder::push_bool(builder, true, true)
             } else {
               @column.ColumnBuilder::push_bool(builder, false, false)
@@ -64,9 +64,9 @@ fn eval_logic(
           for i in 0..<n {
             let lvalid = @buffer.Bitmap::is_valid_total(lv, i)
             let rvalid = @buffer.Bitmap::is_valid_total(rv, i)
-            if (lvalid && a[i]) || (rvalid && b[i]) {
+            if (lvalid && a.unsafe_get(i)) || (rvalid && b.unsafe_get(i)) {
               @column.ColumnBuilder::push_bool(builder, true, true)
-            } else if lvalid && rvalid && !a[i] && !b[i] {
+            } else if lvalid && rvalid && !a.unsafe_get(i) && !b.unsafe_get(i) {
               @column.ColumnBuilder::push_bool(builder, false, true)
             } else {
               @column.ColumnBuilder::push_bool(builder, false, false)
@@ -119,7 +119,7 @@ fn eval_not(operand : Series) -> Series raise @types.DataError {
         @column.ColumnBuilder::push_bool(
           builder,
           if present {
-            !a[i]
+            !a.unsafe_get(i)
           } else {
             false
           },

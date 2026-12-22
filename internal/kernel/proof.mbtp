@@ -1,0 +1,6 @@
+///|
+/// The overlap length `min_len` returns: never above either operand length
+/// and equal to one of them.
+predicate min_len_ok(a : Int32, b : Int32, res : Int32) {
+  res <= a && res <= b && (res == a || res == b)
+}

@@ -36,7 +36,12 @@ using @series {type Series, scalars_to_series}
 ///|
 /// Shorter of two lengths — the overlap a direct decimal kernel call reads
 /// when one operand is shorter.
-fn min_len(a : Int32, b : Int32) -> Int32 {
+fn min_len(
+  a : Int32,
+  b : Int32,
+) -> Int32 where {
+  proof_ensure: res => min_len_ok(a, b, res),
+} {
   if a < b {
     a
   } else {

@@ -130,7 +130,7 @@ fn try_fast_is_in(
       for i in 0..<n {
         let present = @buffer.Bitmap::is_valid_total(valid, i)
         let verdict = if present {
-          if data[i] {
+          if data.unsafe_get(i) {
             has_true
           } else {
             has_false
@@ -167,8 +167,14 @@ fn try_fast_is_in(
       for i in 0..<n {
         let present = @buffer.Bitmap::is_valid_total(valid, i)
         let verdict = present &&
-          !data[i].is_nan() &&
-          set.contains(if data[i] == 0.0 { 0.0 } else { data[i] })
+          !data.unsafe_get(i).is_nan() &&
+          set.contains(
+            if data.unsafe_get(i) == 0.0 {
+              0.0
+            } else {
+              data.unsafe_get(i)
+            },
+          )
         @column.ColumnBuilder::push_bool(builder, verdict, present)
       }
       Some(Series::from_builder(name, builder))
@@ -212,8 +218,8 @@ fn try_fast_is_in(
       for i in 0..<n {
         let present = @buffer.Bitmap::is_valid_total(valid, i)
         let verdict = present &&
-          !data[i].is_nan() &&
-          set.contains(@series.dec_key_string(data[i]))
+          !data.unsafe_get(i).is_nan() &&
+          set.contains(@series.dec_key_string(data.unsafe_get(i)))
         @column.ColumnBuilder::push_bool(builder, verdict, present)
       }
       Some(Series::from_builder(name, builder))
@@ -252,7 +258,7 @@ fn[T : Eq + Hash] hash_set_is_in(
     let present = @buffer.Bitmap::is_valid_total(valid, i)
     @column.ColumnBuilder::push_bool(
       builder,
-      present && set.contains(data[i]),
+      present && set.contains(data.unsafe_get(i)),
       present,
     )
   }

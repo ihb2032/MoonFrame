@@ -165,6 +165,19 @@ pub fn Bitmap::null_count(self : Bitmap) -> Int32 {
 }
 
 ///|
+/// Whether every slot in the logical window is valid (no null bits). An
+/// all-valid bitmap answers from its marker in `O(1)` without touching any
+/// word array; a concrete bitmap falls back to `null_count() == 0`, which is
+/// allocation-free.
+pub fn Bitmap::is_all_valid(self : Bitmap) -> Bool {
+  if self.all_valid {
+    true
+  } else {
+    self.null_count() == 0
+  }
+}
+
+///|
 /// Materialise the validity mask as a dense `Array[Bool]` (`true = valid`),
 /// one entry per logical slot in `[0, len)`.
 ///

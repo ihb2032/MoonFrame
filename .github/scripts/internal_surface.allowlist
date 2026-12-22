@@ -29,7 +29,6 @@ internal/column/SelectionVector::to_indices — selection-to-row-map materialisa
 # Utf8 byte-view primitives introduced with the string-buffer rewrite: the
 # kernel string operators, row hashing and ordering consume them.
 internal/buffer/Utf8Array::from_parts_unchecked — zero-copy byte-part constructor for decoders and byte-producing string kernels
-internal/buffer/Utf8Array::is_ascii_range — cell ASCII probe for the string-kernel ASCII fast path
 
 # Row-hash core introduced for the group_by / join rowhash rewrite: the
 # next points consume these symbols.

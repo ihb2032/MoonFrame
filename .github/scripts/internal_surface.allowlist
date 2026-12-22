@@ -34,7 +34,6 @@ internal/buffer/Utf8Array::is_ascii_range — cell ASCII probe for the string-ke
 
 # Row-hash core introduced for the group_by / join rowhash rewrite: the
 # next points consume these symbols.
-internal/rowhash/RowTable::probe — looks up a probe row by key
 internal/rowhash/RowTable::probe_with_hash — looks up a probe row with a batched row hash
 internal/rowhash/GroupIndex::build — builds member chains from group ids
 internal/rowhash/row_hashes — batched columnar row hashes

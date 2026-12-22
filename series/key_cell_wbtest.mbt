@@ -27,3 +27,18 @@ test "key_cell normalises each Scalar variant" {
 test "a Duration cell keys by its raw microsecond span" {
   assert_true(key_cell(@types.Scalar::Duration(61L)) == KInt(61L))
 }
+
+///|
+test "key_cells keys a decimal buffer and KeyCell::is_null spots the null bucket" {
+  let s = Series::from_decimals("d", [
+    Some(@types.Dec128::of_int64_scale(150L, scale=2)),
+    Some(@types.Dec128::nan()),
+    None,
+  ])
+  let keys = s.key_cells()
+  assert_true(keys[0] == KDec("1.5"))
+  assert_true(keys[1] == KNaN)
+  assert_true(keys[2] == KNull)
+  assert_true(KNull.is_null())
+  assert_false(KInt(1).is_null())
+}

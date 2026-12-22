@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub fn row_has_null(ArrayView[@series.Series], Int32) -> Bool
+
 pub fn row_hash(ArrayView[@series.Series], Int32) -> UInt64
 
 pub fn row_hashes(ArrayView[@series.Series], Int32) -> FixedArray[UInt64]

@@ -9,28 +9,27 @@
 // its helpers under the record contract `JoinOptions` owns.
 
 ///|
-/// Index a frame's rows by composite join key: maps each non-null key tuple
-/// to the ascending list of row indices that carry it. A row whose key has
-/// any null cell is unmatchable (`join_row_key` returns `None`), so it is
-/// never indexed. Shared by every `how` so the null-key skip and the
-/// bucket-append convention live in one place; bucket order is ascending
-/// because the row index only grows. Total.
-fn index_by_join_key(
-  key_cells : Array[Array[KeyCell]],
-  n : Int32,
-) -> Map[Array[KeyCell], Array[Int32]] {
-  let index : Map[Array[KeyCell], Array[Int32]] = Map([])
-  for i in 0..<n {
-    match join_row_key(key_cells, i) {
-      Some(k) =>
-        match index.get(k) {
-          Some(rows) => rows.push(i)
-          None => index[k] = [i]
-        }
-      None => ()
-    }
+/// Probe `row` of the key columns `keys` against a built row table and its
+/// group chains. A row with any null key cell matches nothing; a non-null
+/// row looks up its group with the row table's canonical equality and, when
+/// found, `buf` is filled with that group's ascending build rows. Returns
+/// whether a match exists.
+fn probe_group(
+  table : @rowhash.RowTable,
+  index : @rowhash.GroupIndex,
+  keys : ArrayView[@series.Series],
+  row : Int32,
+  buf : Array[Int32],
+) -> Bool {
+  if @rowhash.row_has_null(keys, row) {
+    return false
   }
-  index
+  let gid = table.probe(keys, row)
+  if gid < 0 {
+    return false
+  }
+  fill_group_rows(index, gid, buf)
+  true
 }
 
 ///|
@@ -50,9 +49,9 @@ fn index_by_join_key(
 /// Reading back what an options value carries is `on_keys()` /
 /// `left_keys()` / `right_keys()`, each returning a copy.
 ///
-/// Two rows match when every key holds an equal value, using the same
-/// composite-`KeyCell`-tuple encoding `group_by` uses; the tuple is
-/// structurally injective across key columns. The one deliberate difference
+/// Two rows match when every key holds an equal value, under the same
+/// per-column normalization `group_by` keys on (the row table hashes and
+/// compares each key column directly). The one deliberate difference
 /// from `group_by`: a **null** key
 /// cell matches **nothing** (`null != null`) —
 /// such an unmatched row is dropped by `Inner` and kept (with the other
@@ -130,8 +129,8 @@ fn index_by_join_key(
 /// - `TypeMismatch(detail)` — a key's left and right dtypes differ, or a
 ///   derived key's own dtypes don't unify. The per-key dtype equality is
 ///   the key encoding's requirement, not a comparison claim (the comparison
-///   kernel equates any two numerics): a join key hashes through `KeyCell`,
-///   whose `KInt` and `KFloat` spellings never equate, so a mixed-dtype key
+///   kernel equates any two numerics): a join key hashes through the row table,
+///   whose per-dtype cell hash never equates an Int and a Float, so a mixed-dtype key
 ///   pair would silently match nothing even at equal values — the check
 ///   makes that loud and names the cast. Reported on the first such key, in
 ///   key order.
@@ -193,20 +192,17 @@ fn DataFrame::plan_join_rows(
   match options.how {
     Semi | Anti => {
       // The existence filters: probe each left row's key against the right
-      // frame's index and plan the row into `left_rows` alone — kept under
-      // `Semi`, absent under `Anti` (a null left key matches nothing, so it
-      // lands in `Anti`). `right_rows` stays empty: the assembly above
+      // frame's row table and plan the row into `left_rows` alone — kept
+      // under `Semi`, absent under `Anti` (a null left key matches nothing,
+      // so it lands in `Anti`). `right_rows` stays empty: the assembly above
       // gathers the left frame by itself.
       let want_match = options.how is Semi
-      let (left_key_scalars, right_key_scalars) = self.resolve_join_keys(
-        other, options,
-      )
-      let right_index = index_by_join_key(right_key_scalars, other.nrows())
+      let (left_keys, right_keys) = self.resolve_join_keys(other, options)
+      let table = @rowhash.RowTable::build(right_keys, other.nrows())
+      let index = table.group_index()
+      let buf : Array[Int32] = []
       for i in 0..<self.nrows() {
-        let matched = join_row_key(left_key_scalars, i).bind(k => {
-            right_index.get(k)
-          })
-          is Some(_)
+        let matched = probe_group(table, index, left_keys, i, buf)
         if matched == want_match {
           left_rows.push(i)
         }
@@ -230,86 +226,106 @@ fn DataFrame::plan_join_rows(
       }
     }
     Right => {
-      // Mirror of `Left`: hash the LEFT frame by key, then probe it with
-      // each right row in order. The row set is every right row — its left
-      // matches (in ascending left-row order), else the right row alone with
-      // null left columns. The output leads with the right columns and the
-      // left non-key columns follow, a clashing left one suffixed — the
-      // column layout the left join's own mirror gives (see
+      // Mirror of `Left`: build the LEFT frame's row table by key, then
+      // probe it with each right row in order. The row set is every right
+      // row — its left matches (in ascending left-row order), else the right
+      // row alone with null left columns. The output leads with the right
+      // columns and the left non-key columns follow, a clashing left one
+      // suffixed — the column layout the left join's own mirror gives (see
       // `assemble_join_output`).
-      let (left_key_scalars, right_key_scalars) = self.resolve_join_keys(
-        other, options,
-      )
-      // Hash the left frame: composite key -> ascending matching left rows
-      // (null-key rows unmatchable, so never indexed).
-      let left_index = index_by_join_key(left_key_scalars, self.nrows())
-      // Probe each right row in order. A null right key (`None`) and a key
-      // with no left entry are the same case: no match, keep the right row
-      // with null left columns.
+      let (left_keys, right_keys) = self.resolve_join_keys(other, options)
+      let table = @rowhash.RowTable::build(left_keys, self.nrows())
+      let index = table.group_index()
+      let buf : Array[Int32] = []
       for j in 0..<other.nrows() {
-        let matches = join_row_key(right_key_scalars, j).bind(k => {
-          left_index.get(k)
-        })
-        match matches {
-          Some(rows) =>
-            for i in rows {
-              left_rows.push(i)
-              right_rows.push(j)
-            }
-          None => {
-            left_rows.push(-1)
+        if probe_group(table, index, right_keys, j, buf) {
+          for i in buf {
+            left_rows.push(i)
             right_rows.push(j)
           }
+        } else {
+          left_rows.push(-1)
+          right_rows.push(j)
         }
       }
     }
     Inner | Left | Outer => {
-      let (left_key_scalars, right_key_scalars) = self.resolve_join_keys(
-        other, options,
-      )
-      // Hash the right frame: composite key -> ascending matching right rows
-      // (null-key rows unmatchable, so never indexed).
-      let right_index = index_by_join_key(right_key_scalars, other.nrows())
+      let (left_keys, right_keys) = self.resolve_join_keys(other, options)
+      let ln = self.nrows()
+      let rn = other.nrows()
+      // An inner join builds the smaller side's row table. Building the
+      // left side probes right rows in right order, so the matched pairs
+      // are counting-sorted back into left-major order (left rows
+      // ascending, each group's right matches ascending) — the exact
+      // output order the right-built path produces.
+      if options.how is Inner && ln < rn {
+        let table = @rowhash.RowTable::build(left_keys, ln)
+        let index = table.group_index()
+        let buf : Array[Int32] = []
+        let pair_left : Array[Int32] = []
+        let pair_right : Array[Int32] = []
+        let counts = FixedArray::make(ln, 0)
+        for j in 0..<rn {
+          if probe_group(table, index, right_keys, j, buf) {
+            for i in buf {
+              pair_left.push(i)
+              pair_right.push(j)
+              counts.unsafe_set(i, counts.unsafe_get(i) + 1)
+            }
+          }
+        }
+        let total = pair_left.length()
+        let cursor = FixedArray::make(ln, 0)
+        let mut running = 0
+        for i in 0..<ln {
+          cursor.unsafe_set(i, running)
+          running = running + counts.unsafe_get(i)
+        }
+        let out_left : Array[Int32] = Array::make(total, 0)
+        let out_right : Array[Int32] = Array::make(total, 0)
+        for k in 0..<total {
+          let i = pair_left[k]
+          let pos = cursor.unsafe_get(i)
+          out_left.unsafe_set(pos, i)
+          out_right.unsafe_set(pos, pair_right[k])
+          cursor.unsafe_set(i, pos + 1)
+        }
+        return (
+          FixedArray::from_array(out_left.exact_view()),
+          FixedArray::from_array(out_right.exact_view()),
+        )
+      }
+      // Build the right frame's row table: probe each left row in order.
       // `Left` / `Outer` keep an unmatched left row (null right); `Inner`
       // drops it. `Outer` additionally appends the unmatched right rows.
-      // The alternatives the outer match already ruled out (`Right` and the
-      // semi-join pair) never reach this arm.
+      let table = @rowhash.RowTable::build(right_keys, rn)
+      let index = table.group_index()
       let keep_unmatched_left = options.how is Left || options.how is Outer
       let emit_unmatched_right = options.how is Outer
-      // Track which right rows were paired, so `Outer` can emit the rest.
-      // Only `Outer` reads this, so `Inner` / `Left` skip both the buffer and
-      // the per-match write below.
       let right_matched = if emit_unmatched_right {
-        Array::make(other.nrows(), false)
+        Array::make(rn, false)
       } else {
         []
       }
-      // Probe each left row in order. A null left key (`None`) and a key
-      // with no right entry are the same case: no match.
-      for i in 0..<self.nrows() {
-        let matches = join_row_key(left_key_scalars, i).bind(k => {
-          right_index.get(k)
-        })
-        match matches {
-          Some(rows) =>
-            for j in rows {
-              left_rows.push(i)
-              right_rows.push(j)
-              if emit_unmatched_right {
-                right_matched[j] = true
-              }
+      let buf : Array[Int32] = []
+      for i in 0..<ln {
+        if probe_group(table, index, left_keys, i, buf) {
+          for j in buf {
+            left_rows.push(i)
+            right_rows.push(j)
+            if emit_unmatched_right {
+              right_matched[j] = true
             }
-          None =>
-            if keep_unmatched_left {
-              left_rows.push(i)
-              right_rows.push(-1)
-            }
+          }
+        } else if keep_unmatched_left {
+          left_rows.push(i)
+          right_rows.push(-1)
         }
       }
       // Full outer: append every right row that never paired, in right-row
       // order, with null left columns.
       if emit_unmatched_right {
-        for j in 0..<other.nrows() {
+        for j in 0..<rn {
           if !right_matched[j] {
             left_rows.push(-1)
             right_rows.push(j)
@@ -362,10 +378,11 @@ fn DataFrame::assemble_join_output(
   } else {
     false
   }
-  let on_set : Map[String, Unit] = Map([])
+  let on_set : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   if coalesce_names is Some(names) {
     for k in names {
-      on_set[k] = ()
+      ignore(on_set.insert(k))
     }
   }
   let out_cols : Array[Series] = []
@@ -431,13 +448,14 @@ fn emit_join_columns(
   lead_rows : FixedArray[Int32],
   follow_rows : FixedArray[Int32],
   coalesce : Bool,
-  on_set : Map[String, Unit],
+  on_set : @flat_map.FlatHashSet[String],
   suffix : String,
   out_cols : Array[Series],
 ) -> Unit raise @types.DataError {
-  let lead_names : Map[String, Unit] = Map([])
+  let lead_names : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   for n in lead.columns() {
-    lead_names[n] = ()
+    ignore(lead_names.insert(n))
   }
   for col in lead.column_series() {
     if coalesce && on_set.contains(col.name()) {
@@ -478,11 +496,10 @@ fn emit_join_columns(
 /// or the paired `left_on` / `right_on`), evaluates each over its own frame
 /// (broadcasting a length-1 key up to frame height, like `sort` /
 /// `group_by`), checks the left and right dtypes agree per key — the key
-/// encoding's requirement, not a comparison claim: keys match through the
-/// `KeyCell` map, where an `Int` cell and a `Float` cell never equate, so a
+/// table's requirement, not a comparison claim: the row table's per-dtype
+/// cell hashing never equates an `Int` cell and a `Float` cell, so a
 /// mixed-dtype key would silently match nothing — and returns the per-key
-/// left and right cell
-/// vectors (`key_cells`, total — callers index by plain `[i]`). Shared by
+/// left and right key columns. Shared by
 /// the `Right`, `Semi` / `Anti`, and `Inner` / `Left` / `Outer` row planners.
 ///
 /// Raises:
@@ -511,7 +528,7 @@ fn DataFrame::resolve_join_keys(
   self : DataFrame,
   right : DataFrame,
   options : JoinOptions,
-) -> (Array[Array[KeyCell]], Array[Array[KeyCell]]) raise @types.DataError {
+) -> (Array[Series], Array[Series]) raise @types.DataError {
   let (left_exprs, right_exprs) = options.join_key_exprs()
   if left_exprs.is_empty() {
     raise @types.DataError::InvalidOperation(
@@ -522,8 +539,8 @@ fn DataFrame::resolve_join_keys(
   let rn = right.nrows()
   let lscope = identity_scope(ln)
   let rscope = identity_scope(rn)
-  let left_key_scalars : Array[Array[KeyCell]] = []
-  let right_key_scalars : Array[Array[KeyCell]] = []
+  let left_key_columns : Array[Series] = []
+  let right_key_columns : Array[Series] = []
   // The running `seen` set raises `DuplicateColumn` at a bare-`col` key
   // repeated by name — before that key is evaluated a second time — so an `on`
   // join matches `group_by`'s "no duplicate keys" contract instead of silently
@@ -541,14 +558,15 @@ fn DataFrame::resolve_join_keys(
   // `ColumnNotFound` at its first appearance (its own evaluation fails before
   // the repeat is reached).
   let dedup = options.left_on.is_empty()
-  let seen : Map[String, Unit] = Map([])
+  let seen : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
   for i in 0..<left_exprs.length() {
     let name = left_exprs[i].output_name()
     if dedup && left_exprs[i].node() is @ir.ExprNode::Col(_) {
       if seen.contains(name) {
         raise @types.DataError::DuplicateColumn(name)
       }
-      seen[name] = ()
+      ignore(seen.insert(name))
     }
     let lcol = @kernel.broadcast_series(
       eval_expr(left_exprs[i], self, lscope),
@@ -567,8 +585,8 @@ fn DataFrame::resolve_join_keys(
         "join key \"\{name}\" (left) / \"\{right_exprs[i].output_name()}\" (right)"
       }
       // The remedy names the real reason a mixed pair cannot join: keys
-      // match through the `KeyCell` hash map, whose `KInt` / `KFloat`
-      // spellings never equate, so a pair the comparison kernel would
+      // match through the row table, whose per-dtype cell hashing never equates
+      // an Int and a Float, so a pair the comparison kernel would
       // equate (any two numerics — see `comparable_with`) still matches
       // nothing.
       raise @types.DataError::TypeMismatch(
@@ -577,10 +595,10 @@ fn DataFrame::resolve_join_keys(
         ),
       )
     }
-    left_key_scalars.push(lcol.key_cells())
-    right_key_scalars.push(rcol.key_cells())
+    left_key_columns.push(lcol)
+    right_key_columns.push(rcol)
   }
-  (left_key_scalars, right_key_scalars)
+  (left_key_columns, right_key_columns)
 }
 
 ///|

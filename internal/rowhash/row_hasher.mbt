@@ -339,6 +339,19 @@ pub fn row_hashes(
 }
 
 ///|
+/// Whether any key cell of `row` is null — the join key's unmatchable
+/// test (`null != null`), checked straight off the key columns' validity
+/// bitmaps before probing the row table.
+pub fn row_has_null(keys : ArrayView[@series.Series], row : Int32) -> Bool {
+  for key in keys {
+    if !@buffer.Bitmap::is_valid_total(key.storage().validity(), row) {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// One row's combined hash, using the same column order and mixing as
 /// `row_hashes` so a single probe row hashes like the build rows.
 pub fn row_hash(keys : ArrayView[@series.Series], row : Int32) -> UInt64 {

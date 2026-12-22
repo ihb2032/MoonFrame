@@ -17,9 +17,8 @@
 // Every one of them hands back a `Series`, a freshly built array, or a
 // scalar — never a live column's own buffer. That is the boundary's real
 // content: this package decides what a verb means, and cannot reach in and
-// change what a column *is*. The two helpers that did pass a raw buffer
-// across it (`rebuild_options`' typed-array closures, and a `Bool` mask's
-// cells) are package-private to `series` now, behind `coalesce_columns` and
+// change what a column *is*. The row-rebuild loops and a `Bool` mask's cells
+// are package-private to `series` now, behind `coalesce_columns` and
 // `mask_true_indices`.
 
 ///|

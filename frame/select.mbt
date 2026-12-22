@@ -47,22 +47,34 @@ pub fn DataFrame::select(
   self : DataFrame,
   exprs : Array[@expr.Expr],
 ) -> DataFrame raise @types.DataError {
+  self.select_with_program(exprs.copy(), compile_program(exprs))
+}
+
+///|
+/// `select` over an expression program compiled once — the pipeline's stage
+/// morphs reuse it across batches.
+fn DataFrame::select_with_program(
+  self : DataFrame,
+  exprs : Array[@expr.Expr],
+  program : ExprProgram,
+) -> DataFrame raise @types.DataError {
   let scope = identity_scope(self.nrows())
   let evaluated : Array[Series] = []
   let fields : Array[@types.Field] = []
   let source_fields = self.schema.fields()
   let seen : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
   )
-  for expr in exprs {
+  let run = program.start(self, scope)
+  for i, expr in exprs {
     // The name is claimed before the expression runs — `with_columns`'s
     // order for the same list — so a duplicate surfaces as the duplicate
     // it is even when the second expression would also fail to evaluate
     // (an unknown column, say): one list, one error, either verb.
-    let (_, renamed, field) = self.claim_eval_rename(
-      expr, seen, source_fields, scope,
-    )
+    let name = claim_output_name(expr, seen)
+    let column = program.value(run, i)
+    let field = self.carried_field(source_fields, expr, column, name)
     fields.push(field)
-    evaluated.push(renamed)
+    evaluated.push(column.rename(name))
   }
   // The output height is the frame's own row count when any result is
   // frame-tall, otherwise 1 — every result is then a length-1 literal or

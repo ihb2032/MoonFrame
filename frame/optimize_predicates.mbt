@@ -281,7 +281,7 @@ fn LogicalPlan::place_filter(
   // one. (While a column-less frame was pinned to `0×0` such a predicate had
   // to be held back above the scan, or the lost row count dropped every row.)
   let mut result = if plan_is_shared(shared_rebuilt, cur) {
-    Unary(cur, Filter(predicate))
+    LogicalPlan::Unary(cur, Filter(predicate))
   } else {
     match cur {
       // Only a file source with no absorbed predicate yet takes this one in;

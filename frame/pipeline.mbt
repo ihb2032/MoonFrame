@@ -315,6 +315,28 @@ fn window_morph(op : FrameOp) -> StateMorph {
 }
 
 ///|
+/// Build one pipeline morph, precompiling the expression program of the
+/// row-local expression verbs once so every batch of a Flow span reuses the
+/// same compiled program (and its common-subexpression table).
+fn frame_op_morph(op : FrameOp) -> Morph {
+  match op {
+    Filter(predicate) => {
+      let program = compile_program([predicate])
+      Morph(df => df.filter_with_program(program))
+    }
+    Select(exprs) => {
+      let program = compile_program(exprs)
+      Morph(df => df.select_with_program(exprs, program))
+    }
+    WithColumns(exprs) => {
+      let program = compile_program(exprs)
+      Morph(df => df.with_columns_with_program(exprs, program))
+    }
+    _ => Morph(df => apply_frame_op(df, op))
+  }
+}
+
+///|
 /// Build a plan's pipeline — the tree-shaped plans `execute` hands over.
 /// Iterative over the shared post-order walk with a node-keyed memo
 /// (the memoised executor's own skeleton), so a deep plan builds
@@ -354,7 +376,7 @@ fn LogicalPlan::build_pipeline(
         let tail = below.spans.get(below.spans.length() - 1)
         let joined = match (kind, tail) {
           (Flowing, Some(Flow(runs))) => {
-            runs.push(Morph(df => apply_frame_op(df, op)))
+            runs.push(frame_op_morph(op))
             true
           }
           (Windowed, Some(StateFlow(runs))) => {
@@ -362,18 +384,16 @@ fn LogicalPlan::build_pipeline(
             true
           }
           (Blocking, Some(Block(runs))) => {
-            runs.push(Morph(df => apply_frame_op(df, op)))
+            runs.push(frame_op_morph(op))
             true
           }
           _ => false
         }
         if !joined {
           match kind {
-            Flowing =>
-              below.spans.push(Flow([Morph(df => apply_frame_op(df, op))]))
+            Flowing => below.spans.push(Flow([frame_op_morph(op)]))
             Windowed => below.spans.push(StateFlow([window_morph(op)]))
-            Blocking =>
-              below.spans.push(Block([Morph(df => apply_frame_op(df, op))]))
+            Blocking => below.spans.push(Block([frame_op_morph(op)]))
           }
         }
         below

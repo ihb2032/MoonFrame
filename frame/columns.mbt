@@ -42,6 +42,17 @@ pub fn DataFrame::with_columns(
   self : DataFrame,
   exprs : Array[@expr.Expr],
 ) -> DataFrame raise @types.DataError {
+  self.with_columns_with_program(exprs.copy(), compile_program(exprs))
+}
+
+///|
+/// `with_columns` over an expression program compiled once — the pipeline's
+/// stage morphs reuse it across batches.
+fn DataFrame::with_columns_with_program(
+  self : DataFrame,
+  exprs : Array[@expr.Expr],
+  program : ExprProgram,
+) -> DataFrame raise @types.DataError {
   // Nothing to evaluate and nothing to add: return `self` rather than
   // rebuilding an equal frame.
   if exprs.is_empty() {
@@ -60,14 +71,20 @@ pub fn DataFrame::with_columns(
   let source_fields = self.schema.fields()
   let seen : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
   )
-  for expr in exprs {
+  // One compiled expression program per stage: common pure subtrees across
+  // all `with_columns` expressions evaluate once, while results are consumed
+  // expression by expression so the name/evaluation error order matches the
+  // as-built chain.
+  let run = program.start(self, scope)
+  for i, expr in exprs {
     // The duplicate is reported before the expression is evaluated and
     // the length contract consulted — `select`'s order for the same input
     // — so a second expression that is both renamed and mis-sized answers
     // as the duplicate it is.
-    let (name, renamed, field) = self.claim_eval_rename(
-      expr, seen, source_fields, scope,
-    )
+    let name = claim_output_name(expr, seen)
+    let column = program.value(run, i)
+    let field = self.carried_field(source_fields, expr, column, name)
+    let renamed = column.rename(name)
     let renamed = @kernel.broadcast_series(renamed, n)
     // The schema's index decides overwrite-or-append: a name the frame
     // already carries replaces that column in place, a new name appends.

@@ -126,37 +126,40 @@
 ///   (`gather_series` / `try_column_to_numeric`), and this content-determined
 ///   backend is the invariant predicate pushdown relies on. `cast` follows
 ///   `Series::cast`.
+/// - **Common-subexpression evaluation**: a stage's expressions are flattened
+///   into one register program before evaluation, hash-consing every pure
+///   subtree (`Col`, `Lit` with an exact key, the arithmetic / string /
+///   positional / cast / fill / predicate nodes) across all expressions of
+///   the stage; `Map` / `MapBatches` / `Over` / `LitSeries` and literals
+///   without an exact bit key stay uncached. Operations emit in first-
+///   occurrence postorder (children left-to-right in the eager evaluation
+///   order), so the first `DataError` a failing plan raises is exactly the
+///   eager one's. Register use counts release an intermediate column back to
+///   a placeholder as soon as its last consumer has read it.
 
 ///|
-/// One step of the explicit-stack evaluator: descend into a subtree (`Eval`)
-/// or, once a node's operands sit on the value stack, apply its operator
-/// (`Apply*`). Lifting `eval_expr`'s post-order walk off the call stack lets an
-/// arbitrarily deep `Expr` evaluate without overflowing — the never-abort
-/// contract the explain introspection's tree walks also keep. `ApplyMap`
-/// carries the opaque closure and its input count so the combiner can pop that
-/// many already-evaluated operands.
-priv enum EvalStep {
-  Eval(@ir.ExprNode)
-  ApplyBinary(@ir.BinOp)
-  ApplyUnary(@ir.UnOp)
-  ApplyAgg(ReduceOp)
-  ApplyStr(@ir.StrOp)
-  ApplyPositional(@ir.PositionalOp)
-  ApplyCast(@types.DataType)
-  ApplyAlias(String)
-  ApplyTernary
-  ApplyFill(FillKind)
-  ApplyDiff(Int32)
-  // Which bounds exist, so the combiner pops exactly the values the descent
-  // pushed — an omitted side never reaches the value stack.
-  ApplyClip(Bool, Bool)
-  ApplyIsIn(ArrayView[@types.Scalar])
-  ApplyIsBetween(@types.ClosedInterval)
-  ApplyMap(
-    (Array[@types.Scalar]) -> @types.Scalar raise @types.DataError,
-    Int32,
-  )
-  ApplyMapBatches((Array[Series]) -> Series raise @types.DataError, Int32)
+/// One compiled operation in the expression DAG evaluator: the operator tag
+/// plus the registers of its operands (in evaluation order).
+priv enum EvalOp {
+  Col(String)
+  Lit(@types.Scalar)
+  LitSeries(Series)
+  Binary(@ir.BinOp)
+  Unary(@ir.UnOp)
+  Agg(ReduceOp)
+  Str(@ir.StrOp)
+  Positional(@ir.PositionalOp)
+  Cast(@types.DataType)
+  Alias(String)
+  Ternary
+  Fill(FillKind)
+  Diff(Int32)
+  Clip(Bool, Bool)
+  IsIn(ArrayView[@types.Scalar])
+  IsBetween(@types.ClosedInterval)
+  Map((Array[@types.Scalar]) -> @types.Scalar raise @types.DataError)
+  MapBatches((Array[Series]) -> Series raise @types.DataError)
+  Over(@ir.ExprNode, Array[@ir.ExprNode])
 }
 
 ///|
@@ -170,6 +173,583 @@ priv enum FillKind {
 }
 
 ///|
+/// One node of a compiled expression program: the operator and the registers
+/// of its input operands.
+priv struct EvalOpNode {
+  op : EvalOp
+  inputs : Array[Int32]
+}
+
+///|
+/// A set of expressions compiled into one linear operation sequence with
+/// ordinary common-subexpression elimination over their pure subtrees.
+/// `roots[i]` is the register holding expression `i`'s result;
+/// `initial_uses` holds each register's reference count (one per consumer
+/// operand edge plus one per root reference), copied into every run's state
+/// so the program itself stays immutable and reusable across batches.
+priv struct ExprProgram {
+  ops : Array[EvalOpNode]
+  roots : Array[Int32]
+  initial_uses : Array[Int32]
+}
+
+///|
+/// One evaluation of an `ExprProgram`: the register file (each intermediate
+/// released to the shared placeholder column as soon as its last consumer
+/// has read it), the remaining-use counts, and the current operation index.
+priv struct ExprState {
+  regs : Array[Series]
+  uses : Array[Int32]
+  mut next_op : Int32
+  placeholder : Series
+  identity_scope : Bool
+  df : DataFrame
+  scope : Array[Int32]
+}
+
+///|
+/// Build-time step of the iterative compiler: visit a node's children or
+/// emit the node once its child registers are on the id stack.
+priv enum CompileStep {
+  Visit(@ir.ExprNode)
+  Emit(@ir.ExprNode, Int32)
+}
+
+///|
+/// Serialize a string payload with a length prefix, so payload boundaries are
+/// unambiguous in a CSE key.
+fn cse_push_str(sb : StringBuilder, s : String) -> Unit {
+  sb.write_string(s.length().to_string())
+  sb.write_char(':')
+  sb.write_string(s)
+  sb.write_char(',')
+}
+
+///|
+fn cse_push_bool(sb : StringBuilder, v : Bool) -> Unit {
+  sb.write_char(if v { '1' } else { '0' })
+  sb.write_char(',')
+}
+
+///|
+fn cse_push_i32(sb : StringBuilder, v : Int32) -> Unit {
+  sb.write_string(v.to_string())
+  sb.write_char(',')
+}
+
+///|
+fn cse_push_i64(sb : StringBuilder, v : Int64) -> Unit {
+  sb.write_string(v.to_string())
+  sb.write_char(',')
+}
+
+///|
+fn cse_push_u64(sb : StringBuilder, v : UInt64) -> Unit {
+  sb.write_string(v.to_string())
+  sb.write_char(',')
+}
+
+///|
+
+///|
+/// Encode one `Scalar` literal into the key, exact for every dtype whose
+/// value has a canonical finite spelling (Float by IEEE bit pattern, so NaN
+/// payloads and signed zero stay distinct). Returns `false` — the node is
+/// left out of CSE — for a Decimal or nested literal, whose equality is a
+/// value-layer question rather than a plain bit pattern.
+fn cse_push_scalar(sb : StringBuilder, v : @types.Scalar) -> Bool {
+  match v {
+    @types.Scalar::Null => {
+      sb.write_string("null,")
+      true
+    }
+    @types.Scalar::Bool(b) => {
+      sb.write_char('b')
+      cse_push_bool(sb, b)
+      true
+    }
+    @types.Scalar::Int(i) => {
+      sb.write_char('i')
+      cse_push_i64(sb, i)
+      true
+    }
+    @types.Scalar::Float(f) => {
+      sb.write_char('f')
+      cse_push_u64(sb, f.reinterpret_as_uint64())
+      true
+    }
+    @types.Scalar::String(s) => {
+      sb.write_char('s')
+      cse_push_str(sb, s)
+      true
+    }
+    @types.Scalar::Date(v) => {
+      sb.write_char('d')
+      cse_push_i64(sb, v)
+      true
+    }
+    @types.Scalar::Timestamp(v) => {
+      sb.write_char('t')
+      cse_push_i64(sb, v)
+      true
+    }
+    @types.Scalar::Duration(v) => {
+      sb.write_char('u')
+      cse_push_i64(sb, v)
+      true
+    }
+    @types.Scalar::Decimal(_)
+    | @types.Scalar::List(_)
+    | @types.Scalar::Struct(_) => false
+  }
+}
+
+///|
+/// Append a derived-`Debug` payload's rendered representation (payload enums
+/// here are shallow and their representation is injective per variant).
+fn[T : @debug.Debug] cse_push_repr(sb : StringBuilder, value : T) -> Unit {
+  sb.write_string(@debug.render(value.to_repr(), max_depth=64))
+  sb.write_char(',')
+}
+
+///|
+/// The structural CSE key of a pure node: its operator tag, every immediate
+/// payload, and the canonical ids of its child registers (which already stand
+/// for the whole child subtrees). `None` means the node is excluded from CSE
+/// — `Map` / `MapBatches` / `Over` / `LitSeries` carry opaque or self-evaluating
+/// work, and a literal with no exact bit key makes its enclosing node unique
+/// as well because its child id is fresh.
+fn cse_key(node : @ir.ExprNode, inputs : Array[Int32]) -> String? {
+  let sb = StringBuilder()
+  match node {
+    @ir.ExprNode::Col(name) => {
+      sb.write_char('c')
+      cse_push_str(sb, name)
+    }
+    @ir.ExprNode::Lit(v) => {
+      sb.write_char('l')
+      if !cse_push_scalar(sb, v) {
+        return None
+      }
+    }
+    @ir.ExprNode::Binary(op, _, _) => {
+      sb.write_char('B')
+      cse_push_repr(sb, op)
+    }
+    @ir.ExprNode::Unary(op, _) => {
+      sb.write_char('U')
+      cse_push_repr(sb, op)
+    }
+    @ir.ExprNode::Agg(op, _) => {
+      sb.write_char('G')
+      match op {
+        @series.ReduceOp::Sum => sb.write_string("sum,")
+        @series.ReduceOp::Mean => sb.write_string("mean,")
+        @series.ReduceOp::Min => sb.write_string("min,")
+        @series.ReduceOp::Max => sb.write_string("max,")
+        @series.ReduceOp::Count => sb.write_string("count,")
+        @series.ReduceOp::Std => sb.write_string("std,")
+        @series.ReduceOp::Var => sb.write_string("var,")
+        @series.ReduceOp::Median => sb.write_string("median,")
+        @series.ReduceOp::Quantile(q, interp) => {
+          sb.write_string("quantile,")
+          cse_push_u64(sb, q.reinterpret_as_uint64())
+          cse_push_repr(sb, interp)
+        }
+        @series.ReduceOp::NUnique => sb.write_string("nunique,")
+        @series.ReduceOp::ArgMin => sb.write_string("argmin,")
+        @series.ReduceOp::ArgMax => sb.write_string("argmax,")
+        @series.ReduceOp::Mode => sb.write_string("mode,")
+        @series.ReduceOp::First => sb.write_string("first,")
+        @series.ReduceOp::Last => sb.write_string("last,")
+      }
+    }
+    @ir.ExprNode::Str(op, _) => {
+      sb.write_char('S')
+      cse_push_repr(sb, op)
+    }
+    @ir.ExprNode::Positional(op, _) => {
+      sb.write_char('P')
+      cse_push_repr(sb, op)
+    }
+    @ir.ExprNode::Cast(_, target) => {
+      sb.write_char('C')
+      cse_push_str(sb, target.to_string())
+    }
+    @ir.ExprNode::Alias(_, name) => {
+      sb.write_char('A')
+      cse_push_str(sb, name)
+    }
+    @ir.ExprNode::Ternary(_, _, _) => sb.write_string("T,")
+    @ir.ExprNode::FillNull(_, _) => sb.write_string("FN,")
+    @ir.ExprNode::FillNan(_, _) => sb.write_string("FNA,")
+    @ir.ExprNode::Diff(_, n) => {
+      sb.write_char('D')
+      cse_push_i32(sb, n)
+    }
+    @ir.ExprNode::Clip(_, lo, hi) => {
+      sb.write_char('K')
+      cse_push_bool(sb, lo is Some(_))
+      cse_push_bool(sb, hi is Some(_))
+    }
+    @ir.ExprNode::IsIn(_, members) => {
+      sb.write_char('I')
+      cse_push_i32(sb, members.length())
+      for i in 0..<members.length() {
+        if !cse_push_scalar(sb, members[i]) {
+          return None
+        }
+      }
+    }
+    @ir.ExprNode::IsBetween(_, _, _, closed) => {
+      sb.write_char('R')
+      cse_push_repr(sb, closed)
+    }
+    @ir.ExprNode::LitSeries(_)
+    | @ir.ExprNode::Map(_, _, _)
+    | @ir.ExprNode::MapBatches(_, _, _, _)
+    | @ir.ExprNode::Over(_, _) => return None
+  }
+  sb.write_char('#')
+  cse_push_i32(sb, inputs.length())
+  for id in inputs {
+    cse_push_i32(sb, id)
+  }
+  Some(sb.to_string())
+}
+
+///|
+/// The operation tag for one AST node — exhaustive over the closed node set,
+/// so a new variant fails compilation until both the compiler and this mapping
+/// carry it.
+fn eval_op_of_node(node : @ir.ExprNode) -> EvalOp {
+  match node {
+    @ir.ExprNode::Col(name) => EvalOp::Col(name)
+    @ir.ExprNode::Lit(v) => EvalOp::Lit(v)
+    @ir.ExprNode::LitSeries(s) => EvalOp::LitSeries(s)
+    @ir.ExprNode::Binary(op, _, _) => EvalOp::Binary(op)
+    @ir.ExprNode::Unary(op, _) => EvalOp::Unary(op)
+    @ir.ExprNode::Agg(op, _) => EvalOp::Agg(op)
+    @ir.ExprNode::Str(op, _) => EvalOp::Str(op)
+    @ir.ExprNode::Positional(op, _) => EvalOp::Positional(op)
+    @ir.ExprNode::Cast(_, target) => EvalOp::Cast(target)
+    @ir.ExprNode::Alias(_, name) => EvalOp::Alias(name)
+    @ir.ExprNode::Ternary(_, _, _) => EvalOp::Ternary
+    @ir.ExprNode::FillNull(_, _) => EvalOp::Fill(FillKind::Nulls)
+    @ir.ExprNode::FillNan(_, _) => EvalOp::Fill(FillKind::Nans)
+    @ir.ExprNode::Diff(_, n) => EvalOp::Diff(n)
+    @ir.ExprNode::Clip(_, lo, hi) => EvalOp::Clip(lo is Some(_), hi is Some(_))
+    @ir.ExprNode::IsIn(_, members) => EvalOp::IsIn(members)
+    @ir.ExprNode::IsBetween(_, _, _, closed) => EvalOp::IsBetween(closed)
+    @ir.ExprNode::Map(_, _, f) => EvalOp::Map(f)
+    @ir.ExprNode::MapBatches(_, _, _, f) => EvalOp::MapBatches(f)
+    @ir.ExprNode::Over(inner, keys) => EvalOp::Over(inner, keys)
+  }
+}
+
+///|
+/// Emit one compiled node (or reuse the register of an identical pure node
+/// already emitted) and return its register id.
+fn emit_compiled_node(
+  node : @ir.ExprNode,
+  inputs : Array[Int32],
+  ops : Array[EvalOpNode],
+  memo : @flat_map.FlatHashMap[String, Int32],
+) -> Int32 {
+  let key = cse_key(node, inputs)
+  if key is Some(k) {
+    if memo.get(k) is Some(id) {
+      return id
+    }
+  }
+  let id = ops.length()
+  ops.push({ op: eval_op_of_node(node), inputs, })
+  if key is Some(k) {
+    ignore(memo.set(k, id))
+  }
+  id
+}
+
+///|
+/// Compile expressions into one operation sequence, hash-consing pure
+/// subtrees across all roots. The traversal is iterative (an explicit
+/// work stack) and visits children in the exact order the eager evaluator
+/// did — left-to-right, condition before branches, operand before bounds —
+/// so the emitted sequence preserves the eager first-error priority.
+fn compile_program(exprs : Array[@expr.Expr]) -> ExprProgram {
+  let ops : Array[EvalOpNode] = []
+  let roots : Array[Int32] = []
+  let memo : @flat_map.FlatHashMap[String, Int32] = @flat_map.FlatHashMap::FlatHashMap([],
+  )
+  for expr in exprs {
+    let work : Array[CompileStep] = [CompileStep::Visit(expr.node())]
+    let ids : Array[Int32] = []
+    while work.length() > 0 {
+      match pop_top(work) {
+        CompileStep::Visit(node) =>
+          match node {
+            @ir.ExprNode::Col(_)
+            | @ir.ExprNode::Lit(_)
+            | @ir.ExprNode::LitSeries(_)
+            | @ir.ExprNode::Over(_, _) =>
+              ids.push(emit_compiled_node(node, [], ops, memo))
+            @ir.ExprNode::Binary(_, l, r) => {
+              work.push(CompileStep::Emit(node, 2))
+              work.push(CompileStep::Visit(r))
+              work.push(CompileStep::Visit(l))
+            }
+            @ir.ExprNode::Unary(_, e)
+            | @ir.ExprNode::Agg(_, e)
+            | @ir.ExprNode::Str(_, e)
+            | @ir.ExprNode::Positional(_, e)
+            | @ir.ExprNode::Cast(e, _)
+            | @ir.ExprNode::Alias(e, _)
+            | @ir.ExprNode::Diff(e, _)
+            | @ir.ExprNode::IsIn(e, _) => {
+              work.push(CompileStep::Emit(node, 1))
+              work.push(CompileStep::Visit(e))
+            }
+            @ir.ExprNode::Ternary(c, t, f) => {
+              work.push(CompileStep::Emit(node, 3))
+              work.push(CompileStep::Visit(f))
+              work.push(CompileStep::Visit(t))
+              work.push(CompileStep::Visit(c))
+            }
+            @ir.ExprNode::FillNull(o, v) | @ir.ExprNode::FillNan(o, v) => {
+              work.push(CompileStep::Emit(node, 2))
+              work.push(CompileStep::Visit(v))
+              work.push(CompileStep::Visit(o))
+            }
+            @ir.ExprNode::Clip(x, lo, hi) => {
+              work.push(
+                CompileStep::Emit(
+                  node,
+                  1 +
+                  (if lo is Some(_) { 1 } else { 0 }) +
+                  (if hi is Some(_) { 1 } else { 0 }),
+                ),
+              )
+              if hi is Some(h) {
+                work.push(CompileStep::Visit(h))
+              }
+              if lo is Some(l) {
+                work.push(CompileStep::Visit(l))
+              }
+              work.push(CompileStep::Visit(x))
+            }
+            @ir.ExprNode::IsBetween(x, lo, hi, _) => {
+              work.push(CompileStep::Emit(node, 3))
+              work.push(CompileStep::Visit(hi))
+              work.push(CompileStep::Visit(lo))
+              work.push(CompileStep::Visit(x))
+            }
+            @ir.ExprNode::Map(_, inputs, _)
+            | @ir.ExprNode::MapBatches(_, inputs, _, _) => {
+              let arity = inputs.length()
+              work.push(CompileStep::Emit(node, arity))
+              for i = arity - 1; i >= 0; i = i - 1 {
+                work.push(CompileStep::Visit(inputs[i]))
+              }
+            }
+          }
+        CompileStep::Emit(node, arity) => {
+          let inputs = Array::make(arity, 0)
+          for k in 0..<arity {
+            inputs[arity - 1 - k] = pop_top(ids)
+          }
+          ids.push(emit_compiled_node(node, inputs, ops, memo))
+        }
+      }
+    }
+    roots.push(pop_top(ids))
+  }
+  let uses : Array[Int32] = Array::make(ops.length(), 0)
+  for compiled in ops {
+    for id in compiled.inputs {
+      uses[id] = uses[id] + 1
+    }
+  }
+  for id in roots {
+    uses[id] = uses[id] + 1
+  }
+  { ops, roots, initial_uses: uses, }
+}
+
+///|
+fn ExprProgram::start(
+  self : ExprProgram,
+  df : DataFrame,
+  scope : Array[Int32],
+) -> ExprState {
+  let placeholder = Series::from_ints("", [])
+  let regs : Array[Series] = Array::make(self.ops.length(), placeholder)
+  {
+    regs,
+    uses: self.initial_uses.copy(),
+    next_op: 0,
+    placeholder,
+    identity_scope: is_identity_perm(scope, df.nrows()),
+    df,
+    scope,
+  }
+}
+
+///|
+/// Drop one reference to every operand register in `inputs`, returning a
+/// register to the shared placeholder the moment its last consumer has read
+/// it.
+fn ExprState::release(self : ExprState, inputs : Array[Int32]) -> Unit {
+  for id in inputs {
+    let remaining = self.uses[id] - 1
+    self.uses[id] = remaining
+    if remaining == 0 {
+      self.regs[id] = self.placeholder
+    }
+  }
+}
+
+///|
+/// Execute compiled operations until root `index` has its register and
+/// answer it. Roots share the state's registers, so a subtree evaluated for
+/// an earlier root is reused by a later one; an expression's own result stays
+/// alive for its later roots or consumers through the reference counts.
+fn ExprProgram::value(
+  self : ExprProgram,
+  state : ExprState,
+  index : Int32,
+) -> Series raise @types.DataError {
+  let target = self.roots[index]
+  while state.next_op <= target {
+    let at = state.next_op
+    state.next_op = at + 1
+    let result = eval_compiled_op(self.ops[at], state)
+    state.regs[at] = result
+  }
+  state.regs[target]
+}
+
+///|
+/// Execute one compiled operation over the registers its inputs name.
+fn eval_compiled_op(
+  compiled : EvalOpNode,
+  state : ExprState,
+) -> Series raise @types.DataError {
+  let inputs = compiled.inputs
+  match compiled.op {
+    EvalOp::Col(name) =>
+      if state.identity_scope {
+        state.df.get_column(name).try_column_to_numeric()
+      } else {
+        state.df.get_column(name).gather_series(state.scope)
+      }
+    EvalOp::Lit(value) => @kernel.singleton_series(value)
+    EvalOp::LitSeries(s) => s
+    EvalOp::Over(inner, keys) => eval_over(state.df, inner, keys)
+    EvalOp::Binary(op) => {
+      let lhs = state.regs[inputs[0]]
+      let rhs = state.regs[inputs[1]]
+      state.release(inputs)
+      @kernel.eval_binary(op, lhs, rhs)
+    }
+    EvalOp::Unary(op) => {
+      let operand = state.regs[inputs[0]]
+      state.release(inputs)
+      @kernel.eval_unary(op, operand)
+    }
+    EvalOp::Agg(op) => {
+      let operand = state.regs[inputs[0]]
+      state.release(inputs)
+      let (reducer, probe) = operand.reducer_for(op)
+      let cell = reducer(operand.len(), k => k)
+      scalars_to_series(probe, operand.name(), [cell])
+    }
+    EvalOp::Str(op) => {
+      let operand = state.regs[inputs[0]]
+      state.release(inputs)
+      @kernel.eval_str(op, operand)
+    }
+    EvalOp::Positional(op) => {
+      let operand = state.regs[inputs[0]]
+      state.release(inputs)
+      @kernel.eval_positional(op, operand).try_column_to_numeric()
+    }
+    EvalOp::Cast(target) => {
+      let operand = state.regs[inputs[0]]
+      state.release(inputs)
+      operand.cast(target).try_column_to_numeric()
+    }
+    EvalOp::Alias(name) => {
+      let operand = state.regs[inputs[0]]
+      state.release(inputs)
+      operand.rename(name)
+    }
+    EvalOp::Ternary => {
+      let cond = state.regs[inputs[0]]
+      let then_v = state.regs[inputs[1]]
+      let else_v = state.regs[inputs[2]]
+      state.release(inputs)
+      @kernel.eval_ternary(cond, then_v, else_v)
+    }
+    EvalOp::Fill(kind) => {
+      let operand = state.regs[inputs[0]]
+      let value_v = state.regs[inputs[1]]
+      state.release(inputs)
+      let guard_op = match kind {
+        FillKind::Nulls => @ir.UnOp::IsNotNull
+        FillKind::Nans => @ir.UnOp::IsNotNan
+      }
+      let cond = @kernel.eval_unary(guard_op, operand)
+      @kernel.eval_ternary(cond, operand, value_v)
+    }
+    EvalOp::Diff(n) => {
+      let operand = state.regs[inputs[0]]
+      state.release(inputs)
+      @kernel.eval_diff(operand, n)
+    }
+    EvalOp::Clip(has_lo, has_hi) => {
+      let x_v = state.regs[inputs[0]]
+      let mut at = 1
+      let lo_v : Series? = if has_lo {
+        let value = state.regs[inputs[at]]
+        at = at + 1
+        Some(value)
+      } else {
+        None
+      }
+      let hi_v : Series? = if has_hi {
+        Some(state.regs[inputs[at]])
+      } else {
+        None
+      }
+      state.release(inputs)
+      @kernel.eval_clip(x_v, lower?=lo_v, upper?=hi_v)
+    }
+    EvalOp::IsIn(members) => {
+      let operand = state.regs[inputs[0]]
+      state.release(inputs)
+      @kernel.eval_is_in(operand, members)
+    }
+    EvalOp::IsBetween(closed) => {
+      let x_v = state.regs[inputs[0]]
+      let lo_v = state.regs[inputs[1]]
+      let hi_v = state.regs[inputs[2]]
+      state.release(inputs)
+      @kernel.eval_is_between(x_v, lo_v, hi_v, closed)
+    }
+    EvalOp::Map(f) => {
+      let operands = Array::makei(inputs.length(), i => state.regs[inputs[i]])
+      state.release(inputs)
+      @kernel.eval_map_apply(operands, f)
+    }
+    EvalOp::MapBatches(f) => {
+      let operands = Array::makei(inputs.length(), i => state.regs[inputs[i]])
+      state.release(inputs)
+      f(operands).try_column_to_numeric()
+    }
+  }
+}
+
+///|
 /// Evaluate `expr` to a `Series` under `scope`. Callers guarantee every
 /// scope index is in `[0, nrows)` (the public consumers build it from
 /// `nrows` themselves). Errors — unknown column, dtype mismatch, the
@@ -177,295 +757,19 @@ priv enum FillKind {
 /// total. The dispatch is a closed `match` over the `ExprNode` variants
 /// (each kernel a closed dtype `match` in turn) with no wildcard, so a future
 /// node fails compilation here rather than silently falling
-/// through. The walk is iterative — an explicit work + value stack, not the
-/// call stack — so an arbitrarily deep tree evaluates without overflowing and
-/// aborting. `df` / `scope` are constant across the walk (a sub-scope is fixed
-/// by the caller), so only the `Col` leaves consult them; every combinator
-/// reads its already-evaluated operands off the value stack.
+/// through. Compilation and execution are both iterative over explicit
+/// stacks, so an arbitrarily deep tree evaluates without overflowing and
+/// aborting. `df` / `scope` are constant across a compiled program's
+/// operations (a sub-scope is fixed by the caller), so only the `Col` leaves
+/// consult them.
 fn eval_expr(
   root : @expr.Expr,
   df : DataFrame,
   scope : Array[Int32],
 ) -> Series raise @types.DataError {
-  // Pop `arity` already-evaluated operands off the value stack and return
-  // them in **input order**. The stack yields them last-first, so the result
-  // reverses the pop order (`arity - 1 - i`) — cell `k` then feeds the
-  // closure its k-th input. Shared by the `ApplyMap` / `ApplyMapBatches`
-  // combiners, whose reversals must otherwise be kept in lockstep.
-  fn pop_inputs(stack : Array[Series], arity : Int32) -> Array[Series] {
-    let popped : Array[Series] = []
-    for _ in 0..<arity {
-      popped.push(pop_top(stack))
-    }
-    Array::makei(arity, i => popped[arity - 1 - i])
-  }
-
-  let work : Array[EvalStep] = [Eval(root.node())]
-  let values : Array[Series] = []
-  // `scope` and `df.nrows()` are constant across the whole walk, so whether the
-  // scope is the identity permutation `[0, nrows)` is decided once here instead
-  // of re-scanned at every `Col` leaf — an expression with `k` column leaves
-  // over an `n`-row frame would otherwise pay an extra O(k·n) just to keep
-  // re-answering the same question.
-  let identity_scope = is_identity_perm(scope, df.nrows())
-  for ;; {
-    match work.pop() {
-      None => break
-      Some(step) =>
-        match step {
-          Eval(node) =>
-            match node {
-              @ir.ExprNode::Col(name) =>
-                // The whole-frame verbs evaluate over the identity scope
-                // `[0, nrows)`; gathering a column onto itself there is a full
-                // per-row copy + re-box. Short-circuit to
-                // `try_column_to_numeric`, which lands on the same canonical
-                // backend `gather_series` would (the invariant the optimizer
-                // relies on — *not* a bare `self`, which could leave a
-                // `Builtin` all-valid numeric column un-canonicalised) without
-                // the copy. A genuine sub-scope (a group's rows in the
-                // aggregation engine) still gathers.
-                values.push(
-                  if identity_scope {
-                    df.get_column(name).try_column_to_numeric()
-                  } else {
-                    df.get_column(name).gather_series(scope)
-                  },
-                )
-              @ir.ExprNode::Lit(value) =>
-                values.push(@kernel.singleton_series(value))
-              // A literal series is used verbatim, like a scalar `Lit` is its
-              // length-1 column: the result's length is the series' own, and
-              // the consumers (`broadcast_series` in the verbs, `broadcast_pair`
-              // in `Binary`) align it — broadcasting a length-1 series, passing
-              // a frame-tall one through, raising `LengthMismatch` otherwise.
-              @ir.ExprNode::LitSeries(s) => values.push(s)
-              @ir.ExprNode::Binary(op, l, r) => {
-                work.push(ApplyBinary(op))
-                work.push(Eval(r))
-                work.push(Eval(l))
-              }
-              @ir.ExprNode::Unary(op, e) => {
-                work.push(ApplyUnary(op))
-                work.push(Eval(e))
-              }
-              @ir.ExprNode::Agg(op, e) => {
-                work.push(ApplyAgg(op))
-                work.push(Eval(e))
-              }
-              @ir.ExprNode::Str(op, e) => {
-                work.push(ApplyStr(op))
-                work.push(Eval(e))
-              }
-              @ir.ExprNode::Positional(op, e) => {
-                work.push(ApplyPositional(op))
-                work.push(Eval(e))
-              }
-              @ir.ExprNode::Cast(e, target) => {
-                work.push(ApplyCast(target))
-                work.push(Eval(e))
-              }
-              @ir.ExprNode::Alias(e, name) => {
-                work.push(ApplyAlias(name))
-                work.push(Eval(e))
-              }
-              @ir.ExprNode::Ternary(c, t, f) => {
-                work.push(ApplyTernary)
-                work.push(Eval(f))
-                work.push(Eval(t))
-                work.push(Eval(c))
-              }
-              // The whole point of the dedicated fill nodes: the operand is
-              // evaluated ONCE here, where the ternary lowering evaluated it
-              // twice (as condition input and as `then` branch) — a chained
-              // coalesce is linear work instead of exponential.
-              @ir.ExprNode::FillNull(o, v) => {
-                work.push(ApplyFill(FillKind::Nulls))
-                work.push(Eval(v))
-                work.push(Eval(o))
-              }
-              @ir.ExprNode::FillNan(o, v) => {
-                work.push(ApplyFill(FillKind::Nans))
-                work.push(Eval(v))
-                work.push(Eval(o))
-              }
-              // The dedicated diff node: the operand is evaluated ONCE here
-              // (the `- shift(n)` composition evaluated it twice), so a
-              // chained difference is linear work instead of exponential.
-              @ir.ExprNode::Diff(e, n) => {
-                work.push(ApplyDiff(n))
-                work.push(Eval(e))
-              }
-              // Operand first (popped last), then each bound that exists —
-              // evaluated once; the dedicated node is what lets the operand
-              // be shared instead of embedded once per bound comparison.
-              @ir.ExprNode::Clip(x, lo, hi) => {
-                work.push(ApplyClip(lo is Some(_), hi is Some(_)))
-                if hi is Some(h) {
-                  work.push(Eval(h))
-                }
-                if lo is Some(l) {
-                  work.push(Eval(l))
-                }
-                work.push(Eval(x))
-              }
-              // The set rides along on the `ApplyIsIn` step; only the operand
-              // is evaluated.
-              @ir.ExprNode::IsIn(e, members) => {
-                work.push(ApplyIsIn(members))
-                work.push(Eval(e))
-              }
-              // Operand first (popped last), then both bounds — evaluated once
-              // each; the dedicated node is what lets the operand be shared.
-              @ir.ExprNode::IsBetween(x, lo, hi, closed) => {
-                work.push(ApplyIsBetween(closed))
-                work.push(Eval(hi))
-                work.push(Eval(lo))
-                work.push(Eval(x))
-              }
-              @ir.ExprNode::Map(_, inputs, f) => {
-                work.push(ApplyMap(f, inputs.length()))
-                for i = inputs.length() - 1; i >= 0; i = i - 1 {
-                  work.push(Eval(inputs[i]))
-                }
-              }
-              // `returns_scalar` is a planning hint (it gates whether the node
-              // is accepted as a per-group reduction); evaluation is identical
-              // either way — the closure runs over the operands' evaluated
-              // series and its result rides the length contract below.
-              @ir.ExprNode::MapBatches(_, inputs, _, f) => {
-                work.push(ApplyMapBatches(f, inputs.length()))
-                for i = inputs.length() - 1; i >= 0; i = i - 1 {
-                  work.push(Eval(inputs[i]))
-                }
-              }
-              // A window is self-contained — it evaluates its own keys and
-              // inner against the whole frame, not against the ambient
-              // scope — so it answers in one recursive call rather than
-              // decomposing onto the work stack. The recursion depth is the
-              // nesting of windows, which the evaluator refuses beyond one.
-              @ir.ExprNode::Over(inner, keys) =>
-                values.push(eval_over(df, inner, keys))
-            }
-          ApplyBinary(op) => {
-            let rhs = pop_top(values)
-            let lhs = pop_top(values)
-            values.push(@kernel.eval_binary(op, lhs, rhs))
-          }
-          ApplyUnary(op) => values.push(@kernel.eval_unary(op, pop_top(values)))
-          ApplyAgg(op) => {
-            let operand = pop_top(values)
-            // The aggregation kernel: reduce the operand over its scope to a
-            // length-1 column through the shared `reducer_for` machinery —
-            // the same `ReduceOp` vocabulary the AST's `Agg` node carries,
-            // shared with the grouped-`agg` fast path so both route each op
-            // the same way. Dtype / null / `NaN` rules: `Sum` `Int → Int`,
-            // `Float → Float`, nulls skipped, `NaN` propagates, empty /
-            // all-null sums to the additive identity, and a `Decimal` sum
-            // rides the engine's value arithmetic (an overflow is ±∞, a
-            // `+∞` + `−∞` pair a `NaN` — no value refuses); `Mean` always
-            // `Float`
-            // with an empty / all-null window yielding a **null cell**
-            // (deliberately not `Series::mean`'s
-            // `InvalidOperation`, a per-group reduction must produce a value
-            // slot); `Min` / `Max` total over every dtype in the operand's
-            // own dtype, `NaN` skipped, empty / all-null / all-`NaN` reduces
-            // to a null cell; `Count` the non-null cell count, never null.
-            // Numeric outputs converge onto the `Numeric` backend (the
-            // expression-engine convention for computed columns), and
-            // consumers broadcast the length-1 result back over the scope.
-            let (reducer, probe) = operand.reducer_for(op)
-            let cell = reducer(operand.len(), k => k)
-            values.push(scalars_to_series(probe, operand.name(), [cell]))
-          }
-          ApplyStr(op) => {
-            let operand = pop_top(values)
-            values.push(@kernel.eval_str(op, operand))
-          }
-          ApplyPositional(op) => {
-            let operand = pop_top(values)
-            // A computed result converges onto the `Numeric` fast path —
-            // the engine-wide convention, which this combiner now keeps
-            // with the binary / unary / cast arms.
-            values.push(
-              @kernel.eval_positional(op, operand).try_column_to_numeric(),
-            )
-          }
-          ApplyCast(target) => {
-            let operand = pop_top(values)
-            values.push(operand.cast(target).try_column_to_numeric())
-          }
-          ApplyAlias(name) => {
-            let operand = pop_top(values)
-            values.push(operand.rename(name))
-          }
-          ApplyTernary => {
-            let else_v = pop_top(values)
-            let then_v = pop_top(values)
-            let cond = pop_top(values)
-            values.push(@kernel.eval_ternary(cond, then_v, else_v))
-          }
-          ApplyFill(kind) => {
-            let value_v = pop_top(values)
-            let operand = pop_top(values)
-            // Synthesize the guard the old lowering spelled out —
-            // `is_not_null(operand)` (resp. `is_not_nan`) — from the
-            // already-evaluated operand through the same unary tag entry,
-            // then combine through the same ternary kernel, so dtype
-            // unification, Kleene null-condition handling (a null cell is
-            // neither NaN nor not-NaN, so `fill_nan` passes it through as
-            // null), naming, and backend convergence stay byte-for-byte
-            // identical.
-            let guard_op = match kind {
-              FillKind::Nulls => @ir.UnOp::IsNotNull
-              FillKind::Nans => @ir.UnOp::IsNotNan
-            }
-            let cond = @kernel.eval_unary(guard_op, operand)
-            values.push(@kernel.eval_ternary(cond, operand, value_v))
-          }
-          ApplyIsIn(members) => {
-            let operand = pop_top(values)
-            values.push(@kernel.eval_is_in(operand, members))
-          }
-          // The kernel composes the shift and the subtraction itself, keeping
-          // the shift's `Numeric` convergence (the evaluator's convention for
-          // a positional result) exactly where the composition had it.
-          ApplyDiff(n) => {
-            let operand = pop_top(values)
-            values.push(@kernel.eval_diff(operand, n))
-          }
-          // Pop only the bounds that exist, in the order the descent pushed
-          // them (upper above lower), then the operand.
-          ApplyClip(has_lo, has_hi) => {
-            fn take(present : Bool) -> Series? {
-              if present {
-                Some(pop_top(values))
-              } else {
-                None
-              }
-            }
-            let hi_v = take(has_hi)
-            let lo_v = take(has_lo)
-            let x_v = pop_top(values)
-            values.push(@kernel.eval_clip(x_v, lower?=lo_v, upper?=hi_v))
-          }
-          ApplyIsBetween(closed) => {
-            let hi_v = pop_top(values)
-            let lo_v = pop_top(values)
-            let x_v = pop_top(values)
-            values.push(@kernel.eval_is_between(x_v, lo_v, hi_v, closed))
-          }
-          ApplyMap(f, arity) =>
-            values.push(@kernel.eval_map_apply(pop_inputs(values, arity), f))
-          // Hand the whole evaluated series to the closure and canonicalise the
-          // backend of its result — an all-valid numeric column returned on
-          // `Builtin` lands on `Numeric`, keeping `collect ≡ execute`.
-          ApplyMapBatches(f, arity) =>
-            values.push(f(pop_inputs(values, arity)).try_column_to_numeric())
-        }
-    }
-  }
-  pop_top(values)
+  let program = compile_program([root])
+  let state = program.start(df, scope)
+  program.value(state, 0)
 }
 
 ///|

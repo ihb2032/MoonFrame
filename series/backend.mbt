@@ -21,20 +21,18 @@
 
 ///|
 /// Best-effort, **total** move of one column onto the `Numeric` fast-path
-/// backend: an all-valid Int / Float `Builtin` column is rebuilt on
+/// backend: an all-valid Int / Float `Builtin` column is wrapped on
 /// `NumericColumn`; every other column — already `Numeric`, carrying nulls,
 /// or non-numeric — is returned unchanged. This is the whole of how a column
 /// reaches that backend after construction: the canonicalisation in the row
-/// gathers (`gather_series` / `Series::gather` / `rebuild_options`), in
+/// gathers (`gather_series` / `Series::gather` / `gather_series_opt`), in
 /// `preserve_backend`, and in the expression engine's computed-column
 /// convergence. Total by design, so a column that cannot move is simply kept
 /// rather than failing (and rather than leaving a dead error arm,
-/// `feedback_lib_no_abort`). The null-free Int /
-/// Float arms rebuild through the `NumericColumn` constructors, which copy
-/// their input, ingestion being immutable — one extra `O(n)`
-/// array copy per converged column. (The buffer-free move the column package
-/// used to offer alongside it is gone: nothing outside `series` converged a
-/// column, so the entry point went with it.)
+/// `feedback_lib_no_abort`). The validity check reads the bitmap's all-valid
+/// marker in `O(1)` and the move shares the existing buffer view through the
+/// zero-copy `NumericColumn` ownership constructors, so a converged column is
+/// an `O(1)` wrapper rather than an array copy.
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::try_column_to_numeric(self : Series) -> Series {
@@ -48,16 +46,20 @@ pub fn Series::try_column_to_numeric(self : Series) -> Series {
         // keeps its `Builtin` buffer instead of losing its identity on the
         // fast path.
         @column.ColumnData::I64(a) if self.dtype().is_numeric() &&
-          self.storage.null_count() == 0 =>
-          Series::new(
-            self.name,
-            @column.ColumnStorage::Numeric(@column.NumericColumn::from_ints(a)),
-          )
-        @column.ColumnData::F64(a) if self.storage.null_count() == 0 =>
+          @buffer.Bitmap::is_all_valid(self.storage.validity()) =>
           Series::new(
             self.name,
             @column.ColumnStorage::Numeric(
-              @column.NumericColumn::from_floats(a),
+              @column.NumericColumn::from_raw_ints(a),
+            ),
+          )
+        @column.ColumnData::F64(a) if @buffer.Bitmap::is_all_valid(
+            self.storage.validity(),
+          ) =>
+          Series::new(
+            self.name,
+            @column.ColumnStorage::Numeric(
+              @column.NumericColumn::from_raw_floats(a),
             ),
           )
         // Everything else stays `Builtin` as-is: a null-free Int / Float
@@ -86,9 +88,9 @@ pub fn Series::try_column_to_numeric(self : Series) -> Series {
 /// rather than derive one
 /// from content, `fill_null` being the one that needs it (its filled column is
 /// built straight on `Builtin`). A caller whose input already canonicalised —
-/// the join assembly, over a `rebuild_options` result — gets a no-op
-/// passthrough; the slices preserve the backend by sharing the validity bitmap
-/// and never reach here.
+/// the join assembly, over a gathered result — gets a no-op passthrough; the
+/// slices preserve the backend by sharing the validity bitmap and never reach
+/// here.
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::preserve_backend(self : Series, rebuilt : Series) -> Series {
@@ -184,7 +186,7 @@ pub fn Series::is_canonical(self : Series) -> Bool {
   match self.storage.kind() {
     @column.StorageKind::Numeric => true
     @column.StorageKind::Builtin =>
-      if self.storage.null_count() > 0 {
+      if !@buffer.Bitmap::is_all_valid(self.storage.validity()) {
         // A null forces the bitmap-backed `Builtin` backend — already canonical.
         true
       } else {

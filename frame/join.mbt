@@ -160,7 +160,7 @@ pub fn DataFrame::join(
   // the same left-row vector and assemble the left frame alone — no right
   // columns to gather, no coalescing, no suffix. Every planned row is
   // `Some` (the plan pushed only matches / survivors), so the optional
-  // gather never sees a `None` — it is used purely as the left-column
+  // gather never sees a `-1` — it is used purely as the left-column
   // gather `assemble_join_output` itself runs.
   match options.how {
     Semi | Anti => {
@@ -176,9 +176,9 @@ pub fn DataFrame::join(
 
 ///|
 /// Phase 1 of `join`: build the output row plan as parallel optional-index
-/// vectors — for output row `r`, `left_rows[r]` is its left row (`None` = a
+/// vectors — for output row `r`, `left_rows[r]` is its left row (`-1` = a
 /// right row kept with no left match) and `right_rows[r]` its right row
-/// (`None` = a left row kept with no right match). At least one side is
+/// (`-1` = a left row kept with no right match). At least one side is
 /// always `Some`. A `Cross` join is the keyless Cartesian product; the key
 /// joins hash one frame by key and probe it with the other. Row planning
 /// and the column assembly are kept as separate phases, so each
@@ -187,9 +187,9 @@ fn DataFrame::plan_join_rows(
   self : DataFrame,
   other : DataFrame,
   options : JoinOptions,
-) -> (Array[Int32?], Array[Int32?]) raise @types.DataError {
-  let left_rows : Array[Int32?] = []
-  let right_rows : Array[Int32?] = []
+) -> (FixedArray[Int32], FixedArray[Int32]) raise @types.DataError {
+  let left_rows : Array[Int32] = []
+  let right_rows : Array[Int32] = []
   match options.how {
     Semi | Anti => {
       // The existence filters: probe each left row's key against the right
@@ -208,7 +208,7 @@ fn DataFrame::plan_join_rows(
           })
           is Some(_)
         if matched == want_match {
-          left_rows.push(Some(i))
+          left_rows.push(i)
         }
       }
     }
@@ -224,8 +224,8 @@ fn DataFrame::plan_join_rows(
       // Every left row paired with every right row, both in input order.
       for i in 0..<self.nrows() {
         for j in 0..<other.nrows() {
-          left_rows.push(Some(i))
-          right_rows.push(Some(j))
+          left_rows.push(i)
+          right_rows.push(j)
         }
       }
     }
@@ -253,12 +253,12 @@ fn DataFrame::plan_join_rows(
         match matches {
           Some(rows) =>
             for i in rows {
-              left_rows.push(Some(i))
-              right_rows.push(Some(j))
+              left_rows.push(i)
+              right_rows.push(j)
             }
           None => {
-            left_rows.push(None)
-            right_rows.push(Some(j))
+            left_rows.push(-1)
+            right_rows.push(j)
           }
         }
       }
@@ -293,16 +293,16 @@ fn DataFrame::plan_join_rows(
         match matches {
           Some(rows) =>
             for j in rows {
-              left_rows.push(Some(i))
-              right_rows.push(Some(j))
+              left_rows.push(i)
+              right_rows.push(j)
               if emit_unmatched_right {
                 right_matched[j] = true
               }
             }
           None =>
             if keep_unmatched_left {
-              left_rows.push(Some(i))
-              right_rows.push(None)
+              left_rows.push(i)
+              right_rows.push(-1)
             }
         }
       }
@@ -311,19 +311,22 @@ fn DataFrame::plan_join_rows(
       if emit_unmatched_right {
         for j in 0..<other.nrows() {
           if !right_matched[j] {
-            left_rows.push(None)
-            right_rows.push(Some(j))
+            left_rows.push(-1)
+            right_rows.push(j)
           }
         }
       }
     }
   }
-  (left_rows, right_rows)
+  (
+    FixedArray::from_array(left_rows.exact_view()),
+    FixedArray::from_array(right_rows.exact_view()),
+  )
 }
 
 ///|
 /// Phase 2 of `join`: materialise the output columns from the row plan —
-/// key coalescing, per-column gathers (`None -> null`), right-column
+/// key coalescing, per-column gathers (`-1 -> null`), right-column
 /// suffixing on a name clash with the left frame, and per-column backend
 /// re-convergence (`preserve_backend`). The row planning is a separate
 /// phase, so each phase reads on its own.
@@ -336,8 +339,8 @@ fn DataFrame::assemble_join_output(
   self : DataFrame,
   other : DataFrame,
   options : JoinOptions,
-  left_rows : Array[Int32?],
-  right_rows : Array[Int32?],
+  left_rows : FixedArray[Int32],
+  right_rows : FixedArray[Int32],
 ) -> DataFrame raise @types.DataError {
   // Resolve key coalescing. Only an `on` join whose every key is a bare
   // `col(...)` can coalesce — that is the one shape where a key names the
@@ -413,7 +416,7 @@ fn DataFrame::assemble_join_output(
 /// A join is a row rebuild, so each output column canonicalises onto the
 /// backend its own gathered cells imply (the documented row-rebuild
 /// classification): all-valid numeric cells land on `Numeric`, and a column
-/// that picks up a null from an unmatched row's `None` is nullable and
+/// that picks up a null from an unmatched row's `-1` is nullable and
 /// stays `Builtin`. `gather_series_opt` already does that — the
 /// `preserve_backend` wrapper is the belt to its braces, a no-op on a
 /// canonicalised result either way, kept so a future gather that stops
@@ -425,8 +428,8 @@ fn DataFrame::assemble_join_output(
 fn emit_join_columns(
   lead : DataFrame,
   follow : DataFrame,
-  lead_rows : Array[Int32?],
-  follow_rows : Array[Int32?],
+  lead_rows : FixedArray[Int32],
+  follow_rows : FixedArray[Int32],
   coalesce : Bool,
   on_set : Map[String, Unit],
   suffix : String,
@@ -450,7 +453,7 @@ fn emit_join_columns(
       )
     }
   }
-  // The follow frame's columns are gathered with `None -> null` and renamed
+  // The follow frame's columns are gathered with `-1 -> null` and renamed
   // on a name collision with the lead frame. A follow key column is dropped
   // only when coalescing (its values are already in the kept key);
   // otherwise every follow column is emitted, suffixed on a clash — a kept

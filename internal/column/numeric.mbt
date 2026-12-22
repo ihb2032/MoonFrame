@@ -84,6 +84,24 @@ pub fn NumericColumn::from_floats(values : ArrayView[Double]) -> NumericColumn {
   { data: Float(values.to_owned()), }
 }
 
+///|
+/// Transfer ownership of a freshly built all-valid `Int64` buffer into a
+/// `Numeric` column without copying. The caller hands over a view of a buffer
+/// nobody else will mutate, so the column shares it read-only.
+pub fn NumericColumn::from_raw_ints(data : ArrayView[Int64]) -> NumericColumn {
+  { data: Int(data), }
+}
+
+///|
+/// Transfer ownership of a freshly built all-valid `Double` buffer into a
+/// `Numeric` column without copying, under the same contract as
+/// `NumericColumn::from_raw_ints`.
+pub fn NumericColumn::from_raw_floats(
+  data : ArrayView[Double],
+) -> NumericColumn {
+  { data: Float(data), }
+}
+
 // ── Inspection ────────────────────────────────────────────────────────
 
 ///|

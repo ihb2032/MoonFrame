@@ -199,8 +199,8 @@ test "the engine gathers harden a stray index into a null nested cell" {
     ints([1, 2]),
     @types.Scalar::Null,
   ])
-  // gather_series_opt: a `None` slot is a null cell.
-  let opt = s.gather_series_opt([Some(3), None, Some(1)], "out")
+  // gather_series_opt: a `-1` sentinel slot is a null cell.
+  let opt = s.gather_series_opt(FixedArray::from_array([3, -1, 1]), "out")
   assert_eq(opt.name(), "out")
   assert_eq(opt.dtype(), lists_of_ints())
   assert_eq(opt.to_scalars().copy(), [
@@ -227,31 +227,6 @@ test "a nested column stays on its backend and is canonical" {
   assert_eq(all_valid.storage_kind(), @column.StorageKind::Builtin)
   // A Boolean mask is not a nested column: the reader declines.
   assert_true(s.mask_true_indices() is None)
-}
-
-///|
-test "the cell-wise rebuild refuses a nested column it is handed" {
-  // Every caller routes a nested source to `rebuild_nested` first; the
-  // skeleton's refusal is the guard that keeps a future caller honest.
-  let refused = Ok(
-    ignore(
-      lists_series().rebuild_options(
-        "l",
-        1,
-        (a, k) => Some(a[k]),
-        (a, k) => Some(a[k]),
-        (a, k) => Some(a[k]),
-        (a, k) => Some(a.get(k)),
-        (a, k) => Some(a[k]),
-      ),
-    ),
-  ) catch {
-    e => Err(e)
-  }
-  assert_true(
-    refused is Err(@types.DataError::InvalidOperation(m)) &&
-    m.contains("cell-wise rebuild does not take a nested column"),
-  )
 }
 
 ///|

@@ -13,7 +13,7 @@ internal/kernel/date.mbt eval_dt_clock_component the dtype gate above leaves onl
 internal/kernel/predicate.mbt try_fast_is_in fast path declines to the general Scalar-comparing path for buffers it does not accelerate
 internal/kernel/predicate.mbt hash_set_is_in non-Null members go through key_of, which declines the fast path for an off-type member
 series/null.mbt Series::fill_null the inner gate raises TypeMismatch (loud); the outer Scalar match is exhaustive
-series/row_gather.mbt Series::gather_series fast path declines to rebuild_by_row for buffers it does not accelerate
+series/row_gather.mbt Series::coalesce_columns mismatched physical buffers after checked dtype equality raise InvalidOperation — never a silent coercion
 series/series_stats.mbt Series::mean the reducer's result contract is Float|Null; the wildcard arm is the raise
 series/series_stats.mbt Series::std the reducer's result contract is Float|Null; the wildcard arm is the raise
 series/series_stats.mbt Series::variance the reducer's result contract is Float|Null; the wildcard arm is the raise

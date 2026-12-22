@@ -182,9 +182,13 @@ test "content-determined transforms return a canonical column for every source b
     assert_true(src.gather([0, 2, 1]).is_canonical())
     assert_true(src.gather_series([3, 1, 0]).is_canonical())
     assert_true(
-      src.gather_series_opt([Some(0), None, Some(2)], "x").is_canonical(),
+      src
+      .gather_series_opt(FixedArray::from_array([0, -1, 2]), "x")
+      .is_canonical(),
     )
-    assert_true(src.gather_series_opt([Some(3), Some(1)], "x").is_canonical())
+    assert_true(
+      src.gather_series_opt(FixedArray::from_array([3, 1]), "x").is_canonical(),
+    )
     assert_true(src.try_column_to_numeric().is_canonical())
   }
   // drop_nulls canonicalises only when it actually drops a null; on a null-free

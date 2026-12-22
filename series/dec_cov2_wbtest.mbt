@@ -54,7 +54,7 @@ test "gather and matched rows ride the decimal fast paths" {
     v.equal(@types.Dec128::of_int64(1L)),
   )
   // The matched-rows gather (join assembly's fast path).
-  let matched = s.gather_series_opt([Some(1), Some(1)], "m")
+  let matched = s.gather_series_opt(FixedArray::from_array([1, 1]), "m")
   assert_true(
     matched.get(0) is @types.Scalar::Decimal(v) &&
     v.equal(@types.Dec128::of_int64(2L)),

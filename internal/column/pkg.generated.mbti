@@ -95,6 +95,8 @@ pub struct NumericColumn {
 }
 pub fn NumericColumn::from_floats(ArrayView[Double]) -> Self
 pub fn NumericColumn::from_ints(ArrayView[Int64]) -> Self
+pub fn NumericColumn::from_raw_floats(ArrayView[Double]) -> Self
+pub fn NumericColumn::from_raw_ints(ArrayView[Int64]) -> Self
 pub fn NumericColumn::max(Self) -> @types.Scalar
 pub fn NumericColumn::mean(Self) -> Double raise @types.DataError
 pub fn NumericColumn::min(Self) -> @types.Scalar

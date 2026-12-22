@@ -26,3 +26,17 @@ internal/buffer/Bitmap::for_each_set_bit — per-set-bit visitor retained with t
 internal/column/ColumnStorage::gather_selection — basic selection gather kept for the pipeline fusion rewrite
 internal/column/SelectionVector::narrow — consecutive-filter narrowing primitive kept for the pipeline fusion rewrite
 internal/column/SelectionVector::to_indices — selection-to-row-map materialisation kept for the pipeline fusion rewrite
+
+# Utf8 byte-view primitives introduced with the string-buffer rewrite: the
+# kernel string operators, row hashing and ordering consume them.
+internal/buffer/Utf8Array::from_parts_unchecked — zero-copy byte-part constructor for decoders and byte-producing string kernels
+internal/buffer/Utf8Array::is_ascii_range — cell ASCII probe for the string-kernel ASCII fast path
+
+# Row-hash core introduced for the group_by / join rowhash rewrite: the
+# next points consume these symbols.
+internal/rowhash/RowTable::probe — looks up a probe row by key
+internal/rowhash/RowTable::probe_with_hash — looks up a probe row with a batched row hash
+internal/rowhash/GroupIndex::build — builds member chains from group ids
+internal/rowhash/row_hashes — batched columnar row hashes
+internal/rowhash/row_hash — single-row combined hash
+internal/rowhash/rows_equal — direct columnar row equality

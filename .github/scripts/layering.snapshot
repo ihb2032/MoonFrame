@@ -9,6 +9,7 @@ frame -> expr
 frame -> internal/ir
 frame -> internal/kernel
 frame -> internal/order
+frame -> internal/rowhash
 frame -> internal/scan
 frame -> internal/text
 frame -> series
@@ -53,6 +54,11 @@ internal/parquet -> internal/text
 internal/parquet -> internal/wire
 internal/parquet -> series
 internal/parquet -> types
+internal/rowhash -> internal/buffer
+internal/rowhash -> internal/column
+internal/rowhash -> internal/text
+internal/rowhash -> series
+internal/rowhash -> types
 internal/sas7bdat -> internal/text
 internal/sas7bdat -> series
 internal/sas7bdat -> types

@@ -7,7 +7,9 @@
 // Decoding to MoonBit's `String` happens at the read edge (`get` /
 // `to_strings`), one `String` per cell — that is a language boundary (the
 // regex engine, hashing, and `Map` keys all speak `String`), not a design
-// choice the buffer makes. Writers encode once at construction.
+// choice the buffer makes. Consumers that only need a cell's bytes, length,
+// or ASCII-ness read it as a `BytesView` (`cell_bytes` / `is_ascii_range`)
+// without decoding; writers encode once at construction.
 
 ///|
 /// An immutable UTF-8 string buffer: `len` cells over concatenated value
@@ -89,12 +91,23 @@ fn Utf8Array::from_strings_capped(
     at = at + encode_into(v, bytes, at)
     offsets[i + 1] = at
   }
-  {
-    bytes: Bytes::from_array(Array::from_fixed_array(bytes)),
-    base: 0,
-    offsets,
-    len: n,
-  }
+  { bytes: bytes.unsafe_reinterpret_as_bytes(), base: 0, offsets, len: n, }
+}
+
+///|
+/// Assemble a buffer from already-encoded parts without validation or
+/// copying: `bytes` is the concatenated UTF-8 value buffer, `offsets` has
+/// `len + 1` monotone boundaries starting at 0 and ending at most at
+/// `bytes.length()`, and the resulting `base` is 0. The caller must not
+/// mutate `bytes` or `offsets` afterwards. Used by decoders that already
+/// hold the encoded byte buffer and offsets, and by byte-producing string
+/// kernels, so neither pays an `Array[String]` round trip.
+pub fn Utf8Array::from_parts_unchecked(
+  bytes : Bytes,
+  offsets : FixedArray[Int32],
+  len : Int32,
+) -> Utf8Array {
+  { bytes, base: 0, offsets, len, }
 }
 
 ///|
@@ -254,6 +267,27 @@ pub fn Utf8Array::to_strings(self : Utf8Array) -> Array[String] {
 }
 
 ///|
+/// Zero-copy byte range of cell `i` as a `BytesView` over the shared value
+/// buffer (`i` must be in `[0, len)`). The view covers the cell's bytes after
+/// the slice view's `base` rebasing; an empty cell — including a null
+/// placeholder — yields an empty view, and a multi-byte UTF-8 cell keeps its
+/// exact bytes without decoding.
+pub fn Utf8Array::cell_bytes(self : Utf8Array, i : Int32) -> BytesView {
+  let start = self.base + self.offsets[i]
+  let end = self.base + self.offsets[i + 1]
+  self.bytes.exact_view(start~, end~)
+}
+
+///|
+/// Whether cell `i`'s bytes are all 7-bit ASCII (`<= 0x7F`), decided on the
+/// byte view with the target's ASCII scanner — no `String` decode. An empty
+/// cell is ASCII; any byte `>= 0x80` (multi-byte UTF-8 or a WTF-8 surrogate
+/// spelling) makes it non-ASCII.
+pub fn Utf8Array::is_ascii_range(self : Utf8Array, i : Int32) -> Bool {
+  @memscan.is_valid_ascii(self.cell_bytes(i))
+}
+
+///|
 /// Byte-wise equality of two cells — UTF-8 byte order is code-point order,
 /// so this is exactly `String` equality without decoding either cell.
 pub fn Utf8Array::cell_eq(
@@ -338,17 +372,12 @@ pub fn Utf8Array::take_view(
   let offsets : FixedArray[Int32] = FixedArray::make(n + 1, 0)
   let mut at = 0
   for k in 0..<n {
-    let src = self.base + self.offsets[indices[k]]
-    for b in 0..<lens[k] {
-      bytes[at + b] = self.bytes[src + b]
-    }
-    at = at + lens[k]
+    let i = indices[k]
+    let length = lens[k]
+    let src = self.base + self.offsets[i]
+    bytes.blit_from_bytes(at, self.bytes, src, length)
+    at = at + length
     offsets[k + 1] = at
   }
-  {
-    bytes: Bytes::from_array(Array::from_fixed_array(bytes)),
-    base: 0,
-    offsets,
-    len: n,
-  }
+  { bytes: bytes.unsafe_reinterpret_as_bytes(), base: 0, offsets, len: n, }
 }

@@ -155,3 +155,8 @@ series/series.mbt Series::from_scalars the catch-all raises TypeMismatch — a n
 series/series.mbt Series::from_scalars the catch-all raises TypeMismatch — a new variant is refused, never silently coerced
 series/series.mbt Series::from_scalars the catch-all raises TypeMismatch — a new variant is refused, never silently coerced
 series/series.mbt Series::from_scalars the catch-all raises TypeMismatch — a new variant is refused, never silently coerced
+internal/rowhash/row_eq.mbt rows_equal mismatched physical key buffers arise only from a caller breaking the equal-schema contract; compares unequal — never a silent match
+internal/rowhash/row_hasher.mbt scalar_key_equal the pair catch-all routes the four I64 scalar riders through scalar_key_int; any other mixed pair is unequal
+internal/rowhash/row_hasher.mbt scalar_key_equal the inner catch-all is a scalar without an I64-rider value — never equal to one
+internal/rowhash/row_table.mbt RowTable::probe_direct probe data of another physical variant cannot match a direct I64 table and reads as absent
+internal/rowhash/row_table.mbt build_perfect non-I64 key data declines the direct table and falls back to the SwissTable

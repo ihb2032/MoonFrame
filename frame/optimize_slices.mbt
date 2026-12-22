@@ -106,7 +106,7 @@ fn LogicalPlan::place_slice(
   // composite, no absorption, the node stays), and a shape the window
   // vocabulary does not carry stays a node too.
   let mut result = if plan_is_shared(shared_rebuilt, cur) {
-    Unary(cur, window)
+    LogicalPlan::Unary(cur, window)
   } else {
     match cur {
       Scan(File(fs)) if fs.driver.absorbs_window() && fs.predicate is None => {

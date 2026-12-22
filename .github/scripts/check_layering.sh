@@ -12,7 +12,7 @@
 #   internal/kernel   how a column is computed: one vectorized pass per operator
 #   frame and above   what a verb means: row sets, scheduling, schema, errors
 #
-# `series` and `internal/kernel` import `internal/column`; nothing else does.
+# `series`, `internal/kernel` and `internal/rowhash` import `internal/column`; nothing else does.
 # Note the two relations that the four-line stack above blurs together:
 # `internal/kernel` *depends on* `series` — it takes and returns columns — but
 # is its *peer in storage access*, because a vectorized pass needs the
@@ -74,7 +74,7 @@ cd "$root"
 
 snapshot=".github/scripts/layering.snapshot"
 module="ihb2032/MoonFrame"
-column_importers="series internal/kernel"
+column_importers="series internal/kernel internal/rowhash"
 kernel_importers="frame"
 public_packages="chart expr frame io series types"
 
@@ -88,7 +88,7 @@ allowed_root="chart expr frame io series types"
 allowed_types="internal/text internal/numeric"
 allowed_series="types internal/buffer internal/column internal/text internal/numeric internal/order"
 allowed_expr="types series internal/ir internal/text"
-allowed_frame="types series expr internal/ir internal/kernel internal/order internal/scan internal/text"
+allowed_frame="types series expr internal/ir internal/kernel internal/order internal/rowhash internal/scan internal/text"
 allowed_chart="types frame io"
 allowed_io="types series frame internal/avro internal/ipc internal/fwf internal/parquet internal/sas7bdat internal/spss internal/orc internal/xport internal/scan internal/stata internal/text internal/numeric internal/ods internal/xls internal/iceberg internal/delta internal/hdf5 internal/lance"
 allowed_internal_column="types internal/buffer internal/text internal/numeric"
@@ -98,6 +98,7 @@ allowed_internal_text=""
 allowed_internal_numeric=""
 allowed_internal_order=""
 allowed_internal_buffer="types"
+allowed_internal_rowhash="types series internal/column internal/buffer internal/text"
 allowed_internal_scan="types series expr internal/order"
 allowed_internal_parquet="types series internal/text internal/wire"
 allowed_internal_ipc="types series internal/text"

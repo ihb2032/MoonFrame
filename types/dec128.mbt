@@ -931,6 +931,42 @@ pub fn Dec128::canonical(self : Dec128) -> Dec128 {
   dec_of_parts(dec_neg(self), DEC_KIND_FINITE, fa, exp)
 }
 
+///|
+/// Canonical key parts for columnar row hashing and equality:
+/// `(kind_sign, exp, l0, l1, l2, l3)`. NaN collapses to one shape
+/// (`5, 0, 0, 0, 0, 0`) regardless of sign, ±0 to the zero shape
+/// (`0, 0, 0, 0, 0, 0`), infinities to `3`/`4`, and finite non-zero values
+/// to their canonical cohort member's sign (`1`/`2`), exponent and limbs.
+/// Two decimals are one key exactly when these tuples are equal, so key
+/// hashing and equality stay in step without a per-cell string.
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn Dec128::key_parts(
+  self : Dec128,
+) -> (Int32, Int32, Int32, Int32, Int32, Int32) {
+  if dec_kind(self) == DEC_KIND_NAN {
+    (5, 0, 0, 0, 0, 0)
+  } else if self.is_zero() {
+    (0, 0, 0, 0, 0, 0)
+  } else if dec_kind(self) == DEC_KIND_INF {
+    (if dec_neg(self) { 4 } else { 3 }, 0, 0, 0, 0, 0)
+  } else {
+    let canonical = self.canonical()
+    (
+      if dec_neg(canonical) {
+        2
+      } else {
+        1
+      },
+      canonical.exp,
+      canonical.l0,
+      canonical.l1,
+      canonical.l2,
+      canonical.l3,
+    )
+  }
+}
+
 // ── arithmetic ───────────────────────────────────────────────────────
 
 ///|

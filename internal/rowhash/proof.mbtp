@@ -1,0 +1,45 @@
+///|
+predicate swiss_is_pow2(cap : Int32) {
+  cap == 16 ||
+  cap == 32 ||
+  cap == 64 ||
+  cap == 128 ||
+  cap == 256 ||
+  cap == 512 ||
+  cap == 1024 ||
+  cap == 2048 ||
+  cap == 4096 ||
+  cap == 8192 ||
+  cap == 16384 ||
+  cap == 32768 ||
+  cap == 65536 ||
+  cap == 131072 ||
+  cap == 262144 ||
+  cap == 524288 ||
+  cap == 1048576 ||
+  cap == 2097152 ||
+  cap == 4194304 ||
+  cap == 8388608 ||
+  cap == 16777216 ||
+  cap == 33554432 ||
+  cap == 67108864 ||
+  cap == 134217728 ||
+  cap == 268435456 ||
+  cap == 536870912
+}
+
+///|
+predicate next_capacity_ok(n : Int32, cap : Int32) {
+  swiss_is_pow2(cap) &&
+  (if n <= 0 {
+    cap == 16
+  } else {
+    cap - cap / 8 >= n
+  })
+}
+
+///|
+lemma swiss_empty_slot_exists(cap : Int32) where {
+  proof_require: swiss_is_pow2(cap),
+  proof_ensure: cap - (cap - cap / 8) >= 2,
+} {}

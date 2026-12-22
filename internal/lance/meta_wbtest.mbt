@@ -404,3 +404,25 @@ test "a manifest file that spells another version than it holds is refused" {
       )
   }
 }
+
+///|
+test "snapshot_of picks the greatest manifest version under one scheme" {
+  let v1 = manifest_file(bytes_of([0x18, 1]))
+  let v2 = manifest_file(bytes_of([0x18, 2]))
+  let ascending : Array[(String, Bytes)] = [
+    ("_versions/1.manifest", v1),
+    ("_versions/2.manifest", v2),
+  ]
+  match (Ok(snapshot_of(ascending)) catch { e => Err(e) }) {
+    Ok(snapshot) => @test.assert_eq(snapshot.manifest.version, 2UL)
+    Err(_) => fail("a two-manifest dataset built no snapshot")
+  }
+  let descending : Array[(String, Bytes)] = [
+    ("_versions/2.manifest", v2),
+    ("_versions/1.manifest", v1),
+  ]
+  match (Ok(snapshot_of(descending)) catch { e => Err(e) }) {
+    Ok(snapshot) => @test.assert_eq(snapshot.manifest.version, 2UL)
+    Err(_) => fail("a descending two-manifest dataset built no snapshot")
+  }
+}

@@ -3,6 +3,7 @@ package "ihb2032/MoonFrame/internal/rowhash"
 
 import {
   "ihb2032/MoonFrame/series",
+  "ihb2032/MoonFrame/types",
 }
 
 // Values
@@ -12,6 +13,8 @@ pub fn row_hashes(ArrayView[@series.Series], Int32) -> FixedArray[UInt64]
 
 pub fn rows_equal(ArrayView[@series.Series], Int32, ArrayView[@series.Series], Int32) -> Bool
 
+pub fn stream_aggregate(@series.Series, RowTable, @series.ReduceOp) -> Array[@types.Scalar]?
+
 // Errors
 
 // Types and methods
@@ -19,21 +22,17 @@ pub struct GroupIndex {
   // private fields
 }
 pub fn GroupIndex::build(ArrayView[Int32], Int32) -> Self
-pub fn GroupIndex::head(Self, Int32) -> Int32
+pub fn GroupIndex::group_count(Self) -> Int32
+pub fn GroupIndex::group_head(Self, Int32) -> Int32
 pub fn GroupIndex::next_row(Self, Int32) -> Int32
-pub fn GroupIndex::ngroups(Self) -> Int32
-pub fn GroupIndex::nrows(Self) -> Int32
-pub fn GroupIndex::tail(Self, Int32) -> Int32
 
 pub struct RowTable {
   // private fields
 }
 pub fn RowTable::build(ArrayView[@series.Series], Int32) -> Self
 pub fn RowTable::group_index(Self) -> GroupIndex
-pub fn RowTable::group_of_row(Self, Int32) -> Int32
 pub fn RowTable::group_of_rows(Self) -> ArrayView[Int32]
 pub fn RowTable::ngroups(Self) -> Int32
-pub fn RowTable::nrows(Self) -> Int32
 pub fn RowTable::probe(Self, ArrayView[@series.Series], Int32) -> Int32
 pub fn RowTable::probe_with_hash(Self, ArrayView[@series.Series], Int32, UInt64) -> Int32
 pub fn RowTable::representative(Self, Int32) -> Int32

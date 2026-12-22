@@ -110,7 +110,11 @@ pub fn GroupedDataFrame::agg(
   // `g[0]` is in-bounds since the validation above rejected empty groups,
   // and `gather_series` keeps the key column's name and dtype. The backend is
   // canonicalised from the gathered rows, as after any row gather.
-  let reps = self.groups.map(g => g[0])
+  let ng = self.groups.group_count()
+  let reps : Array[Int32] = Array::make(ng, 0)
+  for gid in 0..<ng {
+    reps.unsafe_set(gid, self.groups.group_head(gid))
+  }
   for key_column in self.key_columns {
     out_cols.push(key_column.gather_series(reps))
   }
@@ -134,13 +138,23 @@ pub fn GroupedDataFrame::agg(
       // work), then fold each group's row indices straight off the source
       // column — no per-group sub-column is gathered.
       Some((name, rop)) => {
-        let (reducer, probe) = self.source.get_column(name).reducer_for(rop)
-        // A per-group loop, not `map`: the reducer's signature is raising
-        // (the dtype gate; the quantile range), so the group walk has to
-        // carry the error out.
-        let cells : Array[@types.Scalar] = []
-        for g in self.groups {
-          cells.push(reducer(g.length(), k => g[k]))
+        let column = self.source.get_column(name)
+        let (reducer, probe) = column.reducer_for(rop)
+        // Composable reductions stream straight off the row table's per-row
+        // group ids (one flat state array per group, no group lists); the
+        // rest — whole-group statistics and unsupported shapes — walk the
+        // group chains through one reusable row buffer and the same reducer.
+        let cells = match @rowhash.stream_aggregate(column, self.table, rop) {
+          Some(cells) => cells
+          None => {
+            let cells : Array[@types.Scalar] = []
+            let buf : Array[Int32] = []
+            for gid in 0..<ng {
+              fill_group_rows(self.groups, gid, buf)
+              cells.push(reducer(buf.length(), k => buf[k]))
+            }
+            cells
+          }
         }
         (() => probe, cells)
       }
@@ -167,26 +181,29 @@ pub fn GroupedDataFrame::agg(
             "aggregate expression must reduce each group to a single value: \{expr.to_string()}",
           )
         }
-        (
-          () => eval_expr(expr, self.source, []).dtype(),
-          self.groups.map(g => {
-            // The one cell a group's reduction produced. Everything reaching
-            // here passed the structural `reduces_per_group` gate, and the
-            // built-in reductions and literals it admits are length-1 by
-            // construction — but one admitted node computes its own length: a
-            // `map_batches(returns_scalar=true)` closure *declared* to reduce
-            // and handing back a longer series anyway. That is the length
-            // contract `broadcast_series` enforces for every other consumer,
-            // so raise the same `LengthMismatch` here rather than reading
-            // cell 0 — which would silently keep the first of several cells,
-            // and index an empty array on none at all.
-            let reduced = eval_expr(expr, self.source, g)
-            guard reduced.len() == 1 else {
-              raise @types.DataError::LengthMismatch(1, reduced.len())
-            }
-            reduced.to_scalars()[0]
-          }),
-        )
+        // The one cell a group's reduction produced. Everything reaching
+        // here passed the structural `reduces_per_group` gate, and the
+        // built-in reductions and literals it admits are length-1 by
+        // construction — but one admitted node computes its own length: a
+        // `map_batches(returns_scalar=true)` closure *declared* to reduce
+        // and handing back a longer series anyway. That is the length
+        // contract `broadcast_series` enforces for every other consumer,
+        // so raise the same `LengthMismatch` here rather than reading
+        // cell 0 — which would silently keep the first of several cells,
+        // and index an empty array on none at all. The group's row list is
+        // one reusable buffer, filled from the group chain before each
+        // evaluation.
+        let cells : Array[@types.Scalar] = []
+        let buf : Array[Int32] = []
+        for gid in 0..<ng {
+          fill_group_rows(self.groups, gid, buf)
+          let reduced = eval_expr(expr, self.source, buf)
+          guard reduced.len() == 1 else {
+            raise @types.DataError::LengthMismatch(1, reduced.len())
+          }
+          cells.push(reduced.to_scalars()[0])
+        }
+        (() => eval_expr(expr, self.source, []).dtype(), cells)
       }
     }
     // Build the output column, typed from the cells themselves: a mixed
@@ -212,7 +229,7 @@ pub fn GroupedDataFrame::agg(
   // the height — not `out_cols[0].len()`, which is the same number wherever a
   // column exists but has nothing to read when this frame has neither a key
   // column nor an aggregated one (`group_by([]).agg([])`).
-  DataFrame::from_parts(out_cols, self.groups.length())
+  DataFrame::from_parts(out_cols, ng)
 }
 
 ///|
@@ -304,32 +321,49 @@ fn bare_col_agg(expr : @ir.ExprNode) -> (String, ReduceOp)? {
 }
 
 ///|
+/// Fill `buf` with the ascending row indices of group `gid` from the SoA
+/// member chains (cleared first so one buffer serves every group).
+fn fill_group_rows(
+  groups : @rowhash.GroupIndex,
+  gid : Int32,
+  buf : Array[Int32],
+) -> Unit {
+  buf.clear()
+  let mut row = groups.group_head(gid)
+  while row >= 0 {
+    buf.push(row)
+    row = groups.next_row(row)
+  }
+}
+
+///|
 /// Re-validate the `group_by` invariants before any fold: the fields are
-/// `priv`, so no cross-package caller can reach the `groups` arrays — but
-/// in-package code (a future refactor, or the whitebox corruption test)
-/// could still empty a group or plant a stray row index after construction.
+/// `priv`, so no cross-package caller can reach the chains — but in-package
+/// code (the whitebox corruption test) could still plant a malformed handle.
 /// The folds below index the source unguarded on the strength of these
-/// invariants (`g[0]`, the bare-column reducer's per-row read), so a corrupted
-/// handle must raise here — one O(total indices) pass, the same order as
-/// `agg` itself — instead of aborting downstream (the never-abort gate).
-/// Shared by `agg` and the whole `group_by_convenience` family, which read
-/// the groups just as directly.
+/// invariants, so a corrupted handle must raise here — one O(total rows)
+/// pass, the same order as `agg` itself — instead of aborting downstream
+/// (the never-abort gate). Shared by `agg` and the whole
+/// `group_by_convenience` family, which read the groups just as directly.
 fn GroupedDataFrame::check_handle_invariants(
   self : GroupedDataFrame,
 ) -> Unit raise @types.DataError {
   let nrows = self.source.nrows()
-  for g in self.groups {
-    if g.is_empty() {
+  let ng = self.groups.group_count()
+  for gid in 0..<ng {
+    if self.groups.group_head(gid) < 0 {
       raise @types.DataError::InvalidOperation(
         "corrupted GroupedDataFrame: a group is empty (groups were mutated after group_by)",
       )
     }
-    for i in g {
-      if i < 0 || i >= nrows {
+    let mut row = self.groups.group_head(gid)
+    while row >= 0 {
+      if row >= nrows {
         raise @types.DataError::InvalidOperation(
-          "corrupted GroupedDataFrame: group row index \{i} outside [0, \{nrows}) (groups were mutated after group_by)",
+          "corrupted GroupedDataFrame: group row index \{row} outside [0, \{nrows}) (groups were mutated after group_by)",
         )
       }
+      row = self.groups.next_row(row)
     }
   }
 }

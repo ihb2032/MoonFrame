@@ -37,7 +37,7 @@ series | doc_hidden internal_engine | pub fn Series::preserve_backend(self : Ser
 series | doc_hidden internal_engine | pub fn Series::quantile_opt(self : Series, q : Double) -> Double? | used by: frame
 series | doc_hidden internal_engine | pub fn Series::reducer_for( self : Series, op : ReduceOp, ) -> ( (Int32, (Int32) -> Int32) -> @types.Scalar raise @types.DataError, @types.DataType, ) raise @types.DataError | used by: frame
 series | doc_hidden internal_engine | pub fn Series::slice_series( self : Series, start : Int32, len : Int32, ) -> Series | used by: frame,internal/parquet,internal/scan,io
-series | doc_hidden internal_engine | pub fn Series::storage(self : Series) -> @column.ColumnStorage | used by: internal/kernel
+series | doc_hidden internal_engine | pub fn Series::storage(self : Series) -> @column.ColumnStorage | used by: internal/kernel,internal/rowhash
 series | doc_hidden internal_engine | pub fn Series::storage_kind(self : Series) -> @column.StorageKind | used by: (no production caller outside series)
 series | doc_hidden internal_engine | pub fn Series::try_column_to_numeric(self : Series) -> Series | used by: frame,internal/kernel
 series | doc_hidden internal_engine | pub fn Series::validity_bools(self : Series) -> Array[Bool] | used by: frame,internal/kernel,internal/parquet
@@ -65,6 +65,7 @@ types | doc_hidden internal_engine | pub fn DataType::comparable_with(self : Dat
 types | doc_hidden internal_engine | pub fn DataType::i64_rider_scalar(self : DataType, v : Int64) -> Scalar? | used by: internal/column,series
 types | doc_hidden internal_engine | pub fn DataType::orderable(self : DataType) -> Bool | used by: frame
 types | doc_hidden internal_engine | pub fn DataType::physical(self : DataType) -> PhysicalType? | used by: internal/column,internal/lance,series
+types | doc_hidden internal_engine | pub fn Dec128::key_parts( self : Dec128, ) -> (Int32, Int32, Int32, Int32, Int32, Int32) | used by: internal/rowhash
 types | doc_hidden internal_engine | pub fn Dec128::of_unscaled( low : UInt64, high : UInt64, negative~ : Bool, scale~ : Int32, ) -> Dec128? | used by: internal/avro,internal/ipc,internal/lance,internal/orc,internal/parquet
 types | doc_hidden internal_engine | pub fn Dec128::to_unscaled( self : Dec128, scale~ : Int32, ) -> (UInt64, UInt64, Bool)? | used by: internal/avro
 types | doc_hidden internal_engine | pub fn Schema::index_maybe(self : Schema, name : String) -> Int32? | used by: frame

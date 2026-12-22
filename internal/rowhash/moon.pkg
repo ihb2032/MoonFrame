@@ -1,0 +1,20 @@
+import {
+  "ihb2032/MoonFrame/types",
+  "ihb2032/MoonFrame/series",
+  "ihb2032/MoonFrame/internal/buffer",
+  "ihb2032/MoonFrame/internal/column",
+  "ihb2032/tervyx/hash",
+  "moonbitlang/core/simd",
+}
+
+warnings = "-alert_experimental-unused_package"
+
+proof_enabled = true
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/simd" ],
+  targets: {
+    "group_simd.mbt": [ "wasm", "native" ],
+    "group_scalar.mbt": [ "wasm-gc", "js" ],
+  },
+)

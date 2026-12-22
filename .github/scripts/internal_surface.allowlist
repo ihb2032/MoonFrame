@@ -30,5 +30,27 @@ internal/column/SelectionVector::to_indices — selection-to-row-map materialisa
 # Utf8 byte-view primitives introduced with the string-buffer rewrite: the
 # kernel string operators, row hashing and ordering consume them.
 internal/buffer/Utf8Array::from_parts_unchecked — zero-copy byte-part constructor for decoders and byte-producing string kernels
-internal/buffer/Utf8Array::cell_bytes — zero-copy cell byte view for the string-kernel, row-hashing and ordering rewrite
 internal/buffer/Utf8Array::is_ascii_range — cell ASCII probe for the string-kernel ASCII fast path
+
+# Row-hash core introduced for the group_by / join rowhash rewrite: the
+# next points consume these symbols.
+internal/rowhash/RowTable — open-addressed row table for grouping and hash joins
+internal/rowhash/RowTable::build — builds the row table and per-row group ids
+internal/rowhash/RowTable::probe — looks up a probe row by key
+internal/rowhash/RowTable::probe_with_hash — looks up a probe row with a batched row hash
+internal/rowhash/RowTable::nrows — row count accessor
+internal/rowhash/RowTable::ngroups — group count accessor
+internal/rowhash/RowTable::group_of_row — build-row group id accessor
+internal/rowhash/RowTable::group_of_rows — all build-row group ids
+internal/rowhash/RowTable::representative — representative row per group
+internal/rowhash/RowTable::group_index — SoA member chains for the built groups
+internal/rowhash/GroupIndex — SoA group member chains
+internal/rowhash/GroupIndex::build — builds member chains from group ids
+internal/rowhash/GroupIndex::nrows — row count accessor
+internal/rowhash/GroupIndex::ngroups — group count accessor
+internal/rowhash/GroupIndex::head — first row of a group
+internal/rowhash/GroupIndex::tail — last row of a group
+internal/rowhash/GroupIndex::next_row — next row in a group chain
+internal/rowhash/row_hashes — batched columnar row hashes
+internal/rowhash/row_hash — single-row combined hash
+internal/rowhash/rows_equal — direct columnar row equality

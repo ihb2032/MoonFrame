@@ -66,54 +66,61 @@ pub fn DataFrame::unique(
   keep~ : KeepStrategy = KeepStrategy::First,
 ) -> DataFrame raise @types.DataError {
   let n = self.nrows()
-  // Column-major cells, so a row's composite key is assembled by plain index
-  // reads (`to_scalars` is total — no per-cell bounds-checked `get`). Build each
-  // row's key once up front; the strategies below index this rather than
-  // recompute it.
-  let cells = match subset {
-    None => self.columns.map(c => c.key_cells())
+  let key_cols = match subset {
+    None => self.columns
     // Resolve the key columns first, in `subset` order, so an unknown name
     // surfaces as `ColumnNotFound` before any per-row work runs — the shared
     // name-only resolution `drop` / `drop_nulls` also use.
-    Some(keys) => self.resolve_subset_columns(keys).map(s => s.key_cells())
+    Some(keys) => self.resolve_subset_columns(keys)
   }
-  let keys = Array::makei(n, i => row_group_key(cells, i))
+  // Partition the rows by the key columns with the columnar row table: each
+  // row's group id is assigned on first appearance, so the kept rows follow
+  // from the group membership without a per-row key array.
+  let table = @rowhash.RowTable::build(key_cols, n)
+  let ng = table.ngroups()
+  let group_of = table.group_of_rows()
   let kept : Array[Int32] = []
   match keep {
-    // First-appearance dedup: keep the first row index of each distinct
-    // composite key. Pushing `i` only on first sight keeps the surviving
-    // indices ascending and in first-appearance order (the same
-    // first-insertion discipline `group_by` relies on).
+    // First-appearance dedup: keep the first row index of each group; the
+    // representatives are already ascending in first-appearance order.
     KeepStrategy::First => {
-      let seen : @flat_map.FlatHashSet[Array[KeyCell]] = @flat_map.FlatHashSet::FlatHashSet([],
-      )
+      let is_first = FixedArray::make(n, false)
+      for gid in 0..<ng {
+        is_first.unsafe_set(table.representative(gid), true)
+      }
       for i in 0..<n {
-        if seen.insert(keys[i]) {
+        if is_first.unsafe_get(i) {
           kept.push(i)
         }
       }
     }
-    // Keep the last occurrence: record the latest index per key, then walk in
-    // order and keep `i` where it *is* that latest index — so survivors stay
+    // Keep the last occurrence: record the latest row per group, then walk in
+    // order and keep `i` where it *is* that latest row — survivors stay
     // ascending by original position.
     KeepStrategy::Last => {
-      let last : @flat_map.FlatHashMap[Array[KeyCell], Int32] = @flat_map.FlatHashMap::FlatHashMap([],
-      )
+      let last = FixedArray::make(ng, -1)
       for i in 0..<n {
-        ignore(last.set(keys[i], i))
+        last.unsafe_set(group_of[i], i)
+      }
+      let is_last = FixedArray::make(n, false)
+      for gid in 0..<ng {
+        is_last.unsafe_set(last.unsafe_get(gid), true)
       }
       for i in 0..<n {
-        if last.get(keys[i]) == Some(i) {
+        if is_last.unsafe_get(i) {
           kept.push(i)
         }
       }
     }
-    // Keep only rows whose key occurs exactly once: count occurrences, then keep
-    // the rows in a singleton bucket.
+    // Keep only rows whose group has exactly one row.
     KeepStrategy::None => {
-      let count = key_occurrence_counts(keys, n)
+      let counts = FixedArray::make(ng, 0)
       for i in 0..<n {
-        if count.get(keys[i]) == Some(1) {
+        let gid = group_of[i]
+        counts.unsafe_set(gid, counts.unsafe_get(gid) + 1)
+      }
+      for i in 0..<n {
+        if counts.unsafe_get(group_of[i]) == 1 {
           kept.push(i)
         }
       }
@@ -133,43 +140,31 @@ pub fn DataFrame::unique(
 }
 
 ///|
-/// Count each composite key's occurrences — the counting pass both the
-/// `KeepStrategy::None` arm and `duplication_mask` run over the same
-/// pre-assembled per-row keys.
-fn key_occurrence_counts(
-  keys : Array[Array[KeyCell]],
-  n : Int32,
-) -> @flat_map.FlatHashMap[Array[KeyCell], Int32] {
-  let count : @flat_map.FlatHashMap[Array[KeyCell], Int32] = @flat_map.FlatHashMap::FlatHashMap([],
-  )
-  for i in 0..<n {
-    ignore(count.set(keys[i], count.get(keys[i]).unwrap_or(0) + 1))
-  }
-  count
-}
-
-///|
 /// The shared row-mask driver: one `Bool` cell per row, `true` where the
-/// row's composite key — the same `KeyCell` tuple `unique` / `group_by` key
+/// row's composite key — the same row key `unique` / `group_by` partition
 /// on — occurs more than once (`duplicated`) or exactly once (`unique`).
-/// Total over every frame: no column resolution, no dtype rules, so neither
-/// mask can fail. The series is named after the predicate that produced it,
-/// so a caller collecting both masks into one frame gets distinct columns.
+/// Total over every frame: the row table partitions the columns directly,
+/// with no dtype rules that could fail. The series is named after the
+/// predicate that produced it, so a caller collecting both masks into one
+/// frame gets distinct columns.
 fn DataFrame::duplication_mask(
   self : DataFrame,
   name : String,
   want_duplicated : Bool,
 ) -> Series {
   let n = self.nrows()
-  let cells = self.columns.map(c => c.key_cells())
-  let keys = Array::makei(n, i => row_group_key(cells, i))
-  let count = key_occurrence_counts(keys, n)
+  let table = @rowhash.RowTable::build(self.columns, n)
+  let ng = table.ngroups()
+  let group_of = table.group_of_rows()
+  let counts = FixedArray::make(ng, 0)
+  for i in 0..<n {
+    let gid = group_of[i]
+    counts.unsafe_set(gid, counts.unsafe_get(gid) + 1)
+  }
   Series::from_bools(
     name,
-    // A key's count is always recorded — the loop above visited this very
-    // row — so the `unwrap_or` fallback never runs.
     Array::makei(n, i => {
-      let occurrences = count.get(keys[i]).unwrap_or(1)
+      let occurrences = counts.unsafe_get(group_of[i])
       if want_duplicated {
         occurrences > 1
       } else {

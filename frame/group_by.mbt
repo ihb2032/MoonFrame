@@ -16,13 +16,16 @@
 ///     else `"literal"`) and carrying its evaluated dtype and backend. They
 ///     head the `agg` output in this order; `agg` gathers one representative
 ///     cell per group from them.
-///   * `groups` — one entry per distinct key tuple, in first-appearance
-///     order, each holding that group's row indices in ascending row
-///     order.
+///   * `table` — the row table partitioning every source row into its group
+///     in first-appearance order (its per-row group ids back the streaming
+///     aggregation accumulators).
+///   * `groups` — the SoA member chains of those groups: first-appearance
+///     group order, each group's rows in ascending order.
 pub struct GroupedDataFrame {
   priv source : DataFrame
   priv key_columns : Array[Series]
-  priv groups : Array[Array[Int32]]
+  priv table : @rowhash.RowTable
+  priv groups : @rowhash.GroupIndex
 }
 
 ///|
@@ -86,22 +89,10 @@ pub fn DataFrame::group_by(
   let n = self.nrows()
   let scope = identity_scope(n)
   let key_columns = materialize_key_columns(keys, self, n, scope)
-  // `by_key` maps a composite key to that key's row indices, growing each
-  // group in place (`Array` is a mutable reference, so the cell fetched by
-  // `get` is the stored one). `to_scalars` is total, so per-row key assembly
-  // reads by plain index with no bounds-checked `get`. MoonBit's `Map`
-  // iterates in first-insertion order, so `.values()` reproduces
-  // first-appearance group order with no separate
-  // slot-tracking array; within a group the indices stay ascending because
-  // `i` only grows.
-  let key_scalars = key_columns.map(column => column.key_cells())
-  let by_key : Map[Array[KeyCell], Array[Int32]] = Map([])
-  for i in 0..<n {
-    let id = row_group_key(key_scalars, i)
-    match by_key.get(id) {
-      Some(g) => g.push(i)
-      None => by_key[id] = [i]
-    }
-  }
-  { source: self, key_columns, groups: by_key.values().collect(), }
+  // Partition the rows by the key columns with the columnar row table: the
+  // first-appearance group ids stay on the table, and the SoA group chains
+  // describe each group's ascending rows without per-group arrays.
+  let table = @rowhash.RowTable::build(key_columns, n)
+  let groups = table.group_index()
+  { source: self, key_columns, table, groups, }
 }

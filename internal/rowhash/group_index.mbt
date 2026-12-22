@@ -7,7 +7,6 @@ pub struct GroupIndex {
   priv nrows : Int32
   priv ngroups : Int32
   priv head : FixedArray[Int32]
-  priv tail : FixedArray[Int32]
   priv next : FixedArray[Int32]
 }
 
@@ -36,36 +35,20 @@ pub fn GroupIndex::build(
       tail.unsafe_set(gid, row)
     }
   }
-  { nrows, ngroups: ng, head, tail, next, }
-}
-
-///|
-/// Number of rows covered by the chains.
-pub fn GroupIndex::nrows(self : GroupIndex) -> Int32 {
-  self.nrows
+  { nrows, ngroups: ng, head, next, }
 }
 
 ///|
 /// Number of groups (empty groups included).
-pub fn GroupIndex::ngroups(self : GroupIndex) -> Int32 {
+pub fn GroupIndex::group_count(self : GroupIndex) -> Int32 {
   self.ngroups
 }
 
 ///|
 /// First row of group `gid`, or `-1` when the group is empty or out of range.
-pub fn GroupIndex::head(self : GroupIndex, gid : Int32) -> Int32 {
+pub fn GroupIndex::group_head(self : GroupIndex, gid : Int32) -> Int32 {
   if gid >= 0 && gid < self.ngroups {
     self.head.unsafe_get(gid)
-  } else {
-    -1
-  }
-}
-
-///|
-/// Last row of group `gid`, or `-1` when the group is empty or out of range.
-pub fn GroupIndex::tail(self : GroupIndex, gid : Int32) -> Int32 {
-  if gid >= 0 && gid < self.ngroups {
-    self.tail.unsafe_get(gid)
   } else {
     -1
   }

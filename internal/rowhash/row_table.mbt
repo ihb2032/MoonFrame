@@ -210,7 +210,7 @@ pub fn RowTable::build(
 
 ///|
 /// Rows covered by the table.
-pub fn RowTable::nrows(self : RowTable) -> Int32 {
+fn RowTable::nrows(self : RowTable) -> Int32 {
   self.nrows
 }
 
@@ -218,16 +218,6 @@ pub fn RowTable::nrows(self : RowTable) -> Int32 {
 /// Number of groups (first-appearance order).
 pub fn RowTable::ngroups(self : RowTable) -> Int32 {
   self.ngroups
-}
-
-///|
-/// The group id of a build row, or `-1` outside `[0, nrows)`.
-pub fn RowTable::group_of_row(self : RowTable, row : Int32) -> Int32 {
-  if row >= 0 && row < self.nrows {
-    self.group_of.unsafe_get(row)
-  } else {
-    -1
-  }
 }
 
 ///|

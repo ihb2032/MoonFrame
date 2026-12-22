@@ -177,14 +177,21 @@ pub fn GroupedDataFrame::n_unique(
 pub fn GroupedDataFrame::len(
   self : GroupedDataFrame,
 ) -> DataFrame raise @types.DataError {
-  // The same never-abort guard `agg` runs: `g[0]` below indexes the source
-  // on the strength of the construction invariants.
+  // The same never-abort guard `agg` runs: the group chains index the
+  // source on the strength of the construction invariants.
   self.check_handle_invariants()
-  let reps = self.groups.map(g => g[0])
+  let ng = self.groups.group_count()
+  let reps : Array[Int32] = Array::make(ng, 0)
+  let sizes : Array[Int64] = Array::make(ng, 0L)
+  let group_of = self.table.group_of_rows()
+  for gid in 0..<ng {
+    reps.unsafe_set(gid, self.groups.group_head(gid))
+  }
+  for i in 0..<group_of.length() {
+    let gid = group_of[i]
+    sizes.unsafe_set(gid, sizes.unsafe_get(gid) + 1L)
+  }
   let out_cols = self.key_columns.map(c => c.gather_series(reps))
-  let sizes = Series::from_ints(
-    "len",
-    self.groups.map(g => g.length().to_int64()),
-  )
-  DataFrame::from_parts([..out_cols, sizes], self.groups.length())
+  let sizes = Series::from_ints("len", sizes)
+  DataFrame::from_parts([..out_cols, sizes], ng)
 }

@@ -39,10 +39,17 @@ pub fn eval_is_in(
     Some(result) => return result
     None => ()
   }
-  let mut acc = Series::from_bool_options(
-    operand.name(),
-    map_present(operand.len(), operand.validity_bools(), _ => false),
-  )
+  let n = operand.len()
+  let valid = operand.storage().validity()
+  let builder = @column.ColumnBuilder::new_bool(n)
+  for i in 0..<n {
+    @column.ColumnBuilder::push_bool(
+      builder,
+      false,
+      @buffer.Bitmap::is_valid_total(valid, i),
+    )
+  }
+  let mut acc = Series::from_builder(operand.name(), builder)
   for m in members {
     if m.is_null() {
       continue
@@ -76,7 +83,7 @@ fn try_fast_is_in(
   operand : Series,
   members : ArrayView[@types.Scalar],
 ) -> Series? {
-  let valid = operand.validity_bools()
+  let valid = operand.storage().validity()
   let name = operand.name()
   match operand.storage().data() {
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
@@ -118,18 +125,22 @@ fn try_fast_is_in(
           _ => return None
         }
       }
-      Some(
-        Series::from_bool_options(
-          name,
-          Array::makei(operand.len(), i => {
-            if valid[i] {
-              Some(if data[i] { has_true } else { has_false })
-            } else {
-              None
-            }
-          }),
-        ),
-      )
+      let n = operand.len()
+      let builder = @column.ColumnBuilder::new_bool(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        let verdict = if present {
+          if data[i] {
+            has_true
+          } else {
+            has_false
+          }
+        } else {
+          false
+        }
+        @column.ColumnBuilder::push_bool(builder, verdict, present)
+      }
+      Some(Series::from_builder(name, builder))
     }
     // A `Float` column with all-`Float` members: the same hash-set reading
     // under the exact kernel's IEEE semantics — `-0.0` folds into `+0.0`
@@ -151,20 +162,16 @@ fn try_fast_is_in(
           _ => return None
         }
       }
-      Some(
-        Series::from_bool_options(
-          name,
-          Array::makei(operand.len(), i => {
-            if !valid[i] {
-              None
-            } else if data[i].is_nan() {
-              Some(false)
-            } else {
-              Some(set.contains(if data[i] == 0.0 { 0.0 } else { data[i] }))
-            }
-          }),
-        ),
-      )
+      let n = operand.len()
+      let builder = @column.ColumnBuilder::new_bool(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        let verdict = present &&
+          !data[i].is_nan() &&
+          set.contains(if data[i] == 0.0 { 0.0 } else { data[i] })
+        @column.ColumnBuilder::push_bool(builder, verdict, present)
+      }
+      Some(Series::from_builder(name, builder))
     }
     // A `Date` / `Timestamp` column (the I64 riders): the cells hash on
     // their raw counts when every member carries the column's own rider
@@ -200,20 +207,16 @@ fn try_fast_is_in(
           _ => return None
         }
       }
-      Some(
-        Series::from_bool_options(
-          name,
-          Array::makei(operand.len(), i => {
-            if !valid[i] {
-              None
-            } else if data[i].is_nan() {
-              Some(false)
-            } else {
-              Some(set.contains(@series.dec_key_string(data[i])))
-            }
-          }),
-        ),
-      )
+      let n = operand.len()
+      let builder = @column.ColumnBuilder::new_bool(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        let verdict = present &&
+          !data[i].is_nan() &&
+          set.contains(@series.dec_key_string(data[i]))
+        @column.ColumnBuilder::push_bool(builder, verdict, present)
+      }
+      Some(Series::from_builder(name, builder))
     }
   }
 }
@@ -228,7 +231,7 @@ fn try_fast_is_in(
 fn[T : Eq + Hash] hash_set_is_in(
   name : String,
   data : ArrayView[T],
-  valid : Array[Bool],
+  valid : @buffer.Bitmap,
   members : ArrayView[@types.Scalar],
   key_of : (@types.Scalar) -> T?,
 ) -> Series? {
@@ -243,18 +246,17 @@ fn[T : Eq + Hash] hash_set_is_in(
         }
     }
   }
-  Some(
-    Series::from_bool_options(
-      name,
-      Array::makei(data.length(), i => {
-        if valid[i] {
-          Some(set.contains(data[i]))
-        } else {
-          None
-        }
-      }),
-    ),
-  )
+  let n = data.length()
+  let builder = @column.ColumnBuilder::new_bool(n)
+  for i in 0..<n {
+    let present = @buffer.Bitmap::is_valid_total(valid, i)
+    @column.ColumnBuilder::push_bool(
+      builder,
+      present && set.contains(data[i]),
+      present,
+    )
+  }
+  Some(Series::from_builder(name, builder))
 }
 
 ///|

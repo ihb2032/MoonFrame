@@ -56,3 +56,23 @@ test "the decimal gates answer every pairing shape" {
   assert_eq(eval_add(a, b).len(), 1)
   assert_eq(eval_div(a, b).len(), 1)
 }
+
+///|
+test "decimal kernels read the shorter left operand and reject mismatched buffers" {
+  let a = @series.Series::from_decimals("a", [
+    Some(@types.Dec128::of_int64(1L)),
+    Some(@types.Dec128::of_int64(2L)),
+  ])
+  let b = @series.Series::from_decimals("b", [Some(@types.Dec128::of_int64(3L))])
+  assert_eq(eval_add(b, a).len(), 1)
+  assert_eq(eval_div(b, a).len(), 1)
+  // A defensive dtype/buffer mismatch falls through the mixed gate's
+  // physical-shape match without aborting.
+  let wrong = @series.Series::from_i64_options("w", @types.DataType::Decimal, [
+    Some(1L),
+  ])
+  let float = @series.Series::from_floats("f", [1.0])
+  assert_true(
+    mixed_decimal_float_pair(wrong, float, (x, y) => x + y) is Some(_),
+  )
+}

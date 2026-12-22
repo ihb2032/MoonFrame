@@ -3,57 +3,55 @@
 /// whose operands must be numbers: the binary arithmetic and its always-`Float`
 /// siblings, the `Int`-preserving `//` / `%`, the unary shaping ops, and the
 /// `NaN` probes. (Deliberately not enumerated one by one: the list grows with
-/// the operator set.) Each kernel carries a `Numeric`×`Numeric` all-valid
-/// fast arm that stays on the `Numeric` backend and a nullable general arm that
-/// re-converges through `try_column_to_numeric`. The shared cell gates
-/// (`zip_present` / `map_present`) and the `binary_type_mismatch_error` builder
-/// are shared across the kernels in this package.
+/// the operator set.) The cell loops read the operands' packed validity
+/// bitmaps directly and write results through `ColumnBuilder`; an all-valid
+/// numeric result re-converges onto the `Numeric` backend through
+/// `try_column_to_numeric`. The merged-validity helper and the
+/// `binary_type_mismatch_error` builder are shared across the kernels in this
+/// package.
 
 ///|
-/// The single home of the numeric-pairing contract every binary kernel
-/// follows: how an `Int` and a `Float` operand pair up (any `Float` operand
-/// promotes the cell pair to `Float`), the dtype gate that keeps an
-/// I64-buffered rider (`Date`) out of the numeric arms, the all-valid
-/// `Numeric`×`Numeric` fast arm, and the shared `TypeMismatch` for a
-/// non-numeric pairing. The binary kernels differ only in their
-/// `Int, Int` behaviour, which each supplies as its `int_int` callback; the
-/// three `Float`-involving pairings are built here once from `float_op`.
-/// A new `NumericData` variant fails every exhaustive match here
-/// until it is classified, the same discipline the kernels' own arms follow.
+/// The all-valid `Numeric`×`Numeric` fast arm for a binary numeric kernel:
+/// both operands carry no bitmap, so the result is all-valid by construction
+/// and is written straight into a fresh buffer handed to the zero-copy raw
+/// `Numeric` seam (no validity mask, no `ColumnBuilder`, no re-convergence).
+/// `None` falls back to the nullable general path.
 fn numeric_fast_pair(
   left : Series,
   right : Series,
   int_int : (ArrayView[Int64], ArrayView[Int64]) -> Series,
   float_op : (Double, Double) -> Double,
 ) -> Series? {
-  // Both operands are all-valid by construction, so the result is too —
-  // compute it in one pass over the raw arrays and land straight back on
-  // the `Numeric` backend, skipping the two validity materialisations, the
-  // `Option` boxing, and the popcount re-convergence the general arm pays.
-  // `NumericData` has exactly the two numeric arms, so the inner dispatch is
-  // exhaustive with no dead arm; `Bool` / `String` columns are never
-  // `Numeric`-backed and raise in `numeric_general_pair` as before.
   match (left.storage(), right.storage()) {
     (@column.ColumnStorage::Numeric(x), @column.ColumnStorage::Numeric(y)) =>
       Some(
         match (x.numeric_data(), y.numeric_data()) {
           (@column.NumericData::Int(a), @column.NumericData::Int(b)) =>
             int_int(a, b)
-          (@column.NumericData::Int(a), @column.NumericData::Float(b)) =>
-            Series::from_floats(
-              left.name(),
-              Array::makei(a.length(), i => float_op(a[i].to_double(), b[i])),
-            )
-          (@column.NumericData::Float(a), @column.NumericData::Int(b)) =>
-            Series::from_floats(
-              left.name(),
-              Array::makei(a.length(), i => float_op(a[i], b[i].to_double())),
-            )
-          (@column.NumericData::Float(a), @column.NumericData::Float(b)) =>
-            Series::from_floats(
-              left.name(),
-              Array::makei(a.length(), i => float_op(a[i], b[i])),
-            )
+          (@column.NumericData::Int(a), @column.NumericData::Float(b)) => {
+            let n = a.length()
+            let out = Array::make(n, 0.0)
+            for i in 0..<n {
+              out.unsafe_set(i, float_op(a[i].to_double(), b[i]))
+            }
+            Series::from_raw_numeric_floats(left.name(), out.exact_view())
+          }
+          (@column.NumericData::Float(a), @column.NumericData::Int(b)) => {
+            let n = a.length()
+            let out = Array::make(n, 0.0)
+            for i in 0..<n {
+              out.unsafe_set(i, float_op(a[i], b[i].to_double()))
+            }
+            Series::from_raw_numeric_floats(left.name(), out.exact_view())
+          }
+          (@column.NumericData::Float(a), @column.NumericData::Float(b)) => {
+            let n = a.length()
+            let out = Array::make(n, 0.0)
+            for i in 0..<n {
+              out.unsafe_set(i, float_op(a[i], b[i]))
+            }
+            Series::from_raw_numeric_floats(left.name(), out.exact_view())
+          }
         },
       )
     (@column.ColumnStorage::Builtin(_), _)
@@ -62,13 +60,18 @@ fn numeric_fast_pair(
 }
 
 ///|
-/// The nullable general half of the shared binary skeleton: materialise the
-/// two validity masks, gate the I64-buffered arms on both dtypes being
-/// numeric (an I64 buffer may carry the `Date` rider), run the three
-/// `Float`-involving pairings through `zip_present` + `float_op`, delegate
-/// `Int, Int` to the kernel's `int_int` callback, and raise the shared
-/// `TypeMismatch` for every non-numeric pairing. The caller converges an
-/// all-valid result back onto the `Numeric` backend.
+/// The single home of the numeric-pairing contract every binary kernel
+/// follows: how an `Int` and a `Float` operand pair up (any `Float` operand
+/// promotes the cell pair to `Float`), the dtype gate that keeps an
+/// I64-buffered rider (`Date`) out of the numeric arms, and the shared
+/// `TypeMismatch` for a non-numeric pairing. Both operand validity bitmaps
+/// merge word-by-word into one mask; outputs are written cell by cell through
+/// `ColumnBuilder` (no `Option`-cell array and no dense boolean mask). The
+/// binary kernels differ only in their `Int, Int` behaviour, supplied as the
+/// `int_int` callback; the three `Float`-involving pairings are built here
+/// once from `float_op`. A new `NumericData` variant fails every exhaustive
+/// match here until it is classified, the same discipline the kernels' own
+/// arms follow.
 ///
 /// The arithmetic half of the three dtype-pair gates — see
 /// `DataType::comparable_with` for the comparison gate and the review rule
@@ -77,11 +80,10 @@ fn numeric_general_pair(
   left : Series,
   right : Series,
   verb : String,
-  int_int : (ArrayView[Int64], ArrayView[Int64], Array[Bool], Array[Bool]) -> Series,
+  int_int : (ArrayView[Int64], ArrayView[Int64], @buffer.Bitmap) -> Series,
   float_op : (Double, Double) -> Double,
 ) -> Series raise @types.DataError {
-  let lv = left.validity_bools()
-  let rv = right.validity_bools()
+  let valid = combined_validity(left, right, min_len(left.len(), right.len()))
   match (left.storage().data(), right.storage().data()) {
     (@column.ColumnData::List(_), _)
     | (@column.ColumnData::Struct(_), _)
@@ -91,28 +93,60 @@ fn numeric_general_pair(
     (@column.ColumnData::I64(a), @column.ColumnData::I64(b)) if left
       .dtype()
       .is_numeric() &&
-      right.dtype().is_numeric() => int_int(a, b, lv, rv)
+      right.dtype().is_numeric() => int_int(a, b, valid)
     (@column.ColumnData::I64(a), @column.ColumnData::F64(b)) if left
       .dtype()
       .is_numeric() &&
-      right.dtype().is_numeric() =>
-      Series::from_float_options(
-        left.name(),
-        zip_present(a.length(), lv, rv, i => float_op(a[i].to_double(), b[i])),
-      )
+      right.dtype().is_numeric() => {
+      let n = a.length()
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        if present {
+          @column.ColumnBuilder::push_f64(
+            builder,
+            float_op(a[i].to_double(), b[i]),
+            true,
+          )
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+      Series::from_builder(left.name(), builder)
+    }
     (@column.ColumnData::F64(a), @column.ColumnData::I64(b)) if left
       .dtype()
       .is_numeric() &&
-      right.dtype().is_numeric() =>
-      Series::from_float_options(
-        left.name(),
-        zip_present(a.length(), lv, rv, i => float_op(a[i], b[i].to_double())),
-      )
-    (@column.ColumnData::F64(a), @column.ColumnData::F64(b)) =>
-      Series::from_float_options(
-        left.name(),
-        zip_present(a.length(), lv, rv, i => float_op(a[i], b[i])),
-      )
+      right.dtype().is_numeric() => {
+      let n = a.length()
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        if present {
+          @column.ColumnBuilder::push_f64(
+            builder,
+            float_op(a[i], b[i].to_double()),
+            true,
+          )
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+      Series::from_builder(left.name(), builder)
+    }
+    (@column.ColumnData::F64(a), @column.ColumnData::F64(b)) => {
+      let n = a.length()
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        if present {
+          @column.ColumnBuilder::push_f64(builder, float_op(a[i], b[i]), true)
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+      Series::from_builder(left.name(), builder)
+    }
     (@column.ColumnData::I64(_), @column.ColumnData::I64(_))
     | (@column.ColumnData::I64(_), @column.ColumnData::F64(_))
     | (@column.ColumnData::F64(_), @column.ColumnData::I64(_))
@@ -150,7 +184,11 @@ priv enum DecimalArith {
 /// lifting exactly — a `Float` side promotes the pair to `Float` instead
 /// (the mixed gate below `eval_arith`). Nulls propagate cell-wise like
 /// every arithmetic; the op itself is total.
-fn decimal_arith(left : Series, right : Series, dec : DecimalArith) -> Series? {
+fn decimal_arith(
+  left : Series,
+  right : Series,
+  dec : DecimalArith,
+) -> Series? raise @types.DataError {
   guard decimal_eligible(left.dtype()) &&
     decimal_eligible(right.dtype()) &&
     (
@@ -161,8 +199,7 @@ fn decimal_arith(left : Series, right : Series, dec : DecimalArith) -> Series? {
   }
   let a = dec_cells(left)
   let b = dec_cells(right)
-  let lv = left.validity_bools()
-  let rv = right.validity_bools()
+  let valid = combined_validity(left, right, min_len(left.len(), right.len()))
   let op = match dec {
     Add => (x : @types.Dec128, y : @types.Dec128) => x.add(y)
     Sub => (x : @types.Dec128, y : @types.Dec128) => x.sub(y)
@@ -171,15 +208,15 @@ fn decimal_arith(left : Series, right : Series, dec : DecimalArith) -> Series? {
   let la = a.length()
   let lb = b.length()
   let n = if la < lb { la } else { lb }
-  let cells : Array[@types.Dec128?] = []
+  let builder = @column.ColumnBuilder::new_decimal(n)
   for i in 0..<n {
-    if lv[i] && rv[i] {
-      cells.push(Some(op(a[i], b[i])))
+    if @buffer.Bitmap::is_valid_total(valid, i) {
+      @column.ColumnBuilder::push_decimal(builder, op(a[i], b[i]), true)
     } else {
-      cells.push(None)
+      @column.ColumnBuilder::push_decimal(builder, @types.Dec128::nan(), false)
     }
   }
-  Some(Series::from_decimals(left.name(), cells))
+  Some(Series::from_builder(left.name(), builder))
 }
 
 ///|
@@ -197,9 +234,7 @@ fn decimal_eligible(d : @types.DataType) -> Bool {
 /// the caller's validity mask is the one that decides nullness.
 fn dec_cells(s : Series) -> Array[@types.Dec128] {
   let storage = s.storage()
-  let out : Array[@types.Dec128] = Array::makei(s.len(), _ => {
-    @types.Dec128::nan()
-  })
+  let out : Array[@types.Dec128] = Array::make(s.len(), @types.Dec128::nan())
   match storage.data() {
     @column.ColumnData::Dec(a) =>
       for i in 0..<s.len() {
@@ -246,11 +281,13 @@ fn eval_arith(
                 numeric_fast_pair(
                   left,
                   right,
-                  (a, b) => {
-                    Series::from_ints(
-                      left.name(),
-                      Array::makei(a.length(), i => int_op(a[i], b[i])),
-                    )
+                  (a : ArrayView[Int64], b : ArrayView[Int64]) => {
+                    let n = a.length()
+                    let out = Array::make(n, 0L)
+                    for i in 0..<n {
+                      out.unsafe_set(i, int_op(a[i], b[i]))
+                    }
+                    Series::from_raw_numeric_ints(left.name(), out.exact_view())
                   },
                   float_op,
                 ) {
@@ -260,11 +297,29 @@ fn eval_arith(
                     left,
                     right,
                     verb,
-                    (a, b, lv, rv) => {
-                      Series::from_int_options(
-                        left.name(),
-                        zip_present(a.length(), lv, rv, i => int_op(a[i], b[i])),
+                    (
+                      a : ArrayView[Int64],
+                      b : ArrayView[Int64],
+                      valid : @buffer.Bitmap,
+                    ) => {
+                      let n = a.length()
+                      let builder = @column.ColumnBuilder::new_i64(
+                        @types.DataType::Int,
+                        n,
                       )
+                      for i in 0..<n {
+                        let present = @buffer.Bitmap::is_valid_total(valid, i)
+                        if present {
+                          @column.ColumnBuilder::push_i64(
+                            builder,
+                            int_op(a[i], b[i]),
+                            true,
+                          )
+                        } else {
+                          @column.ColumnBuilder::push_i64(builder, 0L, false)
+                        }
+                      }
+                      Series::from_builder(left.name(), builder)
                     },
                     float_op,
                   ).try_column_to_numeric()
@@ -309,13 +364,13 @@ fn eval_binary_float(
     numeric_fast_pair(
       left,
       right,
-      (a, b) => {
-        Series::from_floats(
-          left.name(),
-          Array::makei(a.length(), i => {
-            float_op(a[i].to_double(), b[i].to_double())
-          }),
-        )
+      (a : ArrayView[Int64], b : ArrayView[Int64]) => {
+        let n = a.length()
+        let out = Array::make(n, 0.0)
+        for i in 0..<n {
+          out.unsafe_set(i, float_op(a[i].to_double(), b[i].to_double()))
+        }
+        Series::from_raw_numeric_floats(left.name(), out.exact_view())
       },
       float_op,
     ) {
@@ -325,13 +380,22 @@ fn eval_binary_float(
         left,
         right,
         verb,
-        (a, b, lv, rv) => {
-          Series::from_float_options(
-            left.name(),
-            zip_present(a.length(), lv, rv, i => {
-              float_op(a[i].to_double(), b[i].to_double())
-            }),
-          )
+        (a : ArrayView[Int64], b : ArrayView[Int64], valid : @buffer.Bitmap) => {
+          let n = a.length()
+          let builder = @column.ColumnBuilder::new_f64(n)
+          for i in 0..<n {
+            let present = @buffer.Bitmap::is_valid_total(valid, i)
+            if present {
+              @column.ColumnBuilder::push_f64(
+                builder,
+                float_op(a[i].to_double(), b[i].to_double()),
+                true,
+              )
+            } else {
+              @column.ColumnBuilder::push_f64(builder, 0.0, false)
+            }
+          }
+          Series::from_builder(left.name(), builder)
         },
         float_op,
       ).try_column_to_numeric()
@@ -352,47 +416,25 @@ fn eval_binary_nullzero(
   int_op : (Int64, Int64) -> Int64,
   float_op : (Double, Double) -> Double,
 ) -> Series raise @types.DataError {
-  match
-    numeric_fast_pair(
-      left,
-      right,
-      (a, b) => {
-        // A zero divisor nulls its cell, so an all-valid pair can still leave
-        // the `Numeric` fast path — re-converge afterwards.
-        Series::from_int_options(
-          left.name(),
-          Array::makei(a.length(), i => {
-            if b[i] == 0L {
-              None
-            } else {
-              Some(int_op(a[i], b[i]))
-            }
-          }),
-        ).try_column_to_numeric()
-      },
-      float_op,
-    ) {
-    Some(fast) => fast
-    None =>
-      numeric_general_pair(
-        left,
-        right,
-        verb,
-        (a, b, lv, rv) => {
-          Series::from_int_options(
-            left.name(),
-            Array::makei(a.length(), i => {
-              if lv[i] && rv[i] && b[i] != 0L {
-                Some(int_op(a[i], b[i]))
-              } else {
-                None
-              }
-            }),
-          )
-        },
-        float_op,
-      ).try_column_to_numeric()
-  }
+  numeric_general_pair(
+    left,
+    right,
+    verb,
+    (a : ArrayView[Int64], b : ArrayView[Int64], valid : @buffer.Bitmap) => {
+      let n = a.length()
+      let builder = @column.ColumnBuilder::new_i64(@types.DataType::Int, n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        if present && b[i] != 0L {
+          @column.ColumnBuilder::push_i64(builder, int_op(a[i], b[i]), true)
+        } else {
+          @column.ColumnBuilder::push_i64(builder, 0L, false)
+        }
+      }
+      Series::from_builder(left.name(), builder)
+    },
+    float_op,
+  ).try_column_to_numeric()
 }
 
 ///|
@@ -420,7 +462,10 @@ fn eval_div(left : Series, right : Series) -> Series raise @types.DataError {
 /// The decimal pair's arithmetic gate for an operator without an
 /// `eval_arith` seat: the eligibility rule (`decimal_eligible`, at least
 /// one side Decimal) decided by the IEEE divide.
-fn decimal_arith_gate(left : Series, right : Series) -> Series? {
+fn decimal_arith_gate(
+  left : Series,
+  right : Series,
+) -> Series? raise @types.DataError {
   guard decimal_eligible(left.dtype()) &&
     decimal_eligible(right.dtype()) &&
     (
@@ -431,20 +476,19 @@ fn decimal_arith_gate(left : Series, right : Series) -> Series? {
   }
   let a = dec_cells(left)
   let b = dec_cells(right)
-  let lv = left.validity_bools()
-  let rv = right.validity_bools()
+  let valid = combined_validity(left, right, min_len(left.len(), right.len()))
   let la = a.length()
   let lb = b.length()
   let n = if la < lb { la } else { lb }
-  let cells : Array[@types.Dec128?] = []
+  let builder = @column.ColumnBuilder::new_decimal(n)
   for i in 0..<n {
-    if lv[i] && rv[i] {
-      cells.push(Some(a[i].div(b[i])))
+    if @buffer.Bitmap::is_valid_total(valid, i) {
+      @column.ColumnBuilder::push_decimal(builder, a[i].div(b[i]), true)
     } else {
-      cells.push(None)
+      @column.ColumnBuilder::push_decimal(builder, @types.Dec128::nan(), false)
     }
   }
-  Some(Series::from_decimals(left.name(), cells))
+  Some(Series::from_builder(left.name(), builder))
 }
 
 ///|
@@ -458,7 +502,7 @@ fn mixed_decimal_float_pair(
   left : Series,
   right : Series,
   float_op : (Double, Double) -> Double,
-) -> Series? {
+) -> Series? raise @types.DataError {
   let dec_left = left.dtype() is @types.DataType::Decimal
   let dec_right = right.dtype() is @types.DataType::Decimal
   let float_left = left.dtype() is @types.DataType::Float
@@ -466,67 +510,42 @@ fn mixed_decimal_float_pair(
   guard (dec_left && float_right) || (float_left && dec_right) else {
     return None
   }
-  // The buffers read directly — the dtype decides the variant, so no
-  // scalar match (and no fallback arm) exists to reach: the decimal
-  // side converts cell by cell through the correctly-rounded
-  // `to_double`, the float side reads its own buffer.
-  let lv = left.validity_bools()
-  let rv = right.validity_bools()
+  // The buffers read directly: the decimal side converts cell by cell
+  // through the correctly-rounded `to_double`, the float side reads its own
+  // buffer, and the result is written through `ColumnBuilder`.
+  let valid = combined_validity(left, right, min_len(left.len(), right.len()))
   let ll = left.len()
   let rl = right.len()
   let n = if ll <= rl { ll } else { rl }
-  // Convert each side once, not once per output cell: the helpers walk
-  // the whole buffer, so calling them inside `Array::makei` made the
-  // pair's cost quadratic in the row count.
-  let left_values = if dec_left {
-    dec_buffer_doubles(left)
-  } else {
-    f64_buffer(left)
-  }
-  let right_values = if dec_right {
-    dec_buffer_doubles(right)
-  } else {
-    f64_buffer(right)
-  }
-  let cells : Array[Double?] = Array::makei(n, i => {
-    if lv[i] && rv[i] {
-      Some(float_op(left_values[i], right_values[i]))
-    } else {
-      None
-    }
-  })
-  Some(Series::from_float_options(left.name(), cells))
-}
-
-///|
-#coverage.skip
-/// A decimal column's cells as `Double`s — the mixed gate's conversion
-/// half.
-fn dec_buffer_doubles(s : Series) -> Array[Double] {
-  let out : Array[Double] = Array::makei(s.len(), _ => 0.0 / 0.0)
-  match s.storage().data() {
-    @column.ColumnData::Dec(a) =>
-      for i in 0..<s.len() {
-        out[i] = a[i].to_double()
+  let builder = @column.ColumnBuilder::new_f64(n)
+  match (left.storage().data(), right.storage().data()) {
+    (@column.ColumnData::Dec(a), @column.ColumnData::F64(b)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          @column.ColumnBuilder::push_f64(
+            builder,
+            float_op(a[i].to_double(), b[i]),
+            true,
+          )
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+    (@column.ColumnData::F64(a), @column.ColumnData::Dec(b)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          @column.ColumnBuilder::push_f64(
+            builder,
+            float_op(a[i], b[i].to_double()),
+            true,
+          )
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
       }
     _ => ()
   }
-  out
-}
-
-///|
-#coverage.skip
-/// A float column's own buffer — the mixed gate's other half.
-fn f64_buffer(s : Series) -> Array[Double] {
-  let out : Array[Double] = Array::makei(s.len(), _ => 0.0 / 0.0)
-  match s.storage().data() {
-    @column.ColumnData::F64(a) =>
-      for i in 0..<s.len() {
-        out[i] = a[i]
-      }
-    _ => ()
-  }
-  out
+  Some(Series::from_builder(left.name(), builder))
 }
 
 ///|
@@ -693,20 +712,28 @@ fn decimal_unary(
   op : (@types.Dec128) -> @types.Dec128,
 ) -> Series {
   let storage = operand.storage()
-  let valid = operand.validity_bools()
-  let out : Array[@types.Dec128?] = Array::makei(operand.len(), _ => None)
+  let n = operand.len()
+  let valid = storage.validity()
+  let builder = @column.ColumnBuilder::new_decimal(n)
   match storage.data() {
     @column.ColumnData::Dec(a) =>
-      for i in 0..<operand.len() {
+      for i in 0..<n {
         // A null cell stays null — the buffer's NaN placeholder is the
         // placeholder, never a value the op reads.
-        if valid[i] {
-          out[i] = Some(op(a[i]))
-        }
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        @column.ColumnBuilder::push_decimal(
+          builder,
+          if present {
+            op(a[i])
+          } else {
+            @types.Dec128::nan()
+          },
+          present,
+        )
       }
     _ => ()
   }
-  Series::from_decimals(operand.name(), out)
+  Series::from_builder(operand.name(), builder)
 }
 
 ///|
@@ -892,36 +919,57 @@ fn eval_unary_num(
   match operand.storage() {
     @column.ColumnStorage::Numeric(x) =>
       return match x.numeric_data() {
-        @column.NumericData::Int(a) =>
-          Series::from_ints(
-            operand.name(),
-            Array::makei(a.length(), i => int_op(a[i])),
-          )
-        @column.NumericData::Float(a) =>
-          Series::from_floats(
-            operand.name(),
-            Array::makei(a.length(), i => float_op(a[i])),
-          )
+        @column.NumericData::Int(a) => {
+          let n = a.length()
+          let out = Array::make(n, 0L)
+          for i in 0..<n {
+            out.unsafe_set(i, int_op(a[i]))
+          }
+          Series::from_raw_numeric_ints(operand.name(), out.exact_view())
+        }
+        @column.NumericData::Float(a) => {
+          let n = a.length()
+          let out = Array::make(n, 0.0)
+          for i in 0..<n {
+            out.unsafe_set(i, float_op(a[i]))
+          }
+          Series::from_raw_numeric_floats(operand.name(), out.exact_view())
+        }
       }
     @column.ColumnStorage::Builtin(_) => ()
   }
-  let valid = operand.validity_bools()
+  let n = operand.len()
+  let valid = operand.storage().validity()
   let out = match operand.storage().data() {
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
       raise @types.DataError::TypeMismatch(
         @types.TypeMismatchDetail::Message("cannot \{verb} \{operand.dtype()}"),
       )
     // Dtype-gated: a Date column is I64-typed but is not a number.
-    @column.ColumnData::I64(a) if operand.dtype().is_numeric() =>
-      Series::from_int_options(
-        operand.name(),
-        map_present(a.length(), valid, i => int_op(a[i])),
-      )
-    @column.ColumnData::F64(a) =>
-      Series::from_float_options(
-        operand.name(),
-        map_present(a.length(), valid, i => float_op(a[i])),
-      )
+    @column.ColumnData::I64(a) if operand.dtype().is_numeric() => {
+      let builder = @column.ColumnBuilder::new_i64(@types.DataType::Int, n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        if present {
+          @column.ColumnBuilder::push_i64(builder, int_op(a[i]), true)
+        } else {
+          @column.ColumnBuilder::push_i64(builder, 0L, false)
+        }
+      }
+      Series::from_builder(operand.name(), builder)
+    }
+    @column.ColumnData::F64(a) => {
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        if present {
+          @column.ColumnBuilder::push_f64(builder, float_op(a[i]), true)
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+      Series::from_builder(operand.name(), builder)
+    }
     @column.ColumnData::I64(_)
     | @column.ColumnData::Bool(_)
     | @column.ColumnData::Utf8(_)
@@ -949,36 +997,61 @@ fn eval_unary_float(
   match operand.storage() {
     @column.ColumnStorage::Numeric(x) =>
       return match x.numeric_data() {
-        @column.NumericData::Int(a) =>
-          Series::from_floats(
-            operand.name(),
-            Array::makei(a.length(), i => float_op(a[i].to_double())),
-          )
-        @column.NumericData::Float(a) =>
-          Series::from_floats(
-            operand.name(),
-            Array::makei(a.length(), i => float_op(a[i])),
-          )
+        @column.NumericData::Int(a) => {
+          let n = a.length()
+          let out = Array::make(n, 0.0)
+          for i in 0..<n {
+            out.unsafe_set(i, float_op(a[i].to_double()))
+          }
+          Series::from_raw_numeric_floats(operand.name(), out.exact_view())
+        }
+        @column.NumericData::Float(a) => {
+          let n = a.length()
+          let out = Array::make(n, 0.0)
+          for i in 0..<n {
+            out.unsafe_set(i, float_op(a[i]))
+          }
+          Series::from_raw_numeric_floats(operand.name(), out.exact_view())
+        }
       }
     @column.ColumnStorage::Builtin(_) => ()
   }
-  let valid = operand.validity_bools()
+  let n = operand.len()
+  let valid = operand.storage().validity()
   let out = match operand.storage().data() {
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
       raise @types.DataError::TypeMismatch(
         @types.TypeMismatchDetail::Message("cannot \{verb} \{operand.dtype()}"),
       )
     // Dtype-gated: a Date column is I64-typed but is not a number.
-    @column.ColumnData::I64(a) if operand.dtype().is_numeric() =>
-      Series::from_float_options(
-        operand.name(),
-        map_present(a.length(), valid, i => float_op(a[i].to_double())),
-      )
-    @column.ColumnData::F64(a) =>
-      Series::from_float_options(
-        operand.name(),
-        map_present(a.length(), valid, i => float_op(a[i])),
-      )
+    @column.ColumnData::I64(a) if operand.dtype().is_numeric() => {
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        if present {
+          @column.ColumnBuilder::push_f64(
+            builder,
+            float_op(a[i].to_double()),
+            true,
+          )
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+      Series::from_builder(operand.name(), builder)
+    }
+    @column.ColumnData::F64(a) => {
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        if present {
+          @column.ColumnBuilder::push_f64(builder, float_op(a[i]), true)
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+      Series::from_builder(operand.name(), builder)
+    }
     @column.ColumnData::I64(_)
     | @column.ColumnData::Bool(_)
     | @column.ColumnData::Utf8(_)
@@ -1137,25 +1210,26 @@ fn num_probe(
   int_const : Bool,
   dec_cell : (@types.Dec128) -> Bool,
 ) -> Series raise @types.DataError {
-  // `Numeric` fast arm, as in `eval_arith`: all cells present, so the probe
-  // is a raw-array pass.
   match operand.storage() {
     @column.ColumnStorage::Numeric(x) =>
       return match x.numeric_data() {
-        @column.NumericData::Int(a) =>
-          Series::from_bools(
-            operand.name(),
-            Array::makei(a.length(), _ => int_const),
-          )
-        @column.NumericData::Float(a) =>
-          Series::from_bools(
-            operand.name(),
-            Array::makei(a.length(), i => cell(a[i])),
-          )
+        @column.NumericData::Int(a) => {
+          let out = Array::make(a.length(), int_const)
+          Series::from_raw_all_valid_bools(operand.name(), out.exact_view())
+        }
+        @column.NumericData::Float(a) => {
+          let n = a.length()
+          let out = Array::make(n, false)
+          for i in 0..<n {
+            out.unsafe_set(i, cell(a[i]))
+          }
+          Series::from_raw_all_valid_bools(operand.name(), out.exact_view())
+        }
       }
     @column.ColumnStorage::Builtin(_) => ()
   }
-  let valid = operand.validity_bools()
+  let n = operand.len()
+  let valid = operand.storage().validity()
   match operand.storage().data() {
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
       raise @types.DataError::TypeMismatch(
@@ -1163,21 +1237,38 @@ fn num_probe(
           "\{probe} requires a numeric operand, got \{operand.dtype()}",
         ),
       )
-    @column.ColumnData::F64(a) =>
-      Series::from_bool_options(
-        operand.name(),
-        map_present(a.length(), valid, i => cell(a[i])),
-      )
-    @column.ColumnData::I64(a) if operand.dtype().is_numeric() =>
-      Series::from_bool_options(
-        operand.name(),
-        map_present(a.length(), valid, _ => int_const),
-      )
-    @column.ColumnData::Dec(a) =>
-      Series::from_bool_options(
-        operand.name(),
-        map_present(a.length(), valid, i => dec_cell(a[i])),
-      )
+    @column.ColumnData::F64(a) => {
+      let builder = @column.ColumnBuilder::new_bool(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        @column.ColumnBuilder::push_bool(
+          builder,
+          present && cell(a[i]),
+          present,
+        )
+      }
+      Series::from_builder(operand.name(), builder)
+    }
+    @column.ColumnData::I64(_) if operand.dtype().is_numeric() => {
+      let builder = @column.ColumnBuilder::new_bool(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        @column.ColumnBuilder::push_bool(builder, present && int_const, present)
+      }
+      Series::from_builder(operand.name(), builder)
+    }
+    @column.ColumnData::Dec(a) => {
+      let builder = @column.ColumnBuilder::new_bool(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        @column.ColumnBuilder::push_bool(
+          builder,
+          present && dec_cell(a[i]),
+          present,
+        )
+      }
+      Series::from_builder(operand.name(), builder)
+    }
     @column.ColumnData::I64(_)
     | @column.ColumnData::Bool(_)
     | @column.ColumnData::Utf8(_) =>

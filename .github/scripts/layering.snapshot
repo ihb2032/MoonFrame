@@ -36,6 +36,7 @@ internal/ipc -> series
 internal/ipc -> types
 internal/ir -> series
 internal/ir -> types
+internal/kernel -> internal/buffer
 internal/kernel -> internal/column
 internal/kernel -> internal/ir
 internal/kernel -> internal/numeric

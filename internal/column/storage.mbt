@@ -357,6 +357,22 @@ pub fn ColumnStorage::take(
   }
 }
 
+///|
+/// Gather the rows a compact `SelectionVector` designates, keeping the source
+/// backend: `All` and `Slice` take the zero-copy slice path, while an
+/// explicit `Indices` list takes the gather path (an out-of-range index
+/// `raise IndexOutOfBounds`, as `take` does).
+pub fn ColumnStorage::gather_selection(
+  self : ColumnStorage,
+  selection : SelectionVector,
+) -> ColumnStorage raise @types.DataError {
+  match selection {
+    SelectionVector::All(n) => self.slice_total(0, n)
+    SelectionVector::Slice(start, len) => self.slice_total(start, start + len)
+    SelectionVector::Indices(indices) => self.take(indices.exact_view())
+  }
+}
+
 // ── Cross-dtype transforms (borrow the Builtin road) ──────────────────
 
 ///|

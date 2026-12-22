@@ -71,6 +71,7 @@ pub fn ColumnStorage::cast(Self, @types.DataType) -> Self raise @types.DataError
 pub fn ColumnStorage::data(Self) -> ColumnData
 pub fn ColumnStorage::dtype(Self) -> @types.DataType
 pub fn ColumnStorage::equal(Self, Self) -> Bool
+pub fn ColumnStorage::gather_selection(Self, SelectionVector) -> Self raise @types.DataError
 pub fn ColumnStorage::get(Self, Int32) -> @types.Scalar raise @types.DataError
 pub fn ColumnStorage::is_empty(Self) -> Bool
 pub fn ColumnStorage::is_null(Self, Int32) -> Bool raise @types.DataError
@@ -110,6 +111,16 @@ pub(all) enum NumericData {
   Float(ArrayView[Double])
 }
 pub fn NumericData::to_repr(Self) -> @debug.Repr
+
+pub(all) enum SelectionVector {
+  All(Int32)
+  Slice(Int32, Int32)
+  Indices(FixedArray[Int32])
+}
+pub fn SelectionVector::is_empty(Self) -> Bool
+pub fn SelectionVector::len(Self) -> Int32
+pub fn SelectionVector::narrow(Self, ArrayView[Int32]) -> Self
+pub fn SelectionVector::to_indices(Self) -> ArrayView[Int32]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum StorageKind {

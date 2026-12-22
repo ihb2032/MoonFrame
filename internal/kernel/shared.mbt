@@ -1,12 +1,13 @@
-// Four blocks, all serving the kernels that operate on `Series` operands:
-// the `using` seam that binds the `series` pieces the kernels read by bare
-// name (the type, and the scalar-projection free function); the two cell
-// gates (`zip_present` / `map_present`) that add the null layer to every
-// elementwise kernel; the shared binary type-mismatch error builder; and the
-// broadcast / singleton alignment helpers the frame verbs share with the
-// evaluator. A kernel reads a validity mask and builds an `Option`-cell
-// array, and raises the binary type-mismatch error, all without the caller
-// (`frame`'s evaluator) seeing a storage backend.
+// Blocks serving the kernels that operate on `Series` operands: the `using`
+// seam that binds the `series` pieces the kernels read by bare name (the
+// type and the scalar-projection free function); the merged-validity helper
+// and the remaining nullable cell gate `map_present` used by the kernels
+// still awaiting their typed loops; the shared binary type-mismatch error
+// builder; and the broadcast / singleton alignment helpers the frame verbs
+// share with the evaluator. A kernel reads a validity bitmap, writes its
+// result column through `ColumnBuilder`, and raises the binary type-mismatch
+// error, all without the caller (`frame`'s evaluator) seeing a storage
+// backend.
 //
 // The kernels build on `series`: `Series` is the operand and result unit.
 // Its column verbs — the validity-mask read, the row gathers, backend
@@ -35,20 +36,30 @@
 using @series {type Series, scalars_to_series}
 
 ///|
-/// Build the cells of a binary elementwise op: index `i` is `Some(f(i))` when
-/// both operands are present there, else `None` — the Arrow rule that
-/// a null on either side nulls the output cell. The shared null-gate behind
-/// every binary kernel in this package — arithmetic, division, the
-/// `Double`-result forms (`pow`), the null-on-zero forms (`%`, `//`), and the
-/// comparison kernel's nullable cell loop — so each dtype arm supplies only
-/// its per-cell op. Total — `f` only reads two present cells.
-fn[T] zip_present(
+/// Shorter of two lengths — the overlap a direct decimal kernel call reads
+/// when one operand is shorter.
+fn min_len(a : Int32, b : Int32) -> Int32 {
+  if a < b {
+    a
+  } else {
+    b
+  }
+}
+
+///|
+/// The Arrow null gate for a binary elementwise kernel over its first `n`
+/// slots: word-level conjunction of the two operands' packed validity
+/// bitmaps (zero-copy slices when `n` is shorter than an operand), so the
+/// cell loops read one merged mask instead of materialising two dense
+/// `Array[Bool]` masks.
+fn combined_validity(
+  left : Series,
+  right : Series,
   n : Int32,
-  lv : Array[Bool],
-  rv : Array[Bool],
-  f : (Int32) -> T,
-) -> Array[T?] {
-  Array::makei(n, i => if lv[i] && rv[i] { Some(f(i)) } else { None })
+) -> @buffer.Bitmap raise @types.DataError {
+  let lv = @buffer.Bitmap::slice_view(left.storage().validity(), 0, n)
+  let rv = @buffer.Bitmap::slice_view(right.storage().validity(), 0, n)
+  @buffer.Bitmap::and_with(lv, rv)
 }
 
 ///|
@@ -57,7 +68,7 @@ fn[T] zip_present(
 /// The shared null-gate behind every unary kernel in this package — the numeric
 /// unary ops (`eval_unary_num`, so `neg` through `round`), logical-not, the NaN
 /// probes, `is_in`, and the string namespace — so each arm supplies
-/// only its per-cell map. The single-operand sibling of `zip_present`. Total —
+/// only its per-cell map. Total —
 /// `f` only reads a present cell.
 fn[T] map_present(
   n : Int32,

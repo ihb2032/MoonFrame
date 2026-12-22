@@ -121,8 +121,6 @@ internal/column/builtin_cast.mbt BuiltinColumn::to_decimal the Bool refusal's ex
 internal/column/builtin_cast.mbt BuiltinColumn::to_decimal the Utf8 parse refusal's exhaustiveness arm — arm 398
 internal/column/builtin_cast.mbt BuiltinColumn::to_decimal the Dec identity refusal arm — arm 411
 internal/kernel/numeric.mbt dec_cells the dtype gate admitted only Int and Decimal before the call, so the wildcard is the exhaustiveness fence for a buffer the dtype excludes
-internal/kernel/numeric.mbt dec_buffer_doubles the mixed gate admits a Decimal dtype whose buffer the match names — the wildcard is the fence for every other buffer that dtype cannot ride
-internal/kernel/numeric.mbt f64_buffer the mixed gate admits a Float dtype whose buffer the match names — the wildcard is the fence for every other buffer that dtype cannot ride
 internal/kernel/numeric.mbt decimal_unary the eval dispatch routes a Decimal dtype here whose Dec buffer the match names — the wildcard is the fence for a mislabeled buffer no public constructor builds
 internal/kernel/predicate.mbt try_fast_is_in the Bool member group's cross-dtype union — a member of any dtype other than Bool abandons the fast path, and Decimal joined the union with the reshape
 series/reduce.mbt reduce_arg_extremum the arg-extremum folds' union over every buffer — the Dec arm joined with the reshape — arm 623
@@ -160,3 +158,4 @@ internal/rowhash/row_hasher.mbt scalar_key_equal the pair catch-all routes the f
 internal/rowhash/row_hasher.mbt scalar_key_equal the inner catch-all is a scalar without an I64-rider value — never equal to one
 internal/rowhash/row_table.mbt RowTable::probe_direct probe data of another physical variant cannot match a direct I64 table and reads as absent
 internal/rowhash/row_table.mbt build_perfect non-I64 key data declines the direct table and falls back to the SwissTable
+internal/kernel/numeric.mbt mixed_decimal_float_pair the dtype guard admits only Decimal/Float mixed pairs; the wildcard is the fence for a buffer the dtype cannot ride

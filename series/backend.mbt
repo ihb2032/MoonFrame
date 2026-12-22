@@ -207,3 +207,66 @@ pub fn Series::is_canonical(self : Series) -> Bool {
       }
   }
 }
+
+///|
+/// Wrap a finished column builder under `name` — the engine seam the kernel
+/// layer builds nullable result columns through, without materialising
+/// `Option`-boxed cell arrays or naming the column layer's storage type in a
+/// public package's interface.
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn Series::from_builder(
+  name : String,
+  builder : @column.ColumnBuilder,
+) -> Series {
+  Series::from_builtin(name, @column.ColumnBuilder::finish(builder))
+}
+
+///|
+/// Wrap a freshly built all-valid `Int` buffer as a `Numeric` column without
+/// copying — the all-valid fast-path output seam for numeric kernels.
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn Series::from_raw_numeric_ints(
+  name : String,
+  data : ArrayView[Int64],
+) -> Series {
+  Series::new(
+    name,
+    @column.ColumnStorage::Numeric(@column.NumericColumn::from_raw_ints(data)),
+  )
+}
+
+///|
+/// Wrap a freshly built all-valid `Float` buffer as a `Numeric` column
+/// without copying — the `Float` twin of `from_raw_numeric_ints`.
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn Series::from_raw_numeric_floats(
+  name : String,
+  data : ArrayView[Double],
+) -> Series {
+  Series::new(
+    name,
+    @column.ColumnStorage::Numeric(@column.NumericColumn::from_raw_floats(data)),
+  )
+}
+
+///|
+/// Wrap a freshly built all-valid `Bool` buffer as a `Builtin` column without
+/// copying — the all-valid fast-path output seam for comparison and probe
+/// kernels.
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn Series::from_raw_all_valid_bools(
+  name : String,
+  data : ArrayView[Bool],
+) -> Series {
+  Series::from_builtin(
+    name,
+    @column.BuiltinColumn::from_raw_bools(
+      data,
+      @buffer.Bitmap::all_valid(data.length()),
+    ),
+  )
+}

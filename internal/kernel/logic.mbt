@@ -1,8 +1,10 @@
 ///|
-/// The boolean-logic kernels: Kleene three-valued `&` / `|` (`eval_logic` over
-/// the `kleene_and` / `kleene_or` cell tables) and logical negation
-/// (`eval_not`). `Bool` operands only — any other dtype raises `TypeMismatch` —
-/// and the output is nullable, on the `Builtin` backend.
+/// The boolean-logic kernels: Kleene three-valued `&` / `|` (`eval_logic`) and
+/// logical negation (`eval_not`). `Bool` operands only — any other dtype
+/// raises `TypeMismatch` — and the output is nullable, on the `Builtin`
+/// backend. The cell loops read each operand's packed validity bitmap
+/// directly and write the result through `ColumnBuilder`, so no dense
+/// validity array or `Option`-cell intermediate is materialised.
 
 ///|
 /// Which boolean connective a `Binary` logic tag asked for. A re-tag of the
@@ -18,21 +20,18 @@ priv enum LogicOp {
 ///|
 /// Kleene logic kernel over two equal-length `Bool` operands
 /// (post-`broadcast_pair`); `&` and `|` differ only in the nullable cell
-/// combiner (`kleene_and` / `kleene_or`) and the verb their `TypeMismatch`
-/// message names — both derived from the one `LogicOp` value. Non-`Bool`
-/// operands raise. The output is nullable by nature and lands on the
-/// `Builtin` backend.
+/// truth table and the verb their `TypeMismatch` message names — both derived
+/// from the one `LogicOp` value. Non-`Bool` operands raise. The output is
+/// nullable by nature and lands on the `Builtin` backend.
 fn eval_logic(
   left : Series,
   right : Series,
   op : LogicOp,
 ) -> Series raise @types.DataError {
-  let (verb, combine) = match op {
-    LogicOp::And => ("and", kleene_and)
-    LogicOp::Or => ("or", kleene_or)
+  let verb = match op {
+    LogicOp::And => "and"
+    LogicOp::Or => "or"
   }
-  let lv = left.validity_bools()
-  let rv = right.validity_bools()
   match (left.storage().data(), right.storage().data()) {
     (@column.ColumnData::List(_), _)
     | (@column.ColumnData::Struct(_), _)
@@ -43,24 +42,39 @@ fn eval_logic(
           "logical '\{verb}' requires Bool operands, got \{left.dtype()} and \{right.dtype()}",
         ),
       )
-    (@column.ColumnData::Bool(a), @column.ColumnData::Bool(b)) =>
-      Series::from_bool_options(
-        left.name(),
-        Array::makei(a.length(), i => {
-          combine(
-            if lv[i] {
-              Some(a[i])
+    (@column.ColumnData::Bool(a), @column.ColumnData::Bool(b)) => {
+      let n = a.length()
+      let lv = left.storage().validity()
+      let rv = right.storage().validity()
+      let builder = @column.ColumnBuilder::new_bool(n)
+      match op {
+        LogicOp::And =>
+          for i in 0..<n {
+            let lvalid = @buffer.Bitmap::is_valid_total(lv, i)
+            let rvalid = @buffer.Bitmap::is_valid_total(rv, i)
+            if (lvalid && !a[i]) || (rvalid && !b[i]) {
+              @column.ColumnBuilder::push_bool(builder, false, true)
+            } else if lvalid && rvalid && a[i] && b[i] {
+              @column.ColumnBuilder::push_bool(builder, true, true)
             } else {
-              None
-            },
-            if rv[i] {
-              Some(b[i])
+              @column.ColumnBuilder::push_bool(builder, false, false)
+            }
+          }
+        LogicOp::Or =>
+          for i in 0..<n {
+            let lvalid = @buffer.Bitmap::is_valid_total(lv, i)
+            let rvalid = @buffer.Bitmap::is_valid_total(rv, i)
+            if (lvalid && a[i]) || (rvalid && b[i]) {
+              @column.ColumnBuilder::push_bool(builder, true, true)
+            } else if lvalid && rvalid && !a[i] && !b[i] {
+              @column.ColumnBuilder::push_bool(builder, false, true)
             } else {
-              None
-            },
-          )
-        }),
-      )
+              @column.ColumnBuilder::push_bool(builder, false, false)
+            }
+          }
+      }
+      Series::from_builder(left.name(), builder)
+    }
     (
       @column.ColumnData::I64(_)
       | @column.ColumnData::F64(_)
@@ -84,36 +98,11 @@ fn eval_logic(
 }
 
 ///|
-/// Kleene three-valued AND over nullable booleans: a known `false`
-/// dominates — the result is `false`
-/// no matter what the other side holds, null included; two known `true`s
-/// are `true`; everything else (a null meeting `true` or another null) is
-/// unknown, `None`.
-fn kleene_and(a : Bool?, b : Bool?) -> Bool? {
-  match (a, b) {
-    (Some(false), _) | (_, Some(false)) => Some(false)
-    (Some(true), Some(true)) => Some(true)
-    _ => None
-  }
-}
-
-///|
-/// Kleene three-valued OR over nullable booleans (the `or_kleene` dual):
-/// a known `true` dominates regardless of the other side, null included;
-/// two known `false`s are `false`; everything else is unknown, `None`.
-fn kleene_or(a : Bool?, b : Bool?) -> Bool? {
-  match (a, b) {
-    (Some(true), _) | (_, Some(true)) => Some(true)
-    (Some(false), Some(false)) => Some(false)
-    _ => None
-  }
-}
-
-///|
 /// Kleene logical negation kernel: `not(true) = false`, `not(false) =
-/// true`, `not(null) = null`. Non-`Bool` operands raise.
+/// true`, `not(null) = null`. Non-`Bool` operands raise. Null slots write the
+/// boolean placeholder with a clear validity bit; present slots write the
+/// complemented cell.
 fn eval_not(operand : Series) -> Series raise @types.DataError {
-  let valid = operand.validity_bools()
   match operand.storage().data() {
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
       raise @types.DataError::TypeMismatch(
@@ -121,11 +110,24 @@ fn eval_not(operand : Series) -> Series raise @types.DataError {
           "logical 'not' requires a Bool operand, got \{operand.dtype()}",
         ),
       )
-    @column.ColumnData::Bool(a) =>
-      Series::from_bool_options(
-        operand.name(),
-        map_present(a.length(), valid, i => !a[i]),
-      )
+    @column.ColumnData::Bool(a) => {
+      let n = a.length()
+      let valid = operand.storage().validity()
+      let builder = @column.ColumnBuilder::new_bool(n)
+      for i in 0..<n {
+        let present = @buffer.Bitmap::is_valid_total(valid, i)
+        @column.ColumnBuilder::push_bool(
+          builder,
+          if present {
+            !a[i]
+          } else {
+            false
+          },
+          present,
+        )
+      }
+      Series::from_builder(operand.name(), builder)
+    }
     @column.ColumnData::I64(_)
     | @column.ColumnData::F64(_)
     | @column.ColumnData::Utf8(_)

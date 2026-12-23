@@ -22,24 +22,6 @@ pub fn add_checked(a : Int64, b : Int64) -> Int64? {
 }
 
 ///|
-/// The exact difference of two `Int64` magnitudes, or `None` when it
-/// leaves the range. Subtraction cannot be spelled `add_checked(a, -b)`:
-/// negating a `MIN` subtrahend wraps before the check ever sees a true
-/// value, so the `MIN` case is decided directly — a non-negative minuend
-/// leaves the range, a negative one lands in `[0, MAX]` exactly.
-pub fn sub_checked(a : Int64, b : Int64) -> Int64? {
-  if b == -9_223_372_036_854_775_808L {
-    if a >= 0L {
-      None
-    } else {
-      Some(a - b)
-    }
-  } else {
-    add_checked(a, -b)
-  }
-}
-
-///|
 /// The exact product of two `Int64` magnitudes, or `None` when it leaves
 /// the range. The divide-back verification catches every wraparound (a
 /// zero operand short-circuits; the `MIN * -1 = MIN` wraparound fails the

@@ -26,8 +26,6 @@ pub fn midpoint(Double, Double) -> Double
 
 pub fn mul_checked(Int64, Int64) -> Int64?
 
-pub fn sub_checked(Int64, Int64) -> Int64?
-
 // Errors
 
 // Types and methods

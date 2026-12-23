@@ -37,7 +37,7 @@ fn window_bounds(
 /// non-numeric operand.
 fn eval_rolling(
   operand : Series,
-  valid : Array[Bool],
+  valid : @buffer.Bitmap,
   stat : @ir.RollStat,
   window : Int32,
   min_samples : Int32?,
@@ -87,67 +87,70 @@ fn eval_rolling(
         return @series.Series::from_int_options(
           name,
           rolling_extrema(n, valid, back, forward, need, stat is Min, j => {
-            Some(a[j])
+            Some(a.unsafe_get(j))
           }),
         )
       }
-      // Sum keeps the Int dtype (the reduction family's rule); the
-      // statistics widen to Double, folding the widened values the Float
-      // arm shares with — an `Int` window has no `NaN`, so its
-      // `saw_nan` is always false.
-      // The two output buffers are allocated per the stat's own dtype —
-      // `Sum` keeps `Int` and never touches a `Double` slot, the
-      // statistics widen and never touch an `Int` one, so each pass
-      // allocates exactly the buffer it will fill.
-      let keep_int = stat is @ir.RollStat::Sum
-      let int_out : Array[Int64?] = if keep_int {
-        Array::makei(n, _ => None)
-      } else {
-        []
+      // `Sum` keeps the Int dtype and slides the window: entering cells
+      // add, leaving cells subtract, and the modulo-`2^64` ring result is
+      // the same value the per-window rescan would sum in any order.
+      if stat is @ir.RollStat::Sum {
+        let builder = @column.ColumnBuilder::new_i64(@types.DataType::Int, n)
+        let mut sum = 0L
+        let mut present = 0
+        let mut cur_lo = 0
+        let mut cur_hi = -1
+        for i in 0..<n {
+          let (lo, hi) = window_bounds(i, back, forward, n)
+          while cur_hi < hi {
+            cur_hi = cur_hi + 1
+            if @buffer.Bitmap::is_valid_total(valid, cur_hi) {
+              sum = sum + a.unsafe_get(cur_hi)
+              present = present + 1
+            }
+          }
+          while cur_lo < lo {
+            if @buffer.Bitmap::is_valid_total(valid, cur_lo) {
+              sum = sum - a.unsafe_get(cur_lo)
+              present = present - 1
+            }
+            cur_lo = cur_lo + 1
+          }
+          if present >= need {
+            @column.ColumnBuilder::push_i64(builder, sum, true)
+          } else {
+            @column.ColumnBuilder::push_i64(builder, 0L, false)
+          }
+        }
+        return Series::from_builder(name, builder)
       }
-      let float_out : Array[Double?] = if keep_int {
-        []
-      } else {
-        Array::makei(n, _ => None)
-      }
+      // The remaining statistics widen to Double, reusing one scratch
+      // buffer across every window (an `Int` window has no `NaN`, so its
+      // `saw_nan` is always false).
+      let scratch_len = if n < window { n } else { window }
+      let scratch : Array[Double] = Array::make(scratch_len, 0.0)
+      let builder = @column.ColumnBuilder::new_f64(n)
       for i in 0..<n {
         let (lo, hi) = window_bounds(i, back, forward, n)
-        let mut acc : Int64? = None
-        let widened : Array[Double] = []
+        let mut m = 0
         let mut present_count = 0
         for j in lo..<=hi {
-          if valid[j] {
+          if @buffer.Bitmap::is_valid_total(valid, j) {
             present_count = present_count + 1
-            let v = a[j]
-            if keep_int {
-              acc = Some(
-                match acc {
-                  Some(b) => b + v
-                  None => v
-                },
-              )
-            } else {
-              // Only the widening statistics read the widened cells —
-              // `Sum` folds the Ints directly.
-              widened.push(v.to_double())
-            }
+            scratch.unsafe_set(m, a.unsafe_get(j).to_double())
+            m = m + 1
           }
         }
         if present_count >= need {
-          if keep_int {
-            int_out[i] = acc
-          } else {
-            float_out[i] = float_rolling_stat(
-              stat, widened, false, present_count,
-            )
+          match float_rolling_stat(stat, scratch, m, false, present_count) {
+            Some(v) => @column.ColumnBuilder::push_f64(builder, v, true)
+            None => @column.ColumnBuilder::push_f64(builder, 0.0, false)
           }
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
         }
       }
-      if keep_int {
-        @series.Series::from_int_options(name, int_out)
-      } else {
-        @series.Series::from_float_options(name, float_out)
-      }
+      Series::from_builder(name, builder)
     }
     @column.ColumnData::F64(a) => {
       // The extrema take the monotonic-deque pass below — a NaN satisfies
@@ -158,7 +161,7 @@ fn eval_rolling(
         return @series.Series::from_float_options(
           name,
           rolling_extrema(n, valid, back, forward, need, stat is Min, j => {
-            let v = a[j]
+            let v = a.unsafe_get(j)
             if v.is_nan() {
               None
             } else {
@@ -169,32 +172,40 @@ fn eval_rolling(
       }
       // A NaN is a value: it satisfies `min_samples` and propagates
       // through Sum / Mean / Std / Var / Median (the reduction family's
-      // rules), while Min / Max skip it.
-      let out : Array[Double?] = Array::makei(n, _ => None)
+      // rules), while Min / Max skip it. One scratch buffer is reused.
+      let scratch_len = if n < window { n } else { window }
+      let scratch : Array[Double] = Array::make(scratch_len, 0.0)
+      let builder = @column.ColumnBuilder::new_f64(n)
       for i in 0..<n {
         let (lo, hi) = window_bounds(i, back, forward, n)
-        let vals : Array[Double] = []
+        let mut m = 0
         let mut saw_nan = false
         let mut present_count = 0
         for j in lo..<=hi {
-          if valid[j] {
+          if @buffer.Bitmap::is_valid_total(valid, j) {
             // Each present cell counts once, `NaN` included — the
             // count is over every present cell, the median kernel's
             // discipline.
             present_count = present_count + 1
-            let v = a[j]
+            let v = a.unsafe_get(j)
             if v.is_nan() {
               saw_nan = true
             } else {
-              vals.push(v)
+              scratch.unsafe_set(m, v)
+              m = m + 1
             }
           }
         }
         if present_count >= need {
-          out[i] = float_rolling_stat(stat, vals, saw_nan, present_count)
+          match float_rolling_stat(stat, scratch, m, saw_nan, present_count) {
+            Some(v) => @column.ColumnBuilder::push_f64(builder, v, true)
+            None => @column.ColumnBuilder::push_f64(builder, 0.0, false)
+          }
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
         }
       }
-      @series.Series::from_float_options(name, out)
+      Series::from_builder(name, builder)
     }
     @column.ColumnData::I64(_)
     | @column.ColumnData::Bool(_)
@@ -223,12 +234,13 @@ fn eval_rolling(
 fn float_rolling_stat(
   stat : @ir.RollStat,
   vals : Array[Double],
+  m : Int32,
   saw_nan : Bool,
   present_count : Int32,
 ) -> Double? {
   match stat {
     Sum | Mean => {
-      let (s, _) = @numeric.fold_double_sum(vals.length(), k => vals[k], _ => {
+      let (s, _) = @numeric.fold_double_sum(m, k => vals.unsafe_get(k), _ => {
         true
       })
       if saw_nan {
@@ -246,7 +258,7 @@ fn float_rolling_stat(
     // hold it to.
     Min | Max => {
       let want_min = stat is Min
-      @numeric.fold_extremum(vals.length(), k => vals[k], _ => false, (v, b) => {
+      @numeric.fold_extremum(m, k => vals.unsafe_get(k), _ => false, (v, b) => {
         if want_min {
           v < b
         } else {
@@ -267,8 +279,8 @@ fn float_rolling_stat(
         Some(@double.not_a_number)
       } else {
         let (m2, cnt, _) = @numeric.fold_welford_m2(
-          vals.length(),
-          k => vals[k],
+          m,
+          k => vals.unsafe_get(k),
           _ => true,
         )
         let variance = m2 / (cnt - 1).to_double()
@@ -278,14 +290,14 @@ fn float_rolling_stat(
       if saw_nan {
         Some(@double.not_a_number)
       } else {
-        vals.sort()
-        let m = vals.length()
+        let sorted = Array::makei(m, k => vals.unsafe_get(k))
+        sorted.sort()
         Some(
           if m % 2 == 1 {
-            vals[m / 2]
+            sorted[m / 2]
           } else {
-            let lo = vals[m / 2 - 1]
-            let hi = vals[m / 2]
+            let lo = sorted[m / 2 - 1]
+            let hi = sorted[m / 2]
             @numeric.midpoint(lo, hi)
           },
         )
@@ -322,20 +334,25 @@ fn roll_stat_label(stat : @ir.RollStat) -> String {
 /// null the empty-candidate fold answers.
 fn[T : Compare] rolling_extrema(
   n : Int32,
-  valid : Array[Bool],
+  valid : @buffer.Bitmap,
   back : Int32,
   forward : Int32,
   need : Int32,
   want_min : Bool,
   cell : (Int32) -> T?,
 ) -> Array[T?] {
-  let out : Array[T?] = Array::makei(n, _ => None)
+  let out : Array[T?] = Array::make(n, None)
   // The deque of (value, index) candidates, monotone from front (best) to
-  // back; `head` is the front's offset into the array (the array only
-  // ever grows — leaving the front is a `head` bump, leaving the back is
-  // a pop).
-  let deque : Array[(T, Int32)] = []
-  let mut head = 0
+  // back, in a reusable ring: leaving the front pops it, leaving the back
+  // pops it, and cells enter in index order.
+  let cap = if n <= 1 {
+    1
+  } else if back >= n || forward >= n - back {
+    n
+  } else {
+    back + forward + 2
+  }
+  let deque : @ring.RingBuf[(T, Int32)] = @ring.RingBuf::RingBuf(cap)
   // The window's present-cell count and the leaving pointer that keeps
   // it; cells enter at `pushed`, one per label step, in index order.
   let mut present = 0
@@ -346,24 +363,24 @@ fn[T : Compare] rolling_extrema(
     // decision's `hi`.
     let hi = window_bounds(i, back, forward, n).1
     while pushed <= hi {
-      if valid[pushed] {
+      if @buffer.Bitmap::is_valid_total(valid, pushed) {
         present = present + 1
         match cell(pushed) {
           Some(v) => {
             // A better-or-equal latecomer retires every worse candidate
             // behind it — they can never win a window it belongs to.
-            while deque.length() > head {
-              let (old, _) = deque[deque.length() - 1]
-              let better = if want_min { !(old < v) } else { !(old > v) }
-              // `better` spelled as "old does not beat v": a strictly
-              // better incumbent stays, an equal or worse one retires.
-              if better {
-                let _ = deque.pop()
-              } else {
-                break
-              }
+            while (match deque.back() {
+                    Some((old, _)) =>
+                      if want_min {
+                        !(old < v)
+                      } else {
+                        !(old > v)
+                      }
+                    None => false
+                  }) {
+              ignore(deque.pop_back())
             }
-            deque.push((v, pushed))
+            ignore(deque.try_push_back((v, pushed)))
           }
           None => ()
         }
@@ -373,18 +390,26 @@ fn[T : Compare] rolling_extrema(
     // Retire the window's left edge: cells before `i - back` leave the
     // count and, if they still front the deque, the candidacy.
     while leaving < i - back {
-      if leaving >= 0 && leaving < n && valid[leaving] {
+      if leaving >= 0 &&
+        leaving < n &&
+        @buffer.Bitmap::is_valid_total(valid, leaving) {
         present = present - 1
       }
       leaving = leaving + 1
     }
-    while deque.length() > head && deque[head].1 < i - back {
-      head = head + 1
+    while (match deque.front() {
+            Some((_, idx)) => idx < i - back
+            None => false
+          }) {
+      ignore(deque.pop_front())
     }
     // The verdict: enough present cells first (the skipped ones count),
     // then the front candidate — or the null of an all-skipped window.
-    if present >= need && deque.length() > head {
-      out[i] = Some(deque[head].0)
+    if present >= need {
+      match deque.front() {
+        Some((v, _)) => out.unsafe_set(i, Some(v))
+        None => ()
+      }
     }
   }
   out

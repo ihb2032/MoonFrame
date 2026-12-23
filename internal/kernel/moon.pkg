@@ -8,6 +8,7 @@ import {
   "ihb2032/MoonFrame/types",
   "ihb2032/tervyx/memscan",
   "ihb2032/tervyx/flat_map",
+  "ihb2032/tervyx/ring",
   "moonbitlang/core/double",
   "moonbitlang/core/math",
   "moonbitlang/core/simd",

@@ -10,6 +10,8 @@ pub fn between_bounds(Int32?, Int32?, Int32) -> (Int32, Int32)
 
 pub fn clamp_take(Int32, Int32) -> Int32
 
+pub fn select_kth_double(Array[Double], Int32) -> Double
+
 pub fn slice_len(Int32, Int32, Int32?) -> Int32
 
 pub fn slice_start(Int32, Int32) -> Int32
@@ -21,6 +23,8 @@ pub fn sort_f64_indices(ArrayView[Double], @buffer.Bitmap, Bool, Bool) -> Array[
 pub fn sort_i64_indices(ArrayView[Int64], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
 
 pub fn stable_mergesort_indices(Int32, (Int32, Int32) -> Int32) -> Array[Int32]
+
+pub fn stable_top_k_indices(Int32, Int32, (Int32, Int32) -> Int32) -> Array[Int32]
 
 pub fn window_take(Int32, Int32) -> Int32
 

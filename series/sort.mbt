@@ -213,6 +213,163 @@ pub fn sort_keys_permutation(keys : Array[SortKey], n : Int32) -> Array[Int32] {
 }
 
 ///|
+/// The single-key top-k comparator for an `Int64`-backed key, inline over
+/// the buffer and validity bitmap (null placement first, then direction).
+fn cmp_i64_top(
+  data : ArrayView[Int64],
+  valid : @buffer.Bitmap,
+  descending : Bool,
+  nulls_last : Bool,
+  i : Int32,
+  j : Int32,
+) -> Int32 {
+  let mi = !@buffer.Bitmap::is_valid_total(valid, i)
+  let mj = !@buffer.Bitmap::is_valid_total(valid, j)
+  if mi {
+    if mj {
+      0
+    } else if nulls_last {
+      1
+    } else {
+      -1
+    }
+  } else if mj {
+    if nulls_last {
+      -1
+    } else {
+      1
+    }
+  } else {
+    let a = data.unsafe_get(i)
+    let b = data.unsafe_get(j)
+    let raw = if a < b { -1 } else if a > b { 1 } else { 0 }
+    if descending {
+      -raw
+    } else {
+      raw
+    }
+  }
+}
+
+///|
+fn cmp_f64_top(
+  data : ArrayView[Double],
+  valid : @buffer.Bitmap,
+  descending : Bool,
+  nulls_last : Bool,
+  i : Int32,
+  j : Int32,
+) -> Int32 {
+  let mi = !@buffer.Bitmap::is_valid_total(valid, i)
+  let mj = !@buffer.Bitmap::is_valid_total(valid, j)
+  if mi {
+    if mj {
+      0
+    } else if nulls_last {
+      1
+    } else {
+      -1
+    }
+  } else if mj {
+    if nulls_last {
+      -1
+    } else {
+      1
+    }
+  } else {
+    let raw = @numeric.cmp_double_total(data.unsafe_get(i), data.unsafe_get(j))
+    if descending {
+      -raw
+    } else {
+      raw
+    }
+  }
+}
+
+///|
+fn cmp_bool_top(
+  data : ArrayView[Bool],
+  valid : @buffer.Bitmap,
+  descending : Bool,
+  nulls_last : Bool,
+  i : Int32,
+  j : Int32,
+) -> Int32 {
+  let mi = !@buffer.Bitmap::is_valid_total(valid, i)
+  let mj = !@buffer.Bitmap::is_valid_total(valid, j)
+  if mi {
+    if mj {
+      0
+    } else if nulls_last {
+      1
+    } else {
+      -1
+    }
+  } else if mj {
+    if nulls_last {
+      -1
+    } else {
+      1
+    }
+  } else {
+    let a = data.unsafe_get(i)
+    let b = data.unsafe_get(j)
+    let raw = if !a && b { -1 } else if a && !b { 1 } else { 0 }
+    if descending {
+      -raw
+    } else {
+      raw
+    }
+  }
+}
+
+///|
+/// The first `k` row indices of the stable multi-key order: an `O(n log k)`
+/// bounded max-heap selection with input-index ties (equal to the prefix of
+/// `sort_keys_permutation`), falling back to the full permutation once
+/// `k >= n` and answering empty for `k <= 0`.
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn sort_keys_top_k(
+  keys : Array[SortKey],
+  n : Int32,
+  k : Int32,
+) -> Array[Int32] {
+  if k <= 0 || n <= 0 {
+    return []
+  }
+  if k >= n {
+    return sort_keys_permutation(keys, n)
+  }
+  if keys.length() == 1 {
+    match keys[0] {
+      Int(data, valid, descending, nulls_last) =>
+        return @order.stable_top_k_indices(n, k, (i, j) => {
+          cmp_i64_top(data, valid, descending, nulls_last, i, j)
+        })
+      Float(data, valid, descending, nulls_last) =>
+        return @order.stable_top_k_indices(n, k, (i, j) => {
+          cmp_f64_top(data, valid, descending, nulls_last, i, j)
+        })
+      Bool(data, valid, descending, nulls_last) =>
+        return @order.stable_top_k_indices(n, k, (i, j) => {
+          cmp_bool_top(data, valid, descending, nulls_last, i, j)
+        })
+      String(_, _, _, _) | Dec(_, _, _, _) | Nested(_, _, _, _) => ()
+    }
+  }
+  @order.stable_top_k_indices(n, k, (i, j) => {
+    for key_idx in 0..<keys.length() {
+      let c = keys[key_idx].compare_one_key(i, j)
+      if c != 0 {
+        return c
+      }
+    }
+    0
+  })
+}
+
+///|
 /// Sort the series' own values, returning a new series with the same name.
 /// `descending` defaults to ascending and `nulls_last` to `false` — which
 /// places missing cells first in an ascending sort — and both mean exactly

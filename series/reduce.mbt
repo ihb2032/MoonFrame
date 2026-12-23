@@ -468,15 +468,12 @@ fn reduce_median(
       let m = vals.length()
       if m == 0 {
         @types.Scalar::Null
+      } else if m % 2 == 1 {
+        @types.Scalar::Float(@order.select_kth_double(vals, m / 2))
       } else {
-        vals.sort()
-        if m % 2 == 1 {
-          @types.Scalar::Float(vals[m / 2])
-        } else {
-          let lo = vals[m / 2 - 1]
-          let hi = vals[m / 2]
-          @types.Scalar::Float(@numeric.midpoint(lo, hi))
-        }
+        let lo = @order.select_kth_double(vals, m / 2 - 1)
+        let hi = @order.select_kth_double(vals, m / 2)
+        @types.Scalar::Float(@numeric.midpoint(lo, hi))
       }
     }
   }
@@ -517,55 +514,56 @@ fn reduce_quantile(
       let m = vals.length()
       if m == 0 {
         @types.Scalar::Null
+      } else if m == 1 {
+        @types.Scalar::Float(vals[0])
       } else {
-        vals.sort()
-        if m == 1 {
-          @types.Scalar::Float(vals[0])
+        let pos = q * (m - 1).to_double()
+        let lo_idx = pos.floor().to_int()
+        let hi_idx = pos.ceil().to_int()
+        let lower = @order.select_kth_double(vals, lo_idx)
+        let higher = if hi_idx == lo_idx {
+          lower
         } else {
-          let pos = q * (m - 1).to_double()
-          let lo_idx = pos.floor().to_int()
-          let hi_idx = pos.ceil().to_int()
-          let lower = vals[lo_idx]
-          let higher = vals[hi_idx]
-          @types.Scalar::Float(
-            match interpolation {
-              // The `x + 0.5` idiom rounds a `pos` one ulp below a half up
-              // as well — the addition's own rounding carries it onto the
-              // integer — so compare the exact fraction instead: halves
-              // round up, everything below them stays.
-              Nearest =>
-                if pos - lo_idx.to_double() >= 0.5 {
-                  higher
-                } else {
-                  lower
-                }
-              Linear => {
-                let frac = pos - lo_idx.to_double()
-                if frac == 0.0 {
-                  lower
-                } else {
-                  // The convex combination, not `lower + frac * (higher -
-                  // lower)`: the difference of opposite-sign neighbours
-                  // adds their magnitudes and can round to `+inf` before
-                  // the fraction shrinks it, while each weighted term here
-                  // stays within the larger magnitude and the sum of the
-                  // two is the finite value between the neighbours — the
-                  // median's overflow rule, spelled for the general
-                  // fraction.
-                  (1.0 - frac) * lower + frac * higher
-                }
-              }
-              Lower => lower
-              Higher => higher
-              Midpoint =>
-                if lo_idx == hi_idx {
-                  lower
-                } else {
-                  @numeric.midpoint(lower, higher)
-                }
-            },
-          )
+          @order.select_kth_double(vals, hi_idx)
         }
+        @types.Scalar::Float(
+          match interpolation {
+            // The `x + 0.5` idiom rounds a `pos` one ulp below a half up
+            // as well — the addition's own rounding carries it onto the
+            // integer — so compare the exact fraction instead: halves
+            // round up, everything below them stays.
+            Nearest =>
+              if pos - lo_idx.to_double() >= 0.5 {
+                higher
+              } else {
+                lower
+              }
+            Linear => {
+              let frac = pos - lo_idx.to_double()
+              if frac == 0.0 {
+                lower
+              } else {
+                // The convex combination, not `lower + frac * (higher -
+                // lower)`: the difference of opposite-sign neighbours
+                // adds their magnitudes and can round to `+inf` before
+                // the fraction shrinks it, while each weighted term here
+                // stays within the larger magnitude and the sum of the
+                // two is the finite value between the neighbours — the
+                // median's overflow rule, spelled for the general
+                // fraction.
+                (1.0 - frac) * lower + frac * higher
+              }
+            }
+            Lower => lower
+            Higher => higher
+            Midpoint =>
+              if lo_idx == hi_idx {
+                lower
+              } else {
+                @numeric.midpoint(lower, higher)
+              }
+          },
+        )
       }
     }
   }

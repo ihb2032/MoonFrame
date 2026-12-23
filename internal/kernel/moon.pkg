@@ -10,6 +10,7 @@ import {
   "ihb2032/tervyx/flat_map",
   "moonbitlang/core/double",
   "moonbitlang/core/math",
+  "moonbitlang/core/simd",
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
 }
@@ -17,3 +18,22 @@ import {
 import {
   "moonbitlang/core/bench",
 } for "test"
+
+// `numeric_simd.mbt` and `compare_simd.mbt` use the experimental SIMD package
+// on their targets; the import is unused elsewhere, hence the paired warning
+// exemption. Comparison stays scalar on native (the 64-bit vector compare
+// measured slower there) and on wasm-gc/js.
+
+warnings = "-alert_experimental-unused_package"
+
+proof_enabled = true
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/simd" ],
+  targets: {
+    "numeric_simd.mbt": [ "wasm", "native" ],
+    "numeric_scalar.mbt": [ "wasm-gc", "js" ],
+    "compare_simd.mbt": [ "wasm" ],
+    "compare_scalar.mbt": [ "native", "wasm-gc", "js" ],
+  },
+)

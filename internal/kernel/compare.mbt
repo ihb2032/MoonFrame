@@ -81,6 +81,35 @@ fn CmpVerb::cmp_int_double(self : CmpVerb, a : Int64, b : Double) -> Bool {
 }
 
 ///|
+/// Direct `CmpVerb` verdict over two `Int64` cells — the scalar form the
+/// target helpers and the nullable cell loop read, with the same `lt` / `eq`
+/// derivation as `apply_cmp`.
+fn cmp_i64(verb : CmpVerb, x : Int64, y : Int64) -> Bool {
+  match verb {
+    CmpVerb::Eq => x == y
+    CmpVerb::Ne => x != y
+    CmpVerb::Lt => x < y
+    CmpVerb::Le => x < y || x == y
+    CmpVerb::Gt => y < x
+    CmpVerb::Ge => y < x || x == y
+  }
+}
+
+///|
+/// Direct `CmpVerb` verdict over two `Double` cells, IEEE `NaN` included
+/// through `<` / `==` (every comparison against `NaN` is false, `Ne` true).
+fn cmp_f64(verb : CmpVerb, x : Double, y : Double) -> Bool {
+  match verb {
+    CmpVerb::Eq => x == y
+    CmpVerb::Ne => !(x == y)
+    CmpVerb::Lt => x < y
+    CmpVerb::Le => x < y || x == y
+    CmpVerb::Gt => y < x
+    CmpVerb::Ge => y < x || x == y
+  }
+}
+
+///|
 /// Comparison kernel over two equal-length operands (post-`broadcast_pair`),
 /// producing a nullable `Bool` column through `ColumnBuilder`. The null layer
 /// is the word-level conjunction of the two operand validity bitmaps (no dense
@@ -102,24 +131,17 @@ fn eval_compare(
         (@column.NumericData::Int(a), @column.NumericData::Int(b)) => {
           let n = a.length()
           let out = Array::make(n, false)
-          for i in 0..<n {
-            out.unsafe_set(
-              i,
-              verb.apply_cmp(
-                (p : Int64, q : Int64) => p < q,
-                (p : Int64, q : Int64) => p == q,
-                a[i],
-                b[i],
-              ),
-            )
-          }
+          fast_i64_cmp_into(verb, a, b, out)
           Series::from_raw_all_valid_bools(left.name(), out.exact_view())
         }
         (@column.NumericData::Int(a), @column.NumericData::Float(b)) => {
           let n = a.length()
           let out = Array::make(n, false)
           for i in 0..<n {
-            out.unsafe_set(i, verb.cmp_int_double(a[i], b[i]))
+            out.unsafe_set(
+              i,
+              verb.cmp_int_double(a.unsafe_get(i), b.unsafe_get(i)),
+            )
           }
           Series::from_raw_all_valid_bools(left.name(), out.exact_view())
         }
@@ -128,24 +150,17 @@ fn eval_compare(
           let out = Array::make(n, false)
           let transposed = verb.transpose_verb()
           for i in 0..<n {
-            out.unsafe_set(i, transposed.cmp_int_double(b[i], a[i]))
+            out.unsafe_set(
+              i,
+              transposed.cmp_int_double(b.unsafe_get(i), a.unsafe_get(i)),
+            )
           }
           Series::from_raw_all_valid_bools(left.name(), out.exact_view())
         }
         (@column.NumericData::Float(a), @column.NumericData::Float(b)) => {
           let n = a.length()
           let out = Array::make(n, false)
-          for i in 0..<n {
-            out.unsafe_set(
-              i,
-              verb.apply_cmp(
-                (p : Double, q : Double) => p < q,
-                (p : Double, q : Double) => p == q,
-                a[i],
-                b[i],
-              ),
-            )
-          }
+          fast_f64_cmp_into(verb, a, b, out)
           Series::from_raw_all_valid_bools(left.name(), out.exact_view())
         }
       }
@@ -174,8 +189,8 @@ fn eval_compare(
                 @series.cmp_scalar_total(x, y) < 0
               },
               (x : @types.Scalar, y : @types.Scalar) => x == y,
-              a[i],
-              b[i],
+              a.unsafe_get(i),
+              b.unsafe_get(i),
             ),
             true,
           )
@@ -194,12 +209,7 @@ fn eval_compare(
         if @buffer.Bitmap::is_valid_total(valid, i) {
           @column.ColumnBuilder::push_bool(
             builder,
-            verb.apply_cmp(
-              (x : Int64, y : Int64) => x < y,
-              (x : Int64, y : Int64) => x == y,
-              a[i],
-              b[i],
-            ),
+            cmp_i64(verb, a.unsafe_get(i), b.unsafe_get(i)),
             true,
           )
         } else {
@@ -217,7 +227,7 @@ fn eval_compare(
         if @buffer.Bitmap::is_valid_total(valid, i) {
           @column.ColumnBuilder::push_bool(
             builder,
-            verb.cmp_int_double(a[i], b[i]),
+            verb.cmp_int_double(a.unsafe_get(i), b.unsafe_get(i)),
             true,
           )
         } else {
@@ -236,7 +246,7 @@ fn eval_compare(
         if @buffer.Bitmap::is_valid_total(valid, i) {
           @column.ColumnBuilder::push_bool(
             builder,
-            transposed.cmp_int_double(b[i], a[i]),
+            transposed.cmp_int_double(b.unsafe_get(i), a.unsafe_get(i)),
             true,
           )
         } else {
@@ -252,12 +262,7 @@ fn eval_compare(
         if @buffer.Bitmap::is_valid_total(valid, i) {
           @column.ColumnBuilder::push_bool(
             builder,
-            verb.apply_cmp(
-              (x : Double, y : Double) => x < y,
-              (x : Double, y : Double) => x == y,
-              a[i],
-              b[i],
-            ),
+            cmp_f64(verb, a.unsafe_get(i), b.unsafe_get(i)),
             true,
           )
         } else {
@@ -276,8 +281,8 @@ fn eval_compare(
             verb.apply_cmp(
               (x : Bool, y : Bool) => !x && y,
               (x : Bool, y : Bool) => x == y,
-              a[i],
-              b[i],
+              a.unsafe_get(i),
+              b.unsafe_get(i),
             ),
             true,
           )
@@ -299,8 +304,8 @@ fn eval_compare(
             verb.apply_cmp(
               (x : String, y : String) => @text.compare_string_lex(x, y) < 0,
               (x : String, y : String) => x == y,
-              sa[i],
-              sb[i],
+              sa.unsafe_get(i),
+              sb.unsafe_get(i),
             ),
             true,
           )
@@ -320,8 +325,8 @@ fn eval_compare(
             verb.apply_cmp(
               (x : @types.Dec128, y : @types.Dec128) => x.lt(y),
               (x : @types.Dec128, y : @types.Dec128) => x.equal(y),
-              a[i],
-              b[i],
+              a.unsafe_get(i),
+              b.unsafe_get(i),
             ),
             true,
           )

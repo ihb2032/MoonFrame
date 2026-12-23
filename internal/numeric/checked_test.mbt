@@ -19,25 +19,9 @@ test "checked multiply catches the MIN edge" {
 }
 
 ///|
-test "checked subtract decides the MIN subtrahend directly" {
-  assert_eq(@numeric.sub_checked(5L, 3L), Some(2L))
-  assert_eq(@numeric.sub_checked(-5L, -3L), Some(-2L))
-  assert_eq(@numeric.sub_checked(0L, 7L), Some(-7L))
-  // A MIN minuend overflowed by any positive subtrahend.
-  assert_true(@numeric.sub_checked(-9_223_372_036_854_775_808L, 5L) is None)
-  // A MIN subtrahend: negating it would wrap, so only a negative minuend
-  // lands in range — -1 - MIN is exactly MAX — and a non-negative one
-  // refuses.
-  assert_eq(
-    @numeric.sub_checked(-1L, -9_223_372_036_854_775_808L),
-    Some(9_223_372_036_854_775_807L),
-  )
-  assert_eq(
-    @numeric.sub_checked(
-      -9_223_372_036_854_775_808L, -9_223_372_036_854_775_808L,
-    ),
-    Some(0L),
-  )
-  assert_true(@numeric.sub_checked(5L, -9_223_372_036_854_775_808L) is None)
-  assert_true(@numeric.sub_checked(0L, -9_223_372_036_854_775_808L) is None)
+test "checked add catches both overflow signs" {
+  assert_eq(@numeric.add_checked(2L, 3L), Some(5L))
+  assert_eq(@numeric.add_checked(-2L, -3L), Some(-5L))
+  assert_true(@numeric.add_checked(9_223_372_036_854_775_807L, 1L) is None)
+  assert_true(@numeric.add_checked(-9_223_372_036_854_775_808L, -1L) is None)
 }

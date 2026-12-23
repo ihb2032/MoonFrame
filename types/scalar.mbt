@@ -282,9 +282,7 @@ pub fn timestamp_micros_to_day(micros : Int64) -> (Int64, Int64) {
 /// remainder, the clock half of `timestamp_micros_to_day`'s split. A count
 /// outside the day range answers whatever its own divisions name; the
 /// callers that reach it pass the split's remainder.
-#doc(hidden)
-#internal(engine, "MoonFrame execution engine API")
-pub fn day_micros_to_clock(within_day : Int64) -> (Int64, Int64, Int64, Int64) {
+fn day_micros_to_clock(within_day : Int64) -> (Int64, Int64, Int64, Int64) {
   (
     within_day / 3_600_000_000L,
     within_day % 3_600_000_000L / 60_000_000L,

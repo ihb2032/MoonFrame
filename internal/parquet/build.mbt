@@ -9,76 +9,78 @@ fn build_series(
   map : DtypeMap,
   values : Array[@types.Scalar?],
 ) -> @series.Series raise @types.DataError {
+  let n = values.length()
   match map.dtype {
     Int => {
-      let cells : Array[Int64?] = []
+      let b = @column.ColumnBuilder::new_i64(@types.DataType::Int, n)
       for v in values {
         match v {
-          Some(Int(x)) => cells.push(Some(x))
-          _ => cells.push(None)
+          Some(Int(x)) => @column.ColumnBuilder::push_i64(b, x, true)
+          _ => @column.ColumnBuilder::push_i64(b, 0L, false)
         }
       }
-      @series.Series::from_int_options(name, cells)
+      @series.Series::from_builder(name, b)
     }
     Float => {
-      let cells : Array[Double?] = []
+      let b = @column.ColumnBuilder::new_f64(n)
       for v in values {
         match v {
-          Some(Float(x)) => cells.push(Some(x))
-          _ => cells.push(None)
+          Some(Float(x)) => @column.ColumnBuilder::push_f64(b, x, true)
+          _ => @column.ColumnBuilder::push_f64(b, 0.0, false)
         }
       }
-      @series.Series::from_float_options(name, cells)
+      @series.Series::from_builder(name, b)
     }
     Bool => {
-      let cells : Array[Bool?] = []
+      let b = @column.ColumnBuilder::new_bool(n)
       for v in values {
         match v {
-          Some(Bool(x)) => cells.push(Some(x))
-          _ => cells.push(None)
+          Some(Bool(x)) => @column.ColumnBuilder::push_bool(b, x, true)
+          _ => @column.ColumnBuilder::push_bool(b, false, false)
         }
       }
-      @series.Series::from_bool_options(name, cells)
+      @series.Series::from_builder(name, b)
     }
     String => {
-      let cells : Array[String?] = []
-      for v in values {
+      let cells : Array[String?] = Array::make(n, None)
+      for i, v in values {
         match v {
-          Some(String(x)) => cells.push(Some(x))
-          _ => cells.push(None)
+          Some(String(x)) => cells.unsafe_set(i, Some(x))
+          _ => ()
         }
       }
       @series.Series::from_string_options(name, cells)
     }
     Date => {
-      let cells : Array[Int64?] = []
+      let b = @column.ColumnBuilder::new_i64(@types.DataType::Date, n)
       for v in values {
         match v {
-          Some(Date(x)) => cells.push(Some(x))
-          _ => cells.push(None)
+          Some(Date(x)) => @column.ColumnBuilder::push_i64(b, x, true)
+          _ => @column.ColumnBuilder::push_i64(b, 0L, false)
         }
       }
-      @series.Series::from_date_options(name, cells)
+      @series.Series::from_builder(name, b)
     }
     Timestamp => {
-      let cells : Array[Int64?] = []
+      let b = @column.ColumnBuilder::new_i64(@types.DataType::Timestamp, n)
       for v in values {
         match v {
-          Some(Timestamp(x)) => cells.push(Some(x))
-          _ => cells.push(None)
+          Some(Timestamp(x)) => @column.ColumnBuilder::push_i64(b, x, true)
+          _ => @column.ColumnBuilder::push_i64(b, 0L, false)
         }
       }
-      @series.Series::from_timestamp_options(name, cells)
+      @series.Series::from_builder(name, b)
     }
     Decimal => {
-      let cells : Array[@types.Dec128?] = []
+      let b = @column.ColumnBuilder::new_decimal(n)
       for v in values {
         match v {
-          Some(Decimal(x)) => cells.push(Some(x))
-          _ => cells.push(None)
+          Some(Decimal(x)) => @column.ColumnBuilder::push_decimal(b, x, true)
+          _ =>
+            @column.ColumnBuilder::push_decimal(b, @types.Dec128::nan(), false)
         }
       }
-      @series.Series::from_decimals(name, cells)
+      @series.Series::from_builder(name, b)
     }
     // `Null` has no buffer to decode into and `Duration` never rides the
     // read mapping (a written Duration reads back through its bare INT64

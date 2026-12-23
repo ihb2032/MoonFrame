@@ -761,7 +761,8 @@ fn decode_chunk_cells(
   // The present values, decoded per physical type; the dictionary
   // (when a dictionary page precedes) holds the value set.
   let mut dictionary : Array[@types.Scalar] = []
-  let values : Array[@types.Scalar?] = []
+  let values : Array[@types.Scalar?] = Array::make(total.to_int(), None)
+  let mut output_at = 0
   // The chunk's own byte region is validated in Int64 before it rides
   // Int32 indices — a footer naming an offset or size past the file (or
   // past the Int32 range, where the truncating conversion would fold
@@ -1085,11 +1086,10 @@ fn decode_chunk_cells(
         let mut at_value = 0
         for i in 0..<num_values {
           if page_defs[i] == 1 {
-            values.push(Some(decoded[at_value]))
+            values.unsafe_set(output_at, Some(decoded.unsafe_get(at_value)))
             at_value = at_value + 1
-          } else {
-            values.push(None)
           }
+          output_at = output_at + 1
         }
       }
       2 | 8 => {
@@ -1111,11 +1111,10 @@ fn decode_chunk_cells(
             if idx < 0 || idx >= dictionary.length() {
               raise bad("a dictionary index leaves the value set")
             }
-            values.push(Some(dictionary[idx]))
+            values.unsafe_set(output_at, Some(dictionary.unsafe_get(idx)))
             at_value = at_value + 1
-          } else {
-            values.push(None)
           }
+          output_at = output_at + 1
         }
       }
       e =>
@@ -1152,7 +1151,7 @@ fn slice(bytes : Bytes, at : Int32, len : Int32) -> Bytes {
     return Bytes::from_array([])
   }
   let end = if len > bytes.length() - at { bytes.length() } else { at + len }
-  Bytes::makei(end - at, i => bytes[at + i])
+  bytes[at:end].to_owned()
 }
 
 ///|

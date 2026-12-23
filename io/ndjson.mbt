@@ -72,6 +72,57 @@ pub fn parse_ndjson_str(
 }
 
 ///|
+/// Parse one NDJSON physical line (a borrowed view), skipping blank /
+/// whitespace-only lines after the nesting pre-scan and strict-key option;
+/// a parsed record and its 1-based line number append to the output arrays.
+fn parse_ndjson_line(
+  line : StringView,
+  line_no : Int32,
+  options : JsonReadOptions,
+  records : Array[Json],
+  record_lines : Array[Int32],
+) -> Unit raise @types.DataError {
+  // Skip blank / whitespace-only lines: the trailing newline the writer
+  // emits leaves an empty final segment, and hand-written NDJSON may carry
+  // stray blank lines. `@json.parse` ignores surrounding spaces as JSON
+  // whitespace, so a real record needs no trimming before parsing.
+  if line.is_blank() {
+    return
+  }
+  // Deep-nesting pre-scan, per record: the whole-file reader's bound,
+  // pinned here too — the string-aware scan (`json_core`'s, shared with the
+  // whole-file reader) refuses past `JSON_MAX_NESTING_DEPTH` before parsing.
+  // A record is a single line, so the scan's own line is always 1 and only
+  // the column survives, beside the physical-line locator.
+  match json_nesting_violation(line, JSON_MAX_NESTING_DEPTH) {
+    Some((_line, column)) =>
+      raise @types.DataError::ParseError(
+        @types.ParseErrorDetail::Message(
+          "\{locator_text(@types.CellParseLocation::Line, line_no)}: invalid JSON: nesting deeper than \{JSON_MAX_NESTING_DEPTH} brackets at column \{column}",
+        ),
+      )
+    None => ()
+  }
+  // The strict duplicate-key reading rides the parser itself; off by
+  // default it costs nothing (see `parse_json_str`).
+  let json = @json.parse(
+    line,
+    reject_duplicate_keys=options.reject_duplicate_keys,
+  ) catch {
+    // Each record parses alone, so the parser's line is always 1 — the
+    // locator's physical line is the only line worth naming.
+    err =>
+      raise @types.DataError::ParseError(
+        @types.ParseErrorDetail::Message(
+          "\{locator_text(@types.CellParseLocation::Line, line_no)}: \{json_parse_error_detail(err, single_line=true)}",
+        ),
+      )
+  }
+  records.push(json)
+  record_lines.push(line_no)
+}
+
+///|
 /// Shared core behind `parse_ndjson_str` and the NDJSON scan driver's read: the full
 /// line-split / per-line parse pipeline `parse_ndjson_str` runs, with
 /// one extra knob — `projection`. `None` builds every column; `Some(names)`
@@ -92,67 +143,50 @@ fn parse_ndjson_str_projected(
   // reject it at column 0 while later lines parse — an asymmetric failure on
   // Excel-saved files.
   let content = strip_utf8_bom(content)
-  // Normalise CR-family line endings to `\n` before the split: a lone
-  // `\r` is a record terminator for classic-Mac exports, and without
-  // this the whole file reads as one line and fails at its first `{`.
-  // CRLF needs no help of its own (`@json.parse` takes the trailing
-  // `\r` as whitespace), but folding it here keeps the physical line
-  // count the diagnostics carry identical across the three endings.
-  let content = content
-    .replace_all(old="\r\n", new="\n")
-    .replace_all(old="\r", new="\n")
-  // Materialise the line views so the loop can carry a 1-based index
-  // for diagnostics (the same `for i, x in ...` idiom the other readers
-  // use). The views borrow `content`, so this is cheap.
-  let lines = content.split("\n").to_array()
   let records : Array[Json] = []
   // Parallel to `records`: the 1-based physical file line each kept record came
   // from, so a build-stage type error reports the true line despite the blank
   // lines skipped between records (which shift the record index off the line).
   let record_lines : Array[Int32] = []
-  for i, line in lines {
-    // Skip blank / whitespace-only lines: the trailing `\n` the writer
-    // emits leaves an empty final segment, and hand-written NDJSON may
-    // carry stray blank lines. Line endings are already normalised to `\n`
-    // above, and `@json.parse` ignores surrounding spaces as JSON whitespace,
-    // so a real record needs no trimming before parsing.
-    if line.is_blank() {
-      continue
+  // Walk the original text once, splitting on CRLF / CR / LF without the two
+  // whole-file `replace_all` copies and the split array: every segment is a
+  // borrowed view over `content`, the line counter advances at each terminator
+  // (a CRLF pair counts once), and blank segments are skipped. Delimiter
+  // code units are ASCII, so a view boundary never splits a surrogate pair in
+  // a well-formed string.
+  let units = content.code_units()
+  let len = units.length()
+  let mut line_start = 0
+  let mut line_no = 1
+  let mut i = 0
+  while i < len {
+    let code = units.unsafe_get(i)
+    if code == '\r' || code == '\n' {
+      parse_ndjson_line(
+        content.clamped_view(start=line_start, end=i),
+        line_no,
+        options,
+        records,
+        record_lines,
+      )
+      if code == '\r' && i + 1 < len && units.unsafe_get(i + 1) == '\n' {
+        i = i + 2
+      } else {
+        i = i + 1
+      }
+      line_start = i
+      line_no = line_no + 1
+    } else {
+      i = i + 1
     }
-    // Deep-nesting pre-scan, per record: the whole-file reader's bound,
-    // pinned here too — the string-aware scan (`json_core`'s, shared with
-    // the whole-file reader) refuses past `JSON_MAX_NESTING_DEPTH` before
-    // parsing. A record is a single line, so the scan's own line is always 1
-    // and only the column survives, beside the physical-line locator — the
-    // same trade `duplicate_key_detail` makes.
-    match json_nesting_violation(line, JSON_MAX_NESTING_DEPTH) {
-      Some((_line, column)) =>
-        raise @types.DataError::ParseError(
-          @types.ParseErrorDetail::Message(
-            "\{locator_text(@types.CellParseLocation::Line, i + 1)}: invalid JSON: nesting deeper than \{JSON_MAX_NESTING_DEPTH} brackets at column \{column}",
-          ),
-        )
-      None => ()
-    }
-    // The strict duplicate-key reading rides the parser itself; off by
-    // default it costs nothing (see `parse_json_str`).
-    let json = @json.parse(
-      line,
-      reject_duplicate_keys=options.reject_duplicate_keys,
-    ) catch {
-      // Each record parses alone, so the parser's line is always 1 — the
-      // locator's physical line is the only line worth naming (see
-      // `duplicate_key_detail`).
-      err =>
-        raise @types.DataError::ParseError(
-          @types.ParseErrorDetail::Message(
-            "\{locator_text(@types.CellParseLocation::Line, i + 1)}: \{json_parse_error_detail(err, single_line=true)}",
-          ),
-        )
-    }
-    records.push(json)
-    record_lines.push(i + 1)
   }
+  parse_ndjson_line(
+    content.clamped_view(start=line_start, end=len),
+    line_no,
+    options,
+    records,
+    record_lines,
+  )
   frame_from_json_records(
     records,
     options.infer_schema_rows,

@@ -233,10 +233,9 @@ const JSON_MAX_NESTING_DEPTH : Int32 = 512
 /// 1 — the caller's physical-line locator is the one worth naming, the
 /// same trade `duplicate_key_detail` makes).
 fn json_nesting_violation(text : StringView, cap : Int32) -> (Int32, Int32)? {
-  // The scan walks code units (`StringView` hands out `UInt16`s) and only
-  // ever compares the ASCII delimiters, so a lone surrogate half in a
-  // malformed payload reaches no `Char` conversion that could refuse it —
-  // `unsafe_to_char` here just wraps the unit for the `match`.
+  // The scan walks raw UTF-16 code units and compares the ASCII delimiter
+  // codes numerically — no `Char` wrap per unit, and a lone surrogate half
+  // in a malformed payload is just another code unit.
   let n = text.length()
   let mut depth = 0
   let mut in_string = false
@@ -244,34 +243,29 @@ fn json_nesting_violation(text : StringView, cap : Int32) -> (Int32, Int32)? {
   let mut line_start = 0
   let mut i = 0
   while i < n {
-    let c = text.at(i).to_int().unsafe_to_char()
+    let u = text.unsafe_get(i)
     if in_string {
-      match c {
+      if u == 0x5C {
         // The escaped unit never closes the string — `\"` stays inside,
         // and `\\"` closes, because the first backslash escapes the second.
-        '\\' => {
-          i = i + 2
-          continue
-        }
-        '"' => in_string = false
-        _ => ()
+        i = i + 2
+        continue
       }
-    } else {
-      match c {
-        '"' => in_string = true
-        '[' | '{' => {
-          depth = depth + 1
-          if depth > cap {
-            return Some((line, i - line_start + 1))
-          }
-        }
-        ']' | '}' => depth = depth - 1
-        '\n' => {
-          line = line + 1
-          line_start = i + 1
-        }
-        _ => ()
+      if u == 0x22 {
+        in_string = false
       }
+    } else if u == 0x22 {
+      in_string = true
+    } else if u == 0x5B || u == 0x7B {
+      depth = depth + 1
+      if depth > cap {
+        return Some((line, i - line_start + 1))
+      }
+    } else if u == 0x5D || u == 0x7D {
+      depth = depth - 1
+    } else if u == 0x0A {
+      line = line + 1
+      line_start = i + 1
     }
     i = i + 1
   }

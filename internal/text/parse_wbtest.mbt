@@ -1,31 +1,29 @@
-// Whitebox tests for `is_decimal_int_literal` — the shared
-// integer-literal screen the CSV / JSON readers and the column-level
-// String→Int cast all route through.
+// Whitebox tests for the integer-literal acceptance shared by the CSV /
+// JSON readers and the column-level String→Int cast.
 
 ///|
-test "is_decimal_int_literal: accepts plain and signed decimals" {
-  assert_eq(is_decimal_int_literal("42"), true)
-  assert_eq(is_decimal_int_literal("-7"), true)
-  assert_eq(is_decimal_int_literal("+7"), true)
-  assert_eq(is_decimal_int_literal("0"), true)
+test "parse_decimal_int_opt accepts plain and signed decimals" {
+  assert_eq(parse_decimal_int_opt("42"), Some(42L))
+  assert_eq(parse_decimal_int_opt("-7"), Some(-7L))
+  assert_eq(parse_decimal_int_opt("+7"), Some(7L))
+  assert_eq(parse_decimal_int_opt("0"), Some(0L))
 }
 
 ///|
-test "is_decimal_int_literal: rejects base prefixes and underscores" {
-  // `parse_int` (base=0) would accept all of these; the screen
-  // keeps them as strings.
-  assert_eq(is_decimal_int_literal("0xFF"), false)
-  assert_eq(is_decimal_int_literal("0o17"), false)
-  assert_eq(is_decimal_int_literal("0b101"), false)
-  assert_eq(is_decimal_int_literal("1_000"), false)
+test "parse_decimal_int_opt rejects base prefixes and underscores" {
+  // Base prefixes and digit grouping are not plain decimals.
+  assert_eq(parse_decimal_int_opt("0xFF"), None)
+  assert_eq(parse_decimal_int_opt("0o17"), None)
+  assert_eq(parse_decimal_int_opt("0b101"), None)
+  assert_eq(parse_decimal_int_opt("1_000"), None)
 }
 
 ///|
-test "is_decimal_int_literal: rejects empty, sign-only, and non-numeric" {
-  assert_eq(is_decimal_int_literal(""), false)
-  assert_eq(is_decimal_int_literal("-"), false)
-  assert_eq(is_decimal_int_literal("12a"), false)
-  assert_eq(is_decimal_int_literal(" 42"), false)
+test "parse_decimal_int_opt rejects empty, sign-only, and non-numeric" {
+  assert_eq(parse_decimal_int_opt(""), None)
+  assert_eq(parse_decimal_int_opt("-"), None)
+  assert_eq(parse_decimal_int_opt("12a"), None)
+  assert_eq(parse_decimal_int_opt(" 42"), None)
 }
 
 ///|

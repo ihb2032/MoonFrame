@@ -279,7 +279,31 @@ pub fn read_json(
 /// Keys appear in the column declaration order, preserved by the
 /// builtin `Map` (linked-hash-map) used for each record object.
 pub fn format_json(df : @frame.DataFrame) -> String {
-  Json::array(df_to_json_records(df)).stringify()
+  // Direct record-array emission: one column-major matrix read, strings
+  // escaped into the shared builder, integers written through the LUT —
+  // no intermediate `Json` tree or per-cell `String`.
+  let names = df.columns()
+  let nrows = df.nrows()
+  let cols = df.to_scalar_matrix()
+  let buf = StringBuilder()
+  buf.write_char('[')
+  for r in 0..<nrows {
+    if r > 0 {
+      buf.write_char(',')
+    }
+    buf.write_char('{')
+    for c, name in names {
+      if c > 0 {
+        buf.write_char(',')
+      }
+      write_json_string(buf, name)
+      buf.write_char(':')
+      write_json_scalar(buf, cols[c][r])
+    }
+    buf.write_char('}')
+  }
+  buf.write_char(']')
+  buf.to_string()
 }
 
 ///|

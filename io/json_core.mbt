@@ -430,7 +430,8 @@ pub fn df_to_json_records(df : @frame.DataFrame) -> Array[Json] {
 fn scalar_to_json(s : @types.Scalar) -> Json {
   match s {
     @types.Scalar::Null => Json::null()
-    @types.Scalar::Int(v) => Json::number(v.to_double(), repr=v.to_string())
+    @types.Scalar::Int(v) =>
+      Json::number(v.to_double(), repr=@text.i64_string(v))
     @types.Scalar::Float(v) =>
       if v.is_nan() || v.is_inf() {
         Json::null()
@@ -467,6 +468,86 @@ fn scalar_to_json(s : @types.Scalar) -> Json {
       }
       Json::object(obj)
     }
+  }
+}
+
+///|
+/// Append one JSON string token with the same UTF-16 code-unit escapes as
+/// the core JSON stringifier: quote, backslash, the short control escapes,
+/// and \u00XX for the remaining controls.
+fn json_unit_needs_escape(code : UInt16) -> Bool {
+  code == '"' || code == '\\' || code < ' '
+}
+
+///|
+/// Append one JSON string token with the same UTF-16 code-unit escapes as
+/// the core JSON stringifier: quote, backslash, the short control escapes,
+/// and \\u00XX for the remaining controls.
+fn write_json_string(buf : StringBuilder, s : String) -> Unit {
+  buf.write_char('"')
+  let units = s.code_units()
+  let len = units.length()
+  let mut any_escape = false
+  for i in 0..<len {
+    if json_unit_needs_escape(units.unsafe_get(i)) {
+      any_escape = true
+      break
+    }
+  }
+  // A string with no escapes (including one carrying an isolated
+  // surrogate, which the file writer must refuse later rather than here)
+  // goes through as one bulk write.
+  if !any_escape {
+    buf.write_string(s)
+    buf.write_char('"')
+    return
+  }
+  for i in 0..<len {
+    let code = units.unsafe_get(i)
+    if !json_unit_needs_escape(code) {
+      buf.write_char(code.to_int().unsafe_to_char())
+    } else {
+      match code {
+        '"' => buf.write_string("\\\"")
+        '\\' => buf.write_string("\\\\")
+        '\n' => buf.write_string("\\n")
+        '\r' => buf.write_string("\\r")
+        '\t' => buf.write_string("\\t")
+        0x0C => buf.write_string("\\f")
+        _ => {
+          buf.write_string("\\u00")
+          buf.write_string(code.to_byte().to_hex())
+        }
+      }
+    }
+  }
+  buf.write_char('"')
+}
+
+///|
+/// Append one cell as its JSON token, sharing the exact conventions of
+/// `scalar_to_json` while writing integers through the two-digit LUT and
+/// strings without an intermediate `Json` node.
+fn write_json_scalar(buf : StringBuilder, s : @types.Scalar) -> Unit {
+  match s {
+    @types.Scalar::Null => buf.write_string("null")
+    @types.Scalar::Int(v) => @text.write_i64(buf, v)
+    @types.Scalar::Float(v) =>
+      if v.is_nan() || v.is_inf() {
+        buf.write_string("null")
+      } else if v == 0.0 && v.reinterpret_as_int64() != 0L {
+        buf.write_string("-0.0")
+      } else {
+        buf.write_object(v)
+      }
+    @types.Scalar::Bool(v) => buf.write_string(if v { "true" } else { "false" })
+    @types.Scalar::String(v) => write_json_string(buf, v)
+    @types.Scalar::Date(_)
+    | @types.Scalar::Timestamp(_)
+    | @types.Scalar::Duration(_)
+    | @types.Scalar::Decimal(_) => write_json_string(buf, s.to_string())
+    @types.Scalar::List(_) | @types.Scalar::Struct(_) =>
+      buf.write_string(scalar_to_json(s).stringify())
   }
 }
 

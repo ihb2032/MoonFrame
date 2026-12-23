@@ -508,7 +508,8 @@ Two different relations are stacked there, and it helps to keep them apart:
 `internal/kernel` **depends on** `series` (it takes columns and hands columns
 back), while being its **peer in storage access** — both may name the physical
 column, because a vectorized pass needs the representation to keep the numeric
-fast paths. So a new vectorized operator goes in `internal/kernel` — where
+fast paths, and the parquet codec's column build names it for the same reason.
+So a new vectorized operator goes in `internal/kernel` — where
 naming the physical column is the point — a new column-level primitive goes in
 `series`, and `frame` reads a column only through `Series`. `frame`'s
 production build does not import `internal/column` at all; its test build does,

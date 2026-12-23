@@ -38,31 +38,37 @@ fn push_le_f64(buf : Array[Byte], v : Double) -> Unit {
 ///|
 /// Read one little-endian `Int32` at `offset`.
 fn le_i32(bytes : Bytes, offset : Int32) -> Int32 {
-  let mut v = 0
-  for i = 3; i >= 0; i = i - 1 {
-    v = (v << 8) | bytes[offset + i].to_int()
-  }
-  v
+  bytes[offset].to_int() |
+  (bytes[offset + 1].to_int() << 8) |
+  (bytes[offset + 2].to_int() << 16) |
+  (bytes[offset + 3].to_int() << 24)
 }
 
 ///|
 /// Read one little-endian `Int64` at `offset`.
 fn le_i64(bytes : Bytes, offset : Int32) -> Int64 {
-  let mut v = 0L
-  for i = 7; i >= 0; i = i - 1 {
-    v = (v << 8) | bytes[offset + i].to_int64()
-  }
-  v
+  bytes[offset].to_int64() |
+  (bytes[offset + 1].to_int64() << 8) |
+  (bytes[offset + 2].to_int64() << 16) |
+  (bytes[offset + 3].to_int64() << 24) |
+  (bytes[offset + 4].to_int64() << 32) |
+  (bytes[offset + 5].to_int64() << 40) |
+  (bytes[offset + 6].to_int64() << 48) |
+  (bytes[offset + 7].to_int64() << 56)
 }
 
 ///|
 /// Read one little-endian `Double` at `offset`.
 fn le_f64(bytes : Bytes, offset : Int32) -> Double {
-  let mut v = 0UL
-  for i = 7; i >= 0; i = i - 1 {
-    v = (v << 8) | bytes[offset + i].to_uint64()
-  }
-  v.reinterpret_as_double()
+  let bits = bytes[offset].to_uint64() |
+    (bytes[offset + 1].to_uint64() << 8) |
+    (bytes[offset + 2].to_uint64() << 16) |
+    (bytes[offset + 3].to_uint64() << 24) |
+    (bytes[offset + 4].to_uint64() << 32) |
+    (bytes[offset + 5].to_uint64() << 40) |
+    (bytes[offset + 6].to_uint64() << 48) |
+    (bytes[offset + 7].to_uint64() << 56)
+  bits.reinterpret_as_double()
 }
 
 ///|

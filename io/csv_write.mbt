@@ -190,19 +190,26 @@ pub fn format_csv(
         buf.write_char(options.delimiter)
       }
       let scalar = cols[c][r]
-      let rendered = render_csv_scalar(
-        scalar,
-        options.null_value,
-        options.sanitize_formulas,
-      )
-      write_quoted(
-        buf,
-        rendered,
-        options.delimiter,
-        force_empty_quote=single_column,
-        // With no header row the first data cell sits at byte 0 of the file.
-        file_start=!options.header && r == 0 && c == 0,
-      )
+      // Integers write straight into the shared builder through the
+      // two-digit LUT: no per-cell String, and no delimiter/quote/line
+      // break can occur in a decimal integer.
+      if scalar is @types.Scalar::Int(v) {
+        @text.write_i64(buf, v)
+      } else {
+        let rendered = render_csv_scalar(
+          scalar,
+          options.null_value,
+          options.sanitize_formulas,
+        )
+        write_quoted(
+          buf,
+          rendered,
+          options.delimiter,
+          force_empty_quote=single_column,
+          // With no header row the first data cell sits at byte 0 of the file.
+          file_start=!options.header && r == 0 && c == 0,
+        )
+      }
     }
     buf.write_string(options.line_terminator)
   }

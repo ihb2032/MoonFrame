@@ -315,7 +315,7 @@ fn latex_cell(cell : @types.Scalar, options : LatexOptions) -> String {
       latex_decimal(value.to_string(), options.decimal)
     @types.Scalar::Decimal(value) =>
       latex_decimal(value.to_string(), options.decimal)
-    @types.Scalar::Int(value) => value.to_string()
+    @types.Scalar::Int(value) => @text.i64_string(value)
     @types.Scalar::Bool(value) => value.to_string()
     @types.Scalar::Date(_) => cell.to_string()
     @types.Scalar::Timestamp(_) => cell.to_string()

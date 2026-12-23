@@ -10,6 +10,8 @@ pub fn escape_debug(String) -> String
 
 pub fn find_unpaired_surrogate(String) -> Int32?
 
+pub fn i64_string(Int64) -> String
+
 pub fn json_depth_within(StringView, Int32) -> Bool
 
 pub fn map_case(String, upper~ : Bool) -> String
@@ -25,6 +27,8 @@ pub fn unicode_white_space() -> String
 pub fn utf16_malformed_offset(BytesView, big_endian~ : Bool) -> Int32
 
 pub fn utf8_malformed_offset(BytesView) -> Int32
+
+pub fn write_i64(StringBuilder, Int64) -> Unit
 
 // Errors
 

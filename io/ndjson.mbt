@@ -197,12 +197,23 @@ pub fn read_ndjson(
 /// `df.columns()` order, preserved by the linked-hash-map `Map` backing
 /// each record object.
 pub fn format_ndjson(df : @frame.DataFrame) -> String {
-  // Share the column-major record walk with `format_json` /
-  // `format_vega_lite`; NDJSON differs only in
-  // the framing — one object per line, each terminated by `\n`.
+  // Direct one-object-per-line emission through the shared JSON cell
+  // writers (same record shape and cell conventions as `format_json`).
+  let names = df.columns()
+  let nrows = df.nrows()
+  let cols = df.to_scalar_matrix()
   let buf = StringBuilder()
-  for obj in df_to_json_records(df) {
-    buf.write_string(obj.stringify())
+  for r in 0..<nrows {
+    buf.write_char('{')
+    for c, name in names {
+      if c > 0 {
+        buf.write_char(',')
+      }
+      write_json_string(buf, name)
+      buf.write_char(':')
+      write_json_scalar(buf, cols[c][r])
+    }
+    buf.write_char('}')
     buf.write_char('\n')
   }
   buf.to_string()

@@ -1,13 +1,11 @@
 // Blocks serving the kernels that operate on `Series` operands: the `using`
 // seam that binds the `series` pieces the kernels read by bare name (the
-// type and the scalar-projection free function); the merged-validity helper
-// and the remaining nullable cell gate `map_present` used by the kernels
-// still awaiting their typed loops; the shared binary type-mismatch error
-// builder; and the broadcast / singleton alignment helpers the frame verbs
-// share with the evaluator. A kernel reads a validity bitmap, writes its
-// result column through `ColumnBuilder`, and raises the binary type-mismatch
-// error, all without the caller (`frame`'s evaluator) seeing a storage
-// backend.
+// type and the scalar-projection free function); the merged-validity helper;
+// the shared binary type-mismatch error builder; and the broadcast /
+// singleton alignment helpers the frame verbs share with the evaluator. A
+// kernel reads a validity bitmap, writes its result column through
+// `ColumnBuilder`, and raises the binary type-mismatch error, all without the
+// caller (`frame`'s evaluator) seeing a storage backend.
 //
 // The kernels build on `series`: `Series` is the operand and result unit.
 // Its column verbs — the validity-mask read, the row gathers, backend
@@ -60,22 +58,6 @@ fn combined_validity(
   let lv = @buffer.Bitmap::slice_view(left.storage().validity(), 0, n)
   let rv = @buffer.Bitmap::slice_view(right.storage().validity(), 0, n)
   @buffer.Bitmap::and_with(lv, rv)
-}
-
-///|
-/// Build the cells of a unary elementwise op: index `i` is `Some(f(i))` when the
-/// operand is present there, else `None` — a null cell maps to a null result.
-/// The shared null-gate behind every unary kernel in this package — the numeric
-/// unary ops (`eval_unary_num`, so `neg` through `round`), logical-not, the NaN
-/// probes, `is_in`, and the string namespace — so each arm supplies
-/// only its per-cell map. Total —
-/// `f` only reads a present cell.
-fn[T] map_present(
-  n : Int32,
-  valid : Array[Bool],
-  f : (Int32) -> T,
-) -> Array[T?] {
-  Array::makei(n, i => if valid[i] { Some(f(i)) } else { None })
 }
 
 ///|

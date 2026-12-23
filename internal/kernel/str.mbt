@@ -8,6 +8,98 @@
 /// `extract` / `count_matches`. A non-String operand raises `TypeMismatch`, null
 /// cells stay null. Literal / positional ops are per-value total; the regex ops
 /// compile their pattern once (an invalid pattern raises `InvalidOperation`).
+///
+/// The operand buffer is read through `Utf8Array` without materialising a
+/// column-wide decoded string array: byte-length, ASCII character count and
+/// ASCII literal predicates (`contains` / `starts_with` / `ends_with`) read
+/// `cell_bytes` views directly (`@memscan` for the substring scan and ASCII
+/// probe), while operations that genuinely need Unicode values decode only
+/// the valid cells they visit.
+
+///|
+/// A pattern's UTF-8 bytes when every byte is ASCII, or `None` for a
+/// non-ASCII pattern (which falls back to decoded cell matching). An ASCII
+/// pattern cannot occur inside a multi-byte UTF-8 sequence, so byte matching
+/// over stored cells is exact.
+fn ascii_pattern_bytes(pattern : String) -> Bytes? {
+  let bytes = @utf8.encode(pattern)
+  if @memscan.is_valid_ascii(bytes.exact_view()) {
+    Some(bytes)
+  } else {
+    None
+  }
+}
+
+///|
+/// Whether `cell` begins with `prefix` (byte equality).
+fn bytes_starts_with(cell : BytesView, prefix : BytesView) -> Bool {
+  if prefix.length() > cell.length() {
+    return false
+  }
+  for i in 0..<prefix.length() {
+    if cell[i] != prefix[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Whether `cell` ends with `suffix` (byte equality).
+fn bytes_ends_with(cell : BytesView, suffix : BytesView) -> Bool {
+  let n = cell.length()
+  let m = suffix.length()
+  if m > n {
+    return false
+  }
+  let start = n - m
+  for i in 0..<m {
+    if cell[start + i] != suffix[i] {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Build a nullable `Bool` String-kernel result: `f(i)` runs only on present
+/// cells, null cells stay `None`, and the column is built through the public
+/// nullable constructor.
+fn bool_column(
+  name : String,
+  operand : Series,
+  n : Int32,
+  f : (Int32) -> Bool,
+) -> Series {
+  let valid = operand.storage().validity()
+  let cells : Array[Bool?] = Array::make(n, None)
+  for i in 0..<n {
+    if valid.is_valid_total(i) {
+      cells.unsafe_set(i, Some(f(i)))
+    }
+  }
+  Series::from_bool_options(name, cells)
+}
+
+///|
+/// Build a nullable `Int` String-kernel result: `f(i)` runs only on present
+/// cells, null cells stay `None`, and the column converges onto the
+/// `Numeric` fast path when all cells are valid.
+fn int_column(
+  name : String,
+  operand : Series,
+  n : Int32,
+  f : (Int32) -> Int64,
+) -> Series {
+  let valid = operand.storage().validity()
+  let cells : Array[Int64?] = Array::make(n, None)
+  for i in 0..<n {
+    if valid.is_valid_total(i) {
+      cells.unsafe_set(i, Some(f(i)))
+    }
+  }
+  Series::from_int_options(name, cells)
+}
 
 ///|
 /// Elementwise string-namespace kernel: apply `op` to each cell of a String
@@ -15,13 +107,13 @@
 /// `TypeMismatch`, decided once for the whole column (scope-independent, so
 /// the optimizer treats a `Str` node as row-stable). A null cell maps to a
 /// null result; a present cell maps through the underlying total `String`
-/// method, so no *value* can raise. The output dtype follows the op: the
+/// operation, so no *value* can raise. The output dtype follows the op: the
 /// predicates (`Contains` / `StartsWith` / `EndsWith` / `ContainsRegex`) give a
 /// Bool column; `LenChars` / `LenBytes` / `CountMatches` an Int (an all-valid
 /// result converges onto the `Numeric` fast path like every computed numeric);
 /// and everything else — the case, strip, replace, pad, `ZFill`, `Reverse`,
 /// `Slice`, `SplitGet` and `Extract` forms — a String column. The `*Regex`
-/// ops compile their POSIX pattern **once** (hoisted out of the per-cell map),
+/// ops compile their POSIX pattern **once** (hoisted out of the per-cell loop),
 /// so an invalid pattern raises `InvalidOperation` once per evaluation; pad
 /// widths past the per-cell width cap and string outputs past the `2^31 - 1`
 /// payload bound likewise raise `InvalidOperation`, while literal matching
@@ -30,13 +122,6 @@ pub fn eval_str(
   op : @ir.StrOp,
   operand : Series,
 ) -> Series raise @types.DataError {
-  // The pad verbs' width is the one parameter here that names an output
-  // size rather than an input position: a hostile width asks
-  // `String::make` for gigabytes per cell, an allocation with no correct
-  // answer to return instead. The envelope check lives with the branch
-  // it guards (the ewm family's own placement); the bound sits far past
-  // any readable cell (16M characters) and far inside what one string
-  // can allocate on any supported target.
   match op {
     @ir.StrOp::PadStart(width, _)
     | @ir.StrOp::PadEnd(width, _)
@@ -48,16 +133,14 @@ pub fn eval_str(
       }
     _ => ()
   }
-  // Decoded once up front: the string ops read materialised Strings (the
-  // regex engine and the String methods speak UTF-16), one decode per cell.
-  let data = match operand.storage().data() {
+  let utf8 = match operand.storage().data() {
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
       raise @types.DataError::TypeMismatch(
         @types.TypeMismatchDetail::Message(
           "string operation requires a String operand, got \{operand.dtype()}",
         ),
       )
-    @column.ColumnData::Utf8(a) => a.to_strings()
+    @column.ColumnData::Utf8(a) => a
     @column.ColumnData::I64(_)
     | @column.ColumnData::F64(_)
     | @column.ColumnData::Bool(_)
@@ -68,171 +151,221 @@ pub fn eval_str(
         ),
       )
   }
-  let valid = operand.validity_bools()
+  let valid = operand.storage().validity()
   let name = operand.name()
-  let n = data.length()
+  let n = utf8.len()
   let out = match op {
-    @ir.StrOp::ToUppercase =>
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => @text.map_case(data[i], upper=true)),
-      )
-    @ir.StrOp::ToLowercase =>
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => @text.map_case(data[i], upper=false)),
-      )
-    @ir.StrOp::StripChars =>
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => {
-          data[i].trim(chars=@text.unicode_white_space()).to_owned()
-        }),
-      )
+    @ir.StrOp::ToUppercase => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(i, Some(@text.map_case(utf8.get(i), upper=true)))
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
+    @ir.StrOp::ToLowercase => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(i, Some(@text.map_case(utf8.get(i), upper=false)))
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
+    @ir.StrOp::StripChars => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(
+            i,
+            Some(utf8.get(i).trim(chars=@text.unicode_white_space()).to_owned()),
+          )
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
     @ir.StrOp::LenChars =>
-      Series::from_int_options(
-        name,
-        map_present(n, valid, i => @text.char_count_wtf8(data[i]).to_int64()),
-      )
+      int_column(name, operand, n, i => {
+        let count = if utf8.is_ascii_range(i) {
+          utf8.cell_bytes(i).length()
+        } else {
+          @text.char_count_wtf8(utf8.get(i))
+        }
+        count.to_int64()
+      })
     @ir.StrOp::Contains(pattern) =>
-      Series::from_bool_options(
-        name,
-        map_present(n, valid, i => data[i].contains(pattern)),
-      )
+      match ascii_pattern_bytes(pattern) {
+        Some(needle) =>
+          bool_column(name, operand, n, i => {
+            @memscan.find_bytes(utf8.cell_bytes(i), needle.exact_view())
+            is Some(_)
+          })
+        None =>
+          bool_column(name, operand, n, i => utf8.get(i).contains(pattern))
+      }
     @ir.StrOp::StartsWith(prefix) =>
-      Series::from_bool_options(
-        name,
-        map_present(n, valid, i => data[i].has_prefix(prefix)),
-      )
+      match ascii_pattern_bytes(prefix) {
+        Some(needle) =>
+          bool_column(name, operand, n, i => {
+            bytes_starts_with(utf8.cell_bytes(i), needle.exact_view())
+          })
+        None =>
+          bool_column(name, operand, n, i => utf8.get(i).has_prefix(prefix))
+      }
     @ir.StrOp::EndsWith(suffix) =>
-      Series::from_bool_options(
-        name,
-        map_present(n, valid, i => data[i].has_suffix(suffix)),
-      )
-    @ir.StrOp::Replace(pattern, value) =>
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => data[i].replace(old=pattern, new=value)),
-      )
-    @ir.StrOp::ReplaceAll(pattern, value) =>
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => data[i].replace_all(old=pattern, new=value)),
-      )
-    @ir.StrOp::Reverse =>
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => data[i].rev()),
-      )
-    @ir.StrOp::PadStart(width, fill) =>
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => pad_start_chars(data[i], width, fill)),
-      )
-    @ir.StrOp::PadEnd(width, fill) =>
-      Series::from_string_options(
-        name,
-        // The right-pad mirror of `pad_start_chars`: append the fill until
-        // `width` **characters** (codepoint-based, consistent with
-        // `str_len_chars`).
-        map_present(n, valid, i => {
-          let s = data[i]
+      match ascii_pattern_bytes(suffix) {
+        Some(needle) =>
+          bool_column(name, operand, n, i => {
+            bytes_ends_with(utf8.cell_bytes(i), needle.exact_view())
+          })
+        None =>
+          bool_column(name, operand, n, i => utf8.get(i).has_suffix(suffix))
+      }
+    @ir.StrOp::Replace(pattern, value) => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(i, Some(utf8.get(i).replace(old=pattern, new=value)))
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
+    @ir.StrOp::ReplaceAll(pattern, value) => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(
+            i,
+            Some(utf8.get(i).replace_all(old=pattern, new=value)),
+          )
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
+    @ir.StrOp::Reverse => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(i, Some(utf8.get(i).rev()))
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
+    @ir.StrOp::PadStart(width, fill) => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(i, Some(pad_start_chars(utf8.get(i), width, fill)))
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
+    @ir.StrOp::PadEnd(width, fill) => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          let s = utf8.get(i)
           let len = @text.char_count_wtf8(s)
-          if len >= width {
-            s
-          } else {
-            "\{s}\{String::make(width - len, fill)}"
-          }
-        }),
-      )
-    // The `*Regex` ops compile the pattern once here — outside `map_present`, so
-    // an invalid pattern raises once per evaluation, never per cell — then run
-    // it over each present cell (`String` cells auto-coerce to `StringView`).
+          cells.unsafe_set(
+            i,
+            Some(
+              if len >= width {
+                s
+              } else {
+                "\{s}\{String::make(width - len, fill)}"
+              },
+            ),
+          )
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
     @ir.StrOp::ContainsRegex(pattern) => {
       let re = compile_regex(pattern)
-      Series::from_bool_options(
-        name,
-        map_present(n, valid, i => re.execute(data[i]) is Some(_)),
-      )
+      bool_column(name, operand, n, i => re.execute(utf8.get(i)) is Some(_))
     }
     @ir.StrOp::ReplaceRegex(pattern, value) => {
       let re = compile_regex(pattern)
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => {
-          re.replace_by(data[i], _ => value, limit=1).to_owned()
-        }),
-      )
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(
+            i,
+            Some(re.replace_by(utf8.get(i), _ => value, limit=1).to_owned()),
+          )
+        }
+      }
+      Series::from_string_options(name, cells)
     }
     @ir.StrOp::ReplaceAllRegex(pattern, value) => {
       let re = compile_regex(pattern)
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => re.replace_by(data[i], _ => value).to_owned()),
-      )
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(
+            i,
+            Some(re.replace_by(utf8.get(i), _ => value).to_owned()),
+          )
+        }
+      }
+      Series::from_string_options(name, cells)
     }
-    // `Extract` nulls a present cell that does not match (or whose group is
-    // absent), so it builds `Array[String?]` directly rather than through
-    // `map_present`, whose `f` cannot itself produce a null.
     @ir.StrOp::Extract(pattern, group) => {
       let re = compile_regex(pattern)
-      Series::from_string_options(
-        name,
-        Array::makei(n, i => {
-          if valid[i] {
-            extract_match(re, data[i], group)
-          } else {
-            None
-          }
-        }),
-      )
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(i, extract_match(re, utf8.get(i), group))
+        }
+      }
+      Series::from_string_options(name, cells)
     }
     @ir.StrOp::CountMatches(pattern) => {
       let re = compile_regex(pattern)
-      Series::from_int_options(
-        name,
-        map_present(n, valid, i => re.find(data[i]).count().to_int64()),
-      )
+      int_column(name, operand, n, i => re.find(utf8.get(i)).count().to_int64())
     }
-    @ir.StrOp::Slice(offset, length) =>
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => slice_chars(data[i], offset, length)),
-      )
+    @ir.StrOp::Slice(offset, length) => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(i, Some(slice_chars(utf8.get(i), offset, length)))
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
     @ir.StrOp::LenBytes =>
-      Series::from_int_options(
-        name,
-        map_present(n, valid, i => utf8_len_wtf8(data[i])),
-      )
-    @ir.StrOp::StripCharsCustom(chars) =>
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => data[i].trim(chars~).to_owned()),
-      )
-    // `SplitGet` nulls a present cell that has no `index`-th field, so it builds
-    // `Array[String?]` directly rather than through `map_present`.
-    @ir.StrOp::SplitGet(sep, index) =>
-      Series::from_string_options(
-        name,
-        Array::makei(n, i => {
-          // The `index`-th field of the split, `None` for a negative `index`
-          // or one past the last field (`str_split_get`).
-          if valid[i] {
-            if index < 0 {
-              None
-            } else {
-              data[i].split(sep).nth(index).map(v => v.to_owned())
-            }
-          } else {
-            None
-          }
-        }),
-      )
-    @ir.StrOp::ZFill(width) =>
-      Series::from_string_options(
-        name,
-        map_present(n, valid, i => zfill_chars(data[i], width)),
-      )
+      int_column(name, operand, n, i => utf8.cell_bytes(i).length().to_int64())
+    @ir.StrOp::StripCharsCustom(chars) => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(i, Some(utf8.get(i).trim(chars~).to_owned()))
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
+    @ir.StrOp::SplitGet(sep, index) => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) && index >= 0 {
+          cells.unsafe_set(
+            i,
+            utf8.get(i).split(sep).nth(index).map(v => v.to_owned()),
+          )
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
+    @ir.StrOp::ZFill(width) => {
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if valid.is_valid_total(i) {
+          cells.unsafe_set(i, Some(zfill_chars(utf8.get(i), width)))
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
   }
   out.try_column_to_numeric()
 }
@@ -306,42 +439,6 @@ pub fn compile_regex(pattern : String) -> @string.Regex raise @types.DataError {
         "invalid regex pattern \"\{pattern}\": \{e}",
       )
   }
-}
-
-///|
-/// The UTF-8 length of `s` counting an unpaired surrogate half at its
-/// 3-byte WTF-8 spelling, so every backend answers the same number for
-/// every value: core's encoder aborts on an unpaired half outside JS and
-/// replaces it with U+FFFD on JS — a replacement that happens to be 3
-/// bytes too, but only by accident. Rides `Int64` so a single giant
-/// string cannot wrap the length before the column's payload cap sees it.
-fn utf8_len_wtf8(s : String) -> Int64 {
-  let units = s.code_units()
-  let n = units.length()
-  let mut len : Int64 = 0L
-  let mut i = 0
-  while i < n {
-    let cu = units[i]
-    if cu.is_leading_surrogate() &&
-      i + 1 < n &&
-      units[i + 1].is_trailing_surrogate() {
-      len += 4L
-      i += 2
-    } else if cu.is_leading_surrogate() || cu.is_trailing_surrogate() {
-      len += 3L
-      i += 1
-    } else if cu < 0x80 {
-      len += 1L
-      i += 1
-    } else if cu < 0x800 {
-      len += 2L
-      i += 1
-    } else {
-      len += 3L
-      i += 1
-    }
-  }
-  len
 }
 
 ///|

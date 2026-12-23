@@ -51,6 +51,7 @@ internal/ods -> types
 internal/orc -> internal/wire
 internal/orc -> series
 internal/orc -> types
+internal/order -> internal/buffer
 internal/parquet -> internal/text
 internal/parquet -> internal/wire
 internal/parquet -> series

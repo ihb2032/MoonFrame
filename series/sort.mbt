@@ -11,7 +11,7 @@
 /// so there's no fallback branch to `unwrap`.
 /// Missingness (`Null` — a `Float` `NaN` is a value, ordered by the total
 /// order, not missing) is pre-computed into a
-/// dense `Array[Bool]` here, once per key, so the comparator reads it by
+/// dense `@buffer.Bitmap` here, once per key, so the comparator reads it by
 /// plain index instead of repeating a bitmap lookup on every comparison.
 /// Takes the `Series` and reaches its storage here, so `frame`'s multi-key
 /// sort hands over a column rather than a storage representation.
@@ -22,59 +22,27 @@ pub fn Series::build_sort_key(
   descending : Bool,
   nulls_last : Bool,
 ) -> SortKey {
-  // `validity_bools` is total over both backends: a `Numeric` column carries
-  // only `Int` / `Float` and is all-valid (mask all-`true`), while `Bool` /
-  // `String` are always `Builtin`.
-  let valid = self.validity_bools()
+  // `storage.validity()` is total over both backends: a `Numeric` column
+  // carries only `Int` / `Float` and is all-valid, while `Bool` / `String`
+  // are `Builtin`.
+  let valid = self.storage.validity()
   let storage = self.storage
   match storage.data() {
-    @column.ColumnData::I64(a) =>
-      SortKey::Int(
-        a,
-        Array::makei(a.length(), i => !valid[i]),
-        descending,
-        nulls_last,
-      )
+    @column.ColumnData::I64(a) => SortKey::Int(a, valid, descending, nulls_last)
     @column.ColumnData::F64(a) =>
-      SortKey::Float(
-        a,
-        Array::makei(a.length(), i => !valid[i]),
-        descending,
-        nulls_last,
-      )
+      SortKey::Float(a, valid, descending, nulls_last)
     @column.ColumnData::Bool(a) =>
-      SortKey::Bool(
-        a,
-        Array::makei(a.length(), i => !valid[i]),
-        descending,
-        nulls_last,
-      )
+      SortKey::Bool(a, valid, descending, nulls_last)
     @column.ColumnData::Utf8(a) =>
       // Decoded once here: comparisons during the sort read the materialised
       // strings rather than decoding per comparison.
-      SortKey::String(
-        a.to_strings(),
-        Array::makei(a.len(), i => !valid[i]),
-        descending,
-        nulls_last,
-      )
-    @column.ColumnData::Dec(a) =>
-      SortKey::Dec(
-        a,
-        Array::makei(a.length(), i => !valid[i]),
-        descending,
-        nulls_last,
-      )
+      SortKey::String(a.to_strings(), valid, descending, nulls_last)
+    @column.ColumnData::Dec(a) => SortKey::Dec(a, valid, descending, nulls_last)
     // A nested column has no one typed buffer to compare out of: its key
     // is the column's whole cells, ordered by the one total order the
     // extremum reducers read too (`cmp_scalar_total`).
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
-      SortKey::Nested(
-        self.to_scalars(),
-        Array::makei(self.len(), i => !valid[i]),
-        descending,
-        nulls_last,
-      )
+      SortKey::Nested(self.to_scalars(), valid, descending, nulls_last)
   }
 }
 
@@ -93,12 +61,12 @@ pub fn Series::build_sort_key(
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub enum SortKey {
-  Int(ArrayView[Int64], Array[Bool], Bool, Bool)
-  Float(ArrayView[Double], Array[Bool], Bool, Bool)
-  Bool(ArrayView[Bool], Array[Bool], Bool, Bool)
-  String(ArrayView[String], Array[Bool], Bool, Bool)
-  Dec(ArrayView[@types.Dec128], Array[Bool], Bool, Bool)
-  Nested(Array[@types.Scalar], Array[Bool], Bool, Bool)
+  Int(ArrayView[Int64], @buffer.Bitmap, Bool, Bool)
+  Float(ArrayView[Double], @buffer.Bitmap, Bool, Bool)
+  Bool(ArrayView[Bool], @buffer.Bitmap, Bool, Bool)
+  String(ArrayView[String], @buffer.Bitmap, Bool, Bool)
+  Dec(ArrayView[@types.Dec128], @buffer.Bitmap, Bool, Bool)
+  Nested(Array[@types.Scalar], @buffer.Bitmap, Bool, Bool)
 }
 
 ///|
@@ -107,15 +75,13 @@ pub enum SortKey {
 /// pairs reach the value comparison + `descending` flip. A `Float` `NaN` is
 /// not missing: it reaches the value comparison, where the IEEE total order
 /// places it past every other value.
-#doc(hidden)
-#internal(engine, "MoonFrame execution engine API")
-pub fn SortKey::compare_one_key(self : SortKey, i : Int32, j : Int32) -> Int32 {
+fn SortKey::compare_one_key(self : SortKey, i : Int32, j : Int32) -> Int32 {
   match self {
-    Int(data, missing, descending, nulls_last) => {
+    Int(data, valid, descending, nulls_last) => {
       // `missing` was materialised over `[0, n)`; `i`, `j` come from the
       // `[0, n)` permutation, so the index is in-bounds (like `data[i]`).
-      let mi = missing[i]
-      let mj = missing[j]
+      let mi = !@buffer.Bitmap::is_valid_total(valid, i)
+      let mj = !@buffer.Bitmap::is_valid_total(valid, j)
       compare_with_missing(mi, mj, nulls_last, descending, fn() {
         let a = data[i]
         let b = data[j]
@@ -128,9 +94,9 @@ pub fn SortKey::compare_one_key(self : SortKey, i : Int32, j : Int32) -> Int32 {
         }
       })
     }
-    Float(data, missing, descending, nulls_last) => {
-      let mi = missing[i]
-      let mj = missing[j]
+    Float(data, valid, descending, nulls_last) => {
+      let mi = !@buffer.Bitmap::is_valid_total(valid, i)
+      let mj = !@buffer.Bitmap::is_valid_total(valid, j)
       compare_with_missing(mi, mj, nulls_last, descending, fn() {
         // The total order places `NaN` past every other value, so it trails
         // an ascending sort and leads a descending one — a value, ordered,
@@ -139,18 +105,18 @@ pub fn SortKey::compare_one_key(self : SortKey, i : Int32, j : Int32) -> Int32 {
         @numeric.cmp_double_total(data[i], data[j])
       })
     }
-    Dec(data, missing, descending, nulls_last) => {
-      let mi = missing[i]
-      let mj = missing[j]
+    Dec(data, valid, descending, nulls_last) => {
+      let mi = !@buffer.Bitmap::is_valid_total(valid, i)
+      let mj = !@buffer.Bitmap::is_valid_total(valid, j)
       compare_with_missing(mi, mj, nulls_last, descending, fn() {
         // The decimal total order — the Float arm's own shape: NaN past
         // everything (one bucket), −0 and +0 equal, magnitudes ascending.
         data[i].cmp_total(data[j])
       })
     }
-    Bool(data, missing, descending, nulls_last) => {
-      let mi = missing[i]
-      let mj = missing[j]
+    Bool(data, valid, descending, nulls_last) => {
+      let mi = !@buffer.Bitmap::is_valid_total(valid, i)
+      let mj = !@buffer.Bitmap::is_valid_total(valid, j)
       compare_with_missing(mi, mj, nulls_last, descending, fn() {
         let a = data[i]
         let b = data[j]
@@ -164,16 +130,16 @@ pub fn SortKey::compare_one_key(self : SortKey, i : Int32, j : Int32) -> Int32 {
         }
       })
     }
-    String(data, missing, descending, nulls_last) => {
-      let mi = missing[i]
-      let mj = missing[j]
+    String(data, valid, descending, nulls_last) => {
+      let mi = !@buffer.Bitmap::is_valid_total(valid, i)
+      let mj = !@buffer.Bitmap::is_valid_total(valid, j)
       compare_with_missing(mi, mj, nulls_last, descending, fn() {
         @text.compare_string_lex(data[i], data[j])
       })
     }
-    Nested(data, missing, descending, nulls_last) => {
-      let mi = missing[i]
-      let mj = missing[j]
+    Nested(data, valid, descending, nulls_last) => {
+      let mi = !@buffer.Bitmap::is_valid_total(valid, i)
+      let mj = !@buffer.Bitmap::is_valid_total(valid, j)
       compare_with_missing(mi, mj, nulls_last, descending, fn() {
         cmp_scalar_total(data[i], data[j])
       })
@@ -212,6 +178,41 @@ fn compare_with_missing(
 }
 
 ///|
+/// The row permutation for one or more resolved sort keys. A single
+/// `Int` / `Float` / `Bool` key runs the typed radix/insertion permutation
+/// directly from its buffer; every other shape (one String / Decimal /
+/// nested key, or several keys) falls back to the stable merge sort over
+/// `compare_one_key`.
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn sort_keys_permutation(keys : Array[SortKey], n : Int32) -> Array[Int32] {
+  if keys.length() == 1 {
+    match keys[0] {
+      Int(data, valid, descending, nulls_last) =>
+        @order.sort_i64_indices(data, valid, descending, nulls_last)
+      Float(data, valid, descending, nulls_last) =>
+        @order.sort_f64_indices(data, valid, descending, nulls_last)
+      Bool(data, valid, descending, nulls_last) =>
+        @order.sort_bool_indices(data, valid, descending, nulls_last)
+      String(_, _, _, _) | Dec(_, _, _, _) | Nested(_, _, _, _) =>
+        @order.stable_mergesort_indices(n, (i, j) => {
+          keys[0].compare_one_key(i, j)
+        })
+    }
+  } else {
+    @order.stable_mergesort_indices(n, (i, j) => {
+      for k in 0..<keys.length() {
+        let c = keys[k].compare_one_key(i, j)
+        if c != 0 {
+          return c
+        }
+      }
+      0
+    })
+  }
+}
+
+///|
 /// Sort the series' own values, returning a new series with the same name.
 /// `descending` defaults to ascending and `nulls_last` to `false` — which
 /// places missing cells first in an ascending sort — and both mean exactly
@@ -231,8 +232,6 @@ pub fn Series::sort(
   nulls_last~ : Bool = false,
 ) -> Series raise @types.DataError {
   let key = self.build_sort_key(descending, nulls_last)
-  let perm = @order.stable_mergesort_indices(self.len(), (i, j) => {
-    key.compare_one_key(i, j)
-  })
+  let perm = sort_keys_permutation([key], self.len())
   self.gather_series(perm)
 }

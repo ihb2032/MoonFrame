@@ -813,11 +813,12 @@ fn collect_int(
   offset : Int32,
   cell : (Cursor) -> Int64? raise @types.DataError,
 ) -> Array[Int64?] raise @types.DataError {
-  let cells : Array[Int64?] = []
+  let n = layout.nobs.to_int()
+  let cells : Array[Int64?] = Array::make(n, None)
   let mut at = layout.data_start + offset
-  for _ in 0..<layout.nobs.to_int() {
+  for i in 0..<n {
     r.pos = at
-    cells.push(cell(r))
+    cells.unsafe_set(i, cell(r))
     at += layout.row_width
   }
   cells
@@ -831,11 +832,12 @@ fn collect_float(
   offset : Int32,
   cell : (Cursor) -> Double? raise @types.DataError,
 ) -> Array[Double?] raise @types.DataError {
-  let cells : Array[Double?] = []
+  let n = layout.nobs.to_int()
+  let cells : Array[Double?] = Array::make(n, None)
   let mut at = layout.data_start + offset
-  for _ in 0..<layout.nobs.to_int() {
+  for i in 0..<n {
     r.pos = at
-    cells.push(cell(r))
+    cells.unsafe_set(i, cell(r))
     at += layout.row_width
   }
   cells
@@ -901,14 +903,14 @@ fn float_series(
   match kind {
     Plain => @series.Series::from_float_options(name, cells)
     Day | Clock => {
-      let counts : Array[Int64?] = []
-      for cell in cells {
+      let counts : Array[Int64?] = Array::make(cells.length(), None)
+      for i, cell in cells {
         match cell {
-          None => counts.push(None)
+          None => ()
           Some(value) =>
             match shifted_double(value, kind) {
               None => return @series.Series::from_float_options(name, cells)
-              Some(count) => counts.push(Some(count))
+              Some(count) => counts.unsafe_set(i, Some(count))
             }
         }
       }

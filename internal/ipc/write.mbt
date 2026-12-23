@@ -381,6 +381,18 @@ fn compress_or_store(codec : BodyCodec, raw : Bytes) -> Bytes {
 
 ///|
 /// The low `width` bytes of `bits`, the least significant first.
+fn put_le(
+  out : FixedArray[Byte],
+  at : Int32,
+  bits : UInt64,
+  width : Int32,
+) -> Unit {
+  for i in 0..<width {
+    out.unsafe_set(at + i, ((bits >> (8 * i).to_int()) & 0xFFUL).to_byte())
+  }
+}
+
+///|
 fn push_le(out : Array[Byte], bits : UInt64, width : Int32) -> Unit {
   for i in 0..<width {
     out.push(((bits >> (8 * i).to_int()) & 0xFFUL).to_byte())
@@ -401,21 +413,27 @@ fn push_i64(out : Array[Byte], v : Int64) -> Unit {
 /// A bitmap of `count` bits, a byte for eight of them, the first bit of a
 /// byte the first of its eight.
 fn bitmap_of(count : Int32, bit : (Int32) -> Bool) -> Bytes {
-  let out : Array[Byte] = []
+  if count <= 0 {
+    return Bytes::from_array([])
+  }
+  let nbytes = (count + 7) / 8
+  let out = FixedArray::make(nbytes, (0 : Byte))
+  let mut byte_at = 0
   let mut current = 0
   for i in 0..<count {
     if bit(i) {
       current = current | (1 << (i % 8))
     }
     if i % 8 == 7 {
-      out.push(current.to_byte())
+      out.unsafe_set(byte_at, current.to_byte())
+      byte_at = byte_at + 1
       current = 0
     }
   }
   if count % 8 != 0 {
-    out.push(current.to_byte())
+    out.unsafe_set(byte_at, current.to_byte())
   }
-  Bytes::from_array(out)
+  out.unsafe_reinterpret_as_bytes()
 }
 
 ///|
@@ -440,26 +458,22 @@ fn encode_column(
   )
   match arrow {
     Int64 => {
-      let out : Array[Byte] = []
-      for cell in cells {
+      let out = FixedArray::make(cells.length() * 8, (0 : Byte))
+      for i, cell in cells {
         if cell is Int(v) {
-          push_i64(out, v)
-        } else {
-          push_i64(out, 0L)
+          put_le(out, i * 8, v.reinterpret_as_uint64(), 8)
         }
       }
-      w.buffer(Bytes::from_array(out))
+      w.buffer(out.unsafe_reinterpret_as_bytes())
     }
     Float64 => {
-      let out : Array[Byte] = []
-      for cell in cells {
+      let out = FixedArray::make(cells.length() * 8, (0 : Byte))
+      for i, cell in cells {
         if cell is Float(v) {
-          push_i64(out, v.reinterpret_as_int64())
-        } else {
-          push_i64(out, 0L)
+          put_le(out, i * 8, v.reinterpret_as_uint64(), 8)
         }
       }
-      w.buffer(Bytes::from_array(out))
+      w.buffer(out.unsafe_reinterpret_as_bytes())
     }
     Bool => w.buffer(bitmap_of(cells.length(), i => cells[i] is Bool(true)))
     Utf8 => {
@@ -500,32 +514,27 @@ fn encode_column(
       w.buffer(Bytes::from_array(out))
     }
     Timestamp | Duration => {
-      let out : Array[Byte] = []
-      for cell in cells {
+      let out = FixedArray::make(cells.length() * 8, (0 : Byte))
+      for i, cell in cells {
         if cell is Timestamp(v) {
-          push_i64(out, v)
+          put_le(out, i * 8, v.reinterpret_as_uint64(), 8)
         } else if cell is Duration(v) {
-          push_i64(out, v)
-        } else {
-          push_i64(out, 0L)
+          put_le(out, i * 8, v.reinterpret_as_uint64(), 8)
         }
       }
-      w.buffer(Bytes::from_array(out))
+      w.buffer(out.unsafe_reinterpret_as_bytes())
     }
     Decimal(_, scale) => {
-      let out : Array[Byte] = []
-      for cell in cells {
+      let out = FixedArray::make(cells.length() * 16, (0 : Byte))
+      for i, cell in cells {
         if cell is Decimal(value) {
-          for byte in decimal_bytes(value, scale, column) {
-            out.push(byte)
-          }
-        } else {
-          for _ in 0..<16 {
-            out.push((0).to_byte())
+          let raw = decimal_bytes(value, scale, column)
+          for k in 0..<16 {
+            out.unsafe_set(i * 16 + k, raw[k])
           }
         }
       }
-      w.buffer(Bytes::from_array(out))
+      w.buffer(out.unsafe_reinterpret_as_bytes())
     }
     List(element) => {
       let offsets : Array[Byte] = []

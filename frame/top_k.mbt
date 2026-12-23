@@ -39,9 +39,17 @@ fn DataFrame::rank_window(
       "top_k / bottom_k need at least one ranking key",
     )
   }
-  // Nulls last on every key, both ends: the ranking prefers non-null rows
-  // regardless of direction, so the placement is not caller's choice here.
-  self.sort(by.map(e => (e, descending, true))).head(k)
+  // The same key pipeline as `sort`: evaluate and broadcast each key once,
+  // resolve it to its typed `SortKey` with nulls pinned last, then take the
+  // first `k` rows of that stable order through the bounded top-k heap.
+  let n = self.nrows()
+  let scope = identity_scope(n)
+  let sort_keys = by.map(e => {
+    let column = @kernel.broadcast_series(eval_expr(e, self, scope), n)
+    column.build_sort_key(descending, true)
+  })
+  let perm = @series.sort_keys_top_k(sort_keys, n, k)
+  self.gather(perm)
 }
 
 ///|

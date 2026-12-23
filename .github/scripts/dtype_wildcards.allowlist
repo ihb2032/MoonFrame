@@ -32,7 +32,6 @@ internal/column/builtin_cast.mbt BuiltinColumn::cast_date_to_timestamp closure-p
 internal/column/builtin_cast.mbt BuiltinColumn::cast_timestamp_to_date closure-parameter lines inside the cast's cell loops (i => / b =>), not match arms — the scanner is deliberately lexical
 internal/column/builtin_cast.mbt BuiltinColumn::to_float closure-parameter lines inside the cast's cell loops (i =>), not match arms — the scanner is deliberately lexical
 internal/column/builtin_cast.mbt BuiltinColumn::to_string_column closure-parameter lines inside the cast's cell loops (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
 series/reduce.mbt reduce_present closure-parameter lines inside the fold drivers (k => / i =>), not match arms — the scanner is deliberately lexical
 series/reduce.mbt reduce_arith closure-parameter lines inside the fold drivers (k =>), not match arms — the scanner is deliberately lexical
 series/reduce.mbt numeric_double_reader closure-parameter lines in the reader arms' bodies (i =>), not match arms — the scanner is deliberately lexical
@@ -76,17 +75,6 @@ internal/kernel/positional.mbt value_comparator closure-parameter lines inside t
 internal/kernel/positional.mbt value_comparator closure-parameter lines inside the comparator lambdas ((i, j) =>), not match arms - the scanner is deliberately lexical
 internal/kernel/predicate.mbt try_fast_is_in fast path declines to the general Scalar-comparing path for buffers it does not accelerate
 internal/kernel/predicate.mbt try_fast_is_in fast path declines to the general Scalar-comparing path for buffers it does not accelerate
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
 internal/parquet/build.mbt build_series the page walk fixes one Scalar variant per column's map; the wildcard is the null cell (and any off-type cell the walk nulls)
 internal/parquet/build.mbt build_series the page walk fixes one Scalar variant per column's map; the wildcard is the null cell (and any off-type cell the walk nulls)
 internal/parquet/build.mbt build_series the page walk fixes one Scalar variant per column's map; the wildcard is the null cell (and any off-type cell the walk nulls)
@@ -121,10 +109,6 @@ internal/kernel/numeric.mbt decimal_unary the eval dispatch routes a Decimal dty
 internal/kernel/predicate.mbt try_fast_is_in the Bool member group's cross-dtype union — a member of any dtype other than Bool abandons the fast path, and Decimal joined the union with the reshape
 series/reduce.mbt reduce_arg_extremum the arg-extremum folds' union over every buffer — the Dec arm joined with the reshape — arm 623
 series/reduce.mbt reduce_arg_extremum the arg-extremum folds' union over every buffer — the Dec arm joined with the reshape — arm 627
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
-internal/kernel/ternary.mbt eval_ternary closure-parameter lines inside the cell selectors (i =>), not match arms — the scanner is deliberately lexical
 chart/chart.mbt chart_data_values the column is Decimal-dtyped (checked above), so its cells are Decimal or Null; the wildcard is the remainder of the Scalar enum
 io/sql_write.mbt sql_decimal_window the scrutinee is the decimal's coefficient digits and its exponent, both Some for every finite value — the wildcard is the loud raise for a NaN or infinite cell
 internal/iceberg/avro_value.mbt scalar_of the scrutinee is the header's Avro type, not a dtype enum; the wildcard is the typed reading every type but EAny takes

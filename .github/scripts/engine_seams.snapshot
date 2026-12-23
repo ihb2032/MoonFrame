@@ -24,7 +24,7 @@ series | doc_hidden internal_engine | pub fn Series::from_date_options( name : S
 series | doc_hidden internal_engine | pub fn Series::from_decimals( name : String, values : Array[@types.Dec128?], ) -> Series | used by: frame,internal/kernel,internal/parquet,io
 series | doc_hidden internal_engine | pub fn Series::from_duration_options( name : String, values : Array[Int64?], ) -> Series | used by: frame,internal/kernel
 series | doc_hidden internal_engine | pub fn Series::from_float_options( name : String, values : Array[Double?], ) -> Series | used by: frame,internal/kernel,internal/parquet,internal/sas7bdat,internal/spss,internal/stata,internal/xport,io
-series | doc_hidden internal_engine | pub fn Series::from_i64_options( name : String, dtype : @types.DataType, values : Array[Int64?], ) -> Series | used by: internal/kernel
+series | doc_hidden internal_engine | pub fn Series::from_i64_options( name : String, dtype : @types.DataType, values : Array[Int64?], ) -> Series | used by: (no production caller outside series)
 series | doc_hidden internal_engine | pub fn Series::from_int_options( name : String, values : Array[Int64?], ) -> Series | used by: frame,internal/kernel,internal/parquet,internal/stata,io
 series | doc_hidden internal_engine | pub fn Series::from_raw_all_valid_bools( name : String, data : ArrayView[Bool], ) -> Series | used by: internal/kernel
 series | doc_hidden internal_engine | pub fn Series::from_raw_numeric_floats( name : String, data : ArrayView[Double], ) -> Series | used by: internal/kernel

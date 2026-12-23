@@ -1,31 +1,9 @@
 ///|
 /// The conditional kernel (`when(cond).then(a).otherwise(b)`): align the three
-/// operands, then build the output through `select_cells` — a null condition
-/// cell nulls the output (Kleene), and the branches must share a dtype except
-/// that `Int` meets `Float` by promotion. An all-valid numeric result converges
-/// onto the `Numeric` backend.
-
-///|
-/// Build the cells of a conditional: where the condition is null the
-/// output is null (Kleene: the branch is unknown), where it is `true` /
-/// `false` the cell comes from the matching branch reader — which itself
-/// yields `None` for a null branch cell.
-fn[T] select_cells(
-  cond : ArrayView[Bool],
-  cond_valid : Array[Bool],
-  get_then : (Int32) -> T?,
-  get_else : (Int32) -> T?,
-) -> Array[T?] {
-  Array::makei(cond.length(), i => {
-    if !cond_valid[i] {
-      None
-    } else if cond[i] {
-      get_then(i)
-    } else {
-      get_else(i)
-    }
-  })
-}
+/// operands, then select from typed buffers through their validities — a null
+/// condition cell nulls the output (Kleene), and the branches must share a
+/// dtype except that `Int` meets `Float` by promotion. An all-valid numeric
+/// result converges onto the `Numeric` backend.
 
 ///|
 /// `when(cond).then(a).otherwise(b)` kernel. The three operands evaluate
@@ -54,14 +32,9 @@ pub fn eval_ternary(
     t1.gather_series(Array::make(c2.len(), 0))
   }
   let cond_cells = match c2.storage().data() {
-    @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
-      raise @types.DataError::TypeMismatch(
-        @types.TypeMismatchDetail::Message(
-          "when condition must be Bool, got \{c2.dtype()}",
-        ),
-      )
-    @column.ColumnData::Bool(a) => a
-    @column.ColumnData::I64(_)
+    @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_)
+    | @column.ColumnData::I64(_)
     | @column.ColumnData::F64(_)
     | @column.ColumnData::Utf8(_)
     | @column.ColumnData::Dec(_) =>
@@ -70,32 +43,38 @@ pub fn eval_ternary(
           "when condition must be Bool, got \{c2.dtype()}",
         ),
       )
+    @column.ColumnData::Bool(a) => a
   }
-  let cv = c2.validity_bools()
-  let tv = t2.validity_bools()
-  let ev = e2.validity_bools()
+  let cv = c2.storage().validity()
+  let tv = t2.storage().validity()
+  let ev = e2.storage().validity()
+  let n = c2.len()
+  let name = t2.name()
   let out = match (t2.storage().data(), e2.storage().data()) {
     // Two nested branches of one dtype select cell by cell through the
-    // shared null gate — whole cells, since a nested body has no typed
-    // array to read one out of. Branches of different nested dtypes fall
-    // through to the refusal below, as does a nested branch beside a
-    // scalar one.
+    // per-cell scalar reader — whole cells, since a nested body has no
+    // typed array to read one out of. Branches of different nested dtypes
+    // fall through to the refusal below, as does a nested branch beside
+    // a scalar one.
     (@column.ColumnData::List(_), @column.ColumnData::List(_))
     | (@column.ColumnData::Struct(_), @column.ColumnData::Struct(_)) if t2.dtype() ==
       e2.dtype() => {
-      let tc = t2.to_scalars()
-      let ec = e2.to_scalars()
-      let chosen = select_cells(
-        cond_cells,
-        cv,
-        i => if tv[i] { Some(tc[i]) } else { None },
-        i => if ev[i] { Some(ec[i]) } else { None },
-      )
-      Series::from_scalars(
-        t2.name(),
-        chosen.map(cell => cell.unwrap_or(@types.Scalar::Null)),
-        dtype=t2.dtype(),
-      )
+      let dtype = t2.dtype()
+      let tdata = t2.storage().data()
+      let edata = e2.storage().data()
+      let cells : Array[@types.Scalar] = Array::make(n, @types.Scalar::Null)
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(cv, i) {
+          if cond_cells.unsafe_get(i) {
+            if @buffer.Bitmap::is_valid_total(tv, i) {
+              cells.unsafe_set(i, @column.scalar_of(dtype, tdata, i))
+            }
+          } else if @buffer.Bitmap::is_valid_total(ev, i) {
+            cells.unsafe_set(i, @column.scalar_of(dtype, edata, i))
+          }
+        }
+      }
+      Series::from_scalars(name, cells, dtype~)
     }
     (@column.ColumnData::List(_), _)
     | (@column.ColumnData::Struct(_), _)
@@ -107,91 +86,183 @@ pub fn eval_ternary(
         ),
       )
     (@column.ColumnData::I64(a), @column.ColumnData::I64(b)) if t2.dtype() ==
-      e2.dtype() =>
+      e2.dtype() => {
       // Rebuilt through the dtype, not the variant: the branches may hold
       // the same dtype on an I64 rider other than Int (a Date), and an Int
       // rebuild would silently retype every selected cell.
-      Series::from_i64_options(
-        t2.name(),
-        t2.dtype(),
-        select_cells(
-          cond_cells,
-          cv,
-          i => if tv[i] { Some(a[i]) } else { None },
-          i => if ev[i] { Some(b[i]) } else { None },
-        ),
-      )
+      let builder = @column.ColumnBuilder::new_i64(t2.dtype(), n)
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(cv, i) {
+          if cond_cells.unsafe_get(i) {
+            if @buffer.Bitmap::is_valid_total(tv, i) {
+              @column.ColumnBuilder::push_i64(builder, a.unsafe_get(i), true)
+            } else {
+              @column.ColumnBuilder::push_i64(builder, 0L, false)
+            }
+          } else if @buffer.Bitmap::is_valid_total(ev, i) {
+            @column.ColumnBuilder::push_i64(builder, b.unsafe_get(i), true)
+          } else {
+            @column.ColumnBuilder::push_i64(builder, 0L, false)
+          }
+        } else {
+          @column.ColumnBuilder::push_i64(builder, 0L, false)
+        }
+      }
+      Series::from_builder(name, builder)
+    }
     (@column.ColumnData::I64(a), @column.ColumnData::F64(b)) if t2
       .dtype()
-      .is_numeric() =>
-      Series::from_float_options(
-        t2.name(),
-        select_cells(
-          cond_cells,
-          cv,
-          i => if tv[i] { Some(a[i].to_double()) } else { None },
-          i => if ev[i] { Some(b[i]) } else { None },
-        ),
-      )
+      .is_numeric() => {
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(cv, i) {
+          if cond_cells.unsafe_get(i) {
+            if @buffer.Bitmap::is_valid_total(tv, i) {
+              @column.ColumnBuilder::push_f64(
+                builder,
+                a.unsafe_get(i).to_double(),
+                true,
+              )
+            } else {
+              @column.ColumnBuilder::push_f64(builder, 0.0, false)
+            }
+          } else if @buffer.Bitmap::is_valid_total(ev, i) {
+            @column.ColumnBuilder::push_f64(builder, b.unsafe_get(i), true)
+          } else {
+            @column.ColumnBuilder::push_f64(builder, 0.0, false)
+          }
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+      Series::from_builder(name, builder)
+    }
     (@column.ColumnData::F64(a), @column.ColumnData::I64(b)) if e2
       .dtype()
-      .is_numeric() =>
-      Series::from_float_options(
-        t2.name(),
-        select_cells(
-          cond_cells,
-          cv,
-          i => if tv[i] { Some(a[i]) } else { None },
-          i => if ev[i] { Some(b[i].to_double()) } else { None },
-        ),
-      )
-    (@column.ColumnData::F64(a), @column.ColumnData::F64(b)) =>
-      Series::from_float_options(
-        t2.name(),
-        select_cells(
-          cond_cells,
-          cv,
-          i => if tv[i] { Some(a[i]) } else { None },
-          i => if ev[i] { Some(b[i]) } else { None },
-        ),
-      )
-    (@column.ColumnData::Bool(a), @column.ColumnData::Bool(b)) =>
-      Series::from_bool_options(
-        t2.name(),
-        select_cells(
-          cond_cells,
-          cv,
-          i => if tv[i] { Some(a[i]) } else { None },
-          i => if ev[i] { Some(b[i]) } else { None },
-        ),
-      )
-    (@column.ColumnData::Utf8(a), @column.ColumnData::Utf8(b)) => {
-      // Decoded once per branch: selection copies materialised Strings.
-      let sa = a.to_strings()
-      let sb = b.to_strings()
-      Series::from_string_options(
-        t2.name(),
-        select_cells(
-          cond_cells,
-          cv,
-          i => if tv[i] { Some(sa[i]) } else { None },
-          i => if ev[i] { Some(sb[i]) } else { None },
-        ),
-      )
+      .is_numeric() => {
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(cv, i) {
+          if cond_cells.unsafe_get(i) {
+            if @buffer.Bitmap::is_valid_total(tv, i) {
+              @column.ColumnBuilder::push_f64(builder, a.unsafe_get(i), true)
+            } else {
+              @column.ColumnBuilder::push_f64(builder, 0.0, false)
+            }
+          } else if @buffer.Bitmap::is_valid_total(ev, i) {
+            @column.ColumnBuilder::push_f64(
+              builder,
+              b.unsafe_get(i).to_double(),
+              true,
+            )
+          } else {
+            @column.ColumnBuilder::push_f64(builder, 0.0, false)
+          }
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+      Series::from_builder(name, builder)
     }
-    (@column.ColumnData::Dec(a), @column.ColumnData::Dec(b)) =>
+    (@column.ColumnData::F64(a), @column.ColumnData::F64(b)) => {
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(cv, i) {
+          if cond_cells.unsafe_get(i) {
+            if @buffer.Bitmap::is_valid_total(tv, i) {
+              @column.ColumnBuilder::push_f64(builder, a.unsafe_get(i), true)
+            } else {
+              @column.ColumnBuilder::push_f64(builder, 0.0, false)
+            }
+          } else if @buffer.Bitmap::is_valid_total(ev, i) {
+            @column.ColumnBuilder::push_f64(builder, b.unsafe_get(i), true)
+          } else {
+            @column.ColumnBuilder::push_f64(builder, 0.0, false)
+          }
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+      Series::from_builder(name, builder)
+    }
+    (@column.ColumnData::Bool(a), @column.ColumnData::Bool(b)) => {
+      let builder = @column.ColumnBuilder::new_bool(n)
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(cv, i) {
+          if cond_cells.unsafe_get(i) {
+            if @buffer.Bitmap::is_valid_total(tv, i) {
+              @column.ColumnBuilder::push_bool(builder, a.unsafe_get(i), true)
+            } else {
+              @column.ColumnBuilder::push_bool(builder, false, false)
+            }
+          } else if @buffer.Bitmap::is_valid_total(ev, i) {
+            @column.ColumnBuilder::push_bool(builder, b.unsafe_get(i), true)
+          } else {
+            @column.ColumnBuilder::push_bool(builder, false, false)
+          }
+        } else {
+          @column.ColumnBuilder::push_bool(builder, false, false)
+        }
+      }
+      Series::from_builder(name, builder)
+    }
+    (@column.ColumnData::Utf8(a), @column.ColumnData::Utf8(b)) => {
+      // Decoded per selected cell: selection copies materialised Strings
+      // only for the branch it picks.
+      let cells : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(cv, i) {
+          if cond_cells.unsafe_get(i) {
+            if @buffer.Bitmap::is_valid_total(tv, i) {
+              cells.unsafe_set(i, Some(a.get(i)))
+            }
+          } else if @buffer.Bitmap::is_valid_total(ev, i) {
+            cells.unsafe_set(i, Some(b.get(i)))
+          }
+        }
+      }
+      Series::from_string_options(name, cells)
+    }
+    (@column.ColumnData::Dec(a), @column.ColumnData::Dec(b)) => {
       // The two branches hold the same dtype, so the selection is a
       // cell-for-cell pick of the decimal buffer (a null branch cell
-      // stays null through `select_cells`).
-      Series::from_decimals(
-        t2.name(),
-        select_cells(
-          cond_cells,
-          cv,
-          i => if tv[i] { Some(a[i]) } else { None },
-          i => if ev[i] { Some(b[i]) } else { None },
-        ),
-      )
+      // stays null).
+      let builder = @column.ColumnBuilder::new_decimal(n)
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(cv, i) {
+          if cond_cells.unsafe_get(i) {
+            if @buffer.Bitmap::is_valid_total(tv, i) {
+              @column.ColumnBuilder::push_decimal(
+                builder,
+                a.unsafe_get(i),
+                true,
+              )
+            } else {
+              @column.ColumnBuilder::push_decimal(
+                builder,
+                @types.Dec128::nan(),
+                false,
+              )
+            }
+          } else if @buffer.Bitmap::is_valid_total(ev, i) {
+            @column.ColumnBuilder::push_decimal(builder, b.unsafe_get(i), true)
+          } else {
+            @column.ColumnBuilder::push_decimal(
+              builder,
+              @types.Dec128::nan(),
+              false,
+            )
+          }
+        } else {
+          @column.ColumnBuilder::push_decimal(
+            builder,
+            @types.Dec128::nan(),
+            false,
+          )
+        }
+      }
+      Series::from_builder(name, builder)
+    }
     (@column.ColumnData::I64(_), @column.ColumnData::I64(_))
     | (@column.ColumnData::I64(_), @column.ColumnData::F64(_))
     | (@column.ColumnData::F64(_), @column.ColumnData::I64(_))
@@ -278,53 +349,45 @@ pub fn eval_clip(
 /// (every row reads cell 0) or a column of the operand's own height.
 priv struct ClipBound[T] {
   buf : ArrayView[T]
-  valid : Array[Bool]
+  valid : @buffer.Bitmap
   literal : Bool
 }
 
 ///|
-/// Clamp each cell against the optional bounds — the shared body of the
-/// clip fast path's `Int64` and `Double` arms, generic over the cell
-/// type (the comparison is all the loop needs). A bound's cell for row
-/// `i` is its own slot for a literal bound, row `i`'s slot otherwise; a
-/// null bound cell leaves the operand's cell untouched, as a null operand
-/// cell nulls the output.
-fn[T : Compare] clip_cells(
-  a : ArrayView[T],
-  op_valid : Array[Bool],
+/// Clamp one present operand cell against the optional bounds — a null
+/// bound cell leaves the cell untouched, a present bound lifts / presses it.
+fn[T : Compare] clip_one(
+  value : T,
   lo : ClipBound[T]?,
   hi : ClipBound[T]?,
-  n : Int32,
-) -> Array[T?] {
-  fn at(bound : ClipBound[T]?, i : Int32) -> T? {
-    match bound {
-      None => None
-      Some(b) => {
-        let idx = if b.literal { 0 } else { i }
-        if b.valid[idx] {
-          Some(b.buf[idx])
-        } else {
-          None
+  i : Int32,
+) -> T {
+  let mut v = value
+  match lo {
+    Some(b) => {
+      let idx = if b.literal { 0 } else { i }
+      if @buffer.Bitmap::is_valid_total(b.valid, idx) {
+        let lv = b.buf.unsafe_get(idx)
+        if v < lv {
+          v = lv
         }
       }
     }
+    None => ()
   }
-  Array::makei(n, i => {
-    if !op_valid[i] {
-      None
-    } else {
-      let mut v = a[i]
-      match at(lo, i) {
-        Some(lo_v) => if v < lo_v { v = lo_v }
-        None => ()
+  match hi {
+    Some(b) => {
+      let idx = if b.literal { 0 } else { i }
+      if @buffer.Bitmap::is_valid_total(b.valid, idx) {
+        let hv = b.buf.unsafe_get(idx)
+        if v > hv {
+          v = hv
+        }
       }
-      match at(hi, i) {
-        Some(hi_v) => if v > hi_v { v = hi_v }
-        None => ()
-      }
-      Some(v)
     }
-  })
+    None => ()
+  }
+  v
 }
 
 ///|
@@ -341,7 +404,7 @@ fn try_clip_buffers(
   upper : Series?,
 ) -> Series? {
   let n = operand.len()
-  let op_valid = operand.validity_bools()
+  let op_valid = operand.storage().validity()
   // Guard-arm style, like `try_fast_is_in`: the dtype the buffer must
   // carry rides the arm guard, and every other shape — a rider on the I64
   // buffer, a mixed pair, a non-numeric bound — falls to an explicit
@@ -352,7 +415,7 @@ fn try_clip_buffers(
       @column.ColumnData::List(_) | @column.ColumnData::Struct(_) => None
       @column.ColumnData::I64(buf) if b.dtype() == @types.DataType::Int &&
         (b.len() == n || b.len() == 1) =>
-        Some({ buf, valid: b.validity_bools(), literal: b.len() == 1, })
+        Some({ buf, valid: b.storage().validity(), literal: b.len() == 1, })
       @column.ColumnData::I64(_)
       | @column.ColumnData::F64(_)
       | @column.ColumnData::Bool(_)
@@ -365,7 +428,7 @@ fn try_clip_buffers(
       @column.ColumnData::List(_) | @column.ColumnData::Struct(_) => None
       @column.ColumnData::F64(buf) if b.dtype() == @types.DataType::Float &&
         (b.len() == n || b.len() == 1) =>
-        Some({ buf, valid: b.validity_bools(), literal: b.len() == 1, })
+        Some({ buf, valid: b.storage().validity(), literal: b.len() == 1, })
       @column.ColumnData::I64(_)
       | @column.ColumnData::F64(_)
       | @column.ColumnData::Bool(_)
@@ -376,35 +439,69 @@ fn try_clip_buffers(
   match operand.storage().data() {
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) => None
     @column.ColumnData::I64(a) if operand.dtype() == @types.DataType::Int => {
-      let lo : ClipBound[Int64]? = match lower.map(b => i64_bound(b)) {
-        Some(Some(b)) => Some(b)
-        Some(None) => return None
+      let lo : ClipBound[Int64]? = match lower {
+        Some(b) =>
+          match i64_bound(b) {
+            Some(bound) => Some(bound)
+            None => return None
+          }
         None => None
       }
-      let hi : ClipBound[Int64]? = match upper.map(b => i64_bound(b)) {
-        Some(Some(b)) => Some(b)
-        Some(None) => return None
+      let hi : ClipBound[Int64]? = match upper {
+        Some(b) =>
+          match i64_bound(b) {
+            Some(bound) => Some(bound)
+            None => return None
+          }
         None => None
       }
-      let out = clip_cells(a, op_valid, lo, hi, n)
+      let builder = @column.ColumnBuilder::new_i64(@types.DataType::Int, n)
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(op_valid, i) {
+          @column.ColumnBuilder::push_i64(
+            builder,
+            clip_one(a.unsafe_get(i), lo, hi, i),
+            true,
+          )
+        } else {
+          @column.ColumnBuilder::push_i64(builder, 0L, false)
+        }
+      }
       Some(
-        Series::from_int_options(operand.name(), out).try_column_to_numeric(),
+        Series::from_builder(operand.name(), builder).try_column_to_numeric(),
       )
     }
     @column.ColumnData::F64(a) => {
-      let lo : ClipBound[Double]? = match lower.map(b => f64_bound(b)) {
-        Some(Some(b)) => Some(b)
-        Some(None) => return None
+      let lo : ClipBound[Double]? = match lower {
+        Some(b) =>
+          match f64_bound(b) {
+            Some(bound) => Some(bound)
+            None => return None
+          }
         None => None
       }
-      let hi : ClipBound[Double]? = match upper.map(b => f64_bound(b)) {
-        Some(Some(b)) => Some(b)
-        Some(None) => return None
+      let hi : ClipBound[Double]? = match upper {
+        Some(b) =>
+          match f64_bound(b) {
+            Some(bound) => Some(bound)
+            None => return None
+          }
         None => None
       }
-      let out = clip_cells(a, op_valid, lo, hi, n)
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(op_valid, i) {
+          @column.ColumnBuilder::push_f64(
+            builder,
+            clip_one(a.unsafe_get(i), lo, hi, i),
+            true,
+          )
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
       Some(
-        Series::from_float_options(operand.name(), out).try_column_to_numeric(),
+        Series::from_builder(operand.name(), builder).try_column_to_numeric(),
       )
     }
     // A rider on the I64 buffer (a `Date` clipping against an `Int` bound

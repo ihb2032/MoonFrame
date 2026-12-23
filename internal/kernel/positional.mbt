@@ -30,35 +30,133 @@
 //     `arg_sort` keep input order (stability, the sort kernel's rule).
 
 ///|
-/// One `cum_*` fold step over the accumulator — the arithmetic / extremum
-/// member the three flags name, written once for the `I64` and `F64` arms
-/// so the folding rule has one home (the `F64` arm's `NaN` gate stays at
-/// its call site: it guards the seed too, before any fold runs).
-fn[T : Add + Mul + Compare] cum_step(
-  want_sum : Bool,
-  want_prod : Bool,
-  want_min : Bool,
-  acc : T?,
-  v : T,
-) -> T {
-  match acc {
-    Some(b) =>
-      if want_sum {
-        b + v
-      } else if want_prod {
-        b * v
-      } else if want_min {
-        if v < b {
-          v
+/// The `shift` fill for a null fill: each typed buffer is read directly in
+/// the output's dtype, a source cell outside `[0, n)` or null becoming a
+/// null slot. Nested columns take the scalar-of projection.
+fn shift_null_fill(
+  operand : Series,
+  valid : @buffer.Bitmap,
+  k : Int32,
+) -> Series raise @types.DataError {
+  let n = operand.len()
+  let name = operand.name()
+  let dtype = operand.dtype()
+  match operand.storage().data() {
+    @column.ColumnData::I64(a) => {
+      let builder = @column.ColumnBuilder::new_i64(dtype, n)
+      for i in 0..<n {
+        let src = i - k
+        if src >= 0 && src < n && @buffer.Bitmap::is_valid_total(valid, src) {
+          @column.ColumnBuilder::push_i64(builder, a.unsafe_get(src), true)
         } else {
-          b
+          @column.ColumnBuilder::push_i64(builder, 0L, false)
         }
-      } else if v > b {
-        v
-      } else {
-        b
       }
-    None => v
+      Series::from_builder(name, builder).try_column_to_numeric()
+    }
+    @column.ColumnData::F64(a) => {
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for i in 0..<n {
+        let src = i - k
+        if src >= 0 && src < n && @buffer.Bitmap::is_valid_total(valid, src) {
+          @column.ColumnBuilder::push_f64(builder, a.unsafe_get(src), true)
+        } else {
+          @column.ColumnBuilder::push_f64(builder, 0.0, false)
+        }
+      }
+      Series::from_builder(name, builder).try_column_to_numeric()
+    }
+    @column.ColumnData::Bool(a) => {
+      let builder = @column.ColumnBuilder::new_bool(n)
+      for i in 0..<n {
+        let src = i - k
+        if src >= 0 && src < n && @buffer.Bitmap::is_valid_total(valid, src) {
+          @column.ColumnBuilder::push_bool(builder, a.unsafe_get(src), true)
+        } else {
+          @column.ColumnBuilder::push_bool(builder, false, false)
+        }
+      }
+      Series::from_builder(name, builder)
+    }
+    @column.ColumnData::Dec(a) => {
+      let builder = @column.ColumnBuilder::new_decimal(n)
+      for i in 0..<n {
+        let src = i - k
+        if src >= 0 && src < n && @buffer.Bitmap::is_valid_total(valid, src) {
+          @column.ColumnBuilder::push_decimal(builder, a.unsafe_get(src), true)
+        } else {
+          @column.ColumnBuilder::push_decimal(
+            builder,
+            @types.Dec128::nan(),
+            false,
+          )
+        }
+      }
+      Series::from_builder(name, builder)
+    }
+    @column.ColumnData::Utf8(a) => {
+      let out : Array[String?] = Array::make(n, None)
+      for i in 0..<n {
+        let src = i - k
+        if src >= 0 && src < n && @buffer.Bitmap::is_valid_total(valid, src) {
+          out.unsafe_set(i, Some(a.get(src)))
+        }
+      }
+      Series::from_string_options(name, out)
+    }
+    @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
+      shift_generic_fill(operand, valid, k, @types.Scalar::Null)
+  }
+}
+
+///|
+/// The scalar-of projection fallback for a non-null fill or a nested
+/// operand: every in-range slot reads its source scalar (a null source
+/// stays null) and every out-of-range slot carries `fill`.
+fn shift_generic_fill(
+  operand : Series,
+  valid : @buffer.Bitmap,
+  k : Int32,
+  fill : @types.Scalar,
+) -> Series raise @types.DataError {
+  let n = operand.len()
+  let dtype = operand.dtype()
+  let data = operand.storage().data()
+  let out : Array[@types.Scalar] = Array::make(n, fill)
+  for i in 0..<n {
+    let src = i - k
+    if src >= 0 && src < n {
+      out.unsafe_set(
+        i,
+        if @buffer.Bitmap::is_valid_total(valid, src) {
+          @column.scalar_of(dtype, data, src)
+        } else {
+          @types.Scalar::Null
+        },
+      )
+    }
+  }
+  @series.scalars_to_series(dtype, operand.name(), out)
+}
+
+///|
+/// Which running fold a `cum_*` member applies.
+priv enum CumKind {
+  Sum
+  Prod
+  Min
+  Max
+}
+
+///|
+/// One running-fold step once an accumulator exists; `Sum` / `Prod` fold
+/// with the dtype's own arithmetic and `Min` / `Max` with its order.
+fn[T : Add + Mul + Compare] cum_fold(kind : CumKind, acc : T, v : T) -> T {
+  match kind {
+    CumKind::Sum => acc + v
+    CumKind::Prod => acc * v
+    CumKind::Min => if v < acc { v } else { acc }
+    CumKind::Max => if v > acc { v } else { acc }
   }
 }
 
@@ -74,7 +172,7 @@ pub fn eval_positional(
   let name = operand.name()
   let dtype = operand.dtype()
   let n = operand.len()
-  let valid = operand.validity_bools()
+  let valid = operand.storage().validity()
   match op {
     @ir.PositionalOp::Shift(k, fill) => {
       // The fill must fit the operand it slots into; `Null` is the
@@ -90,19 +188,11 @@ pub fn eval_positional(
           ),
         )
       }
-      let cells = operand.to_scalars()
-      // Position `i` reads `i - k`: a positive `k` is `LAG` (the value
-      // lands `k` rows below), a negative one `LEAD`; `k = 0` is identity.
-      // Out-of-range reads take the fill.
-      let out : Array[@types.Scalar] = Array::makei(n, i => {
-        let src = i - k
-        if src >= 0 && src < n {
-          cells[src]
-        } else {
-          fill
-        }
-      })
-      @series.scalars_to_series(dtype, name, out)
+      if fill.is_null() {
+        shift_null_fill(operand, valid, k)
+      } else {
+        shift_generic_fill(operand, valid, k, fill)
+      }
     }
     @ir.PositionalOp::CumSum(reverse)
     | @ir.PositionalOp::CumProd(reverse)
@@ -111,6 +201,17 @@ pub fn eval_positional(
       let want_sum = op is @ir.PositionalOp::CumSum(_)
       let want_prod = op is @ir.PositionalOp::CumProd(_)
       let want_min = op is @ir.PositionalOp::CumMin(_)
+      let kind = if want_sum {
+        CumKind::Sum
+      } else if want_prod {
+        CumKind::Prod
+      } else if want_min {
+        CumKind::Min
+      } else {
+        CumKind::Max
+      }
+      let want_extrema = op is @ir.PositionalOp::CumMin(_) ||
+        op is @ir.PositionalOp::CumMax(_)
       // The label names the arithmetic / extremum member that raised — only
       // the four `cum_*` members reach the numeric-only raise below.
       let label = if want_sum {
@@ -133,38 +234,108 @@ pub fn eval_positional(
         // column without this guard is a non-numeric rider (`Date`), whose
         // day counts must not fold.
         @column.ColumnData::I64(a) if dtype.is_numeric() => {
-          let out : Array[Int64?] = Array::makei(n, _ => None)
-          let mut acc : Int64? = None
-          visit(n, reverse, i => {
-            if valid[i] {
-              acc = Some(cum_step(want_sum, want_prod, want_min, acc, a[i]))
-            }
-            // A null slot keeps its null — only `cum_count` repeats the
-            // running value across a gap.
-            out[i] = if valid[i] { acc } else { None }
-          })
-          @series.Series::from_int_options(name, out)
-        }
-        @column.ColumnData::F64(a) => {
-          let out : Array[Double?] = Array::makei(n, _ => None)
-          let mut acc : Double? = None
-          visit(n, reverse, i => {
-            if valid[i] {
-              let v = a[i]
-              // `NaN` enters a running sum / product and stays (the `sum`
-              // rule); the running extrema skip it — as the accumulator's
-              // seed too, not only as a later candidate, so a leading `NaN`
-              // leaves the running value null (an empty prefix, the extrema
-              // over nothing) instead of poisoning every later comparison
-              // against a `NaN` accumulator.
-              if !(!want_sum && !want_prod && v.is_nan()) {
-                acc = Some(cum_step(want_sum, want_prod, want_min, acc, v))
+          let mut has_acc = false
+          let mut acc = 0L
+          if reverse {
+            let out : Array[Int64?] = Array::make(n, None)
+            for i = n - 1; i >= 0; i = i - 1 {
+              let present = @buffer.Bitmap::is_valid_total(valid, i)
+              if present {
+                let v = a.unsafe_get(i)
+                if !has_acc {
+                  acc = v
+                  has_acc = true
+                } else {
+                  acc = cum_fold(kind, acc, v)
+                }
+                out.unsafe_set(i, Some(acc))
               }
             }
-            // The Int arm's rule: a null slot keeps its null.
-            out[i] = if valid[i] { acc } else { None }
-          })
-          @series.Series::from_float_options(name, out)
+            @series.Series::from_int_options(name, out)
+          } else {
+            let builder = @column.ColumnBuilder::new_i64(
+              @types.DataType::Int,
+              n,
+            )
+            for i in 0..<n {
+              let present = @buffer.Bitmap::is_valid_total(valid, i)
+              if present {
+                let v = a.unsafe_get(i)
+                if !has_acc {
+                  acc = v
+                  has_acc = true
+                } else {
+                  acc = cum_fold(kind, acc, v)
+                }
+                @column.ColumnBuilder::push_i64(builder, acc, true)
+              } else {
+                // A null slot keeps its null — only `cum_count` repeats the
+                // running value across a gap.
+                @column.ColumnBuilder::push_i64(builder, 0L, false)
+              }
+            }
+            Series::from_builder(name, builder)
+          }
+        }
+        @column.ColumnData::F64(a) => {
+          let mut has_acc = false
+          let mut acc = 0.0
+          if reverse {
+            let out : Array[Double?] = Array::make(n, None)
+            for i = n - 1; i >= 0; i = i - 1 {
+              let present = @buffer.Bitmap::is_valid_total(valid, i)
+              if present {
+                let v = a.unsafe_get(i)
+                // `NaN` enters a running sum / product and stays (the `sum`
+                // rule); the running extrema skip it — as the accumulator's
+                // seed too, not only as a later candidate, so a leading `NaN`
+                // leaves the running value null (an empty prefix, the extrema
+                // over nothing) instead of poisoning every later comparison
+                // against a `NaN` accumulator.
+                if !(want_extrema && v.is_nan()) {
+                  if !has_acc {
+                    acc = v
+                    has_acc = true
+                  } else {
+                    acc = cum_fold(kind, acc, v)
+                  }
+                }
+                if has_acc {
+                  out.unsafe_set(i, Some(acc))
+                }
+              }
+            }
+            @series.Series::from_float_options(name, out)
+          } else {
+            let builder = @column.ColumnBuilder::new_f64(n)
+            for i in 0..<n {
+              let present = @buffer.Bitmap::is_valid_total(valid, i)
+              if present {
+                let v = a.unsafe_get(i)
+                // `NaN` enters a running sum / product and stays (the `sum`
+                // rule); the running extrema skip it — as the accumulator's
+                // seed too, not only as a later candidate, so a leading `NaN`
+                // leaves the running value null (an empty prefix, the extrema
+                // over nothing) instead of poisoning every later comparison
+                // against a `NaN` accumulator.
+                if !(want_extrema && v.is_nan()) {
+                  if !has_acc {
+                    acc = v
+                    has_acc = true
+                  } else {
+                    acc = cum_fold(kind, acc, v)
+                  }
+                }
+              }
+              // The Int arm's rule: a null slot keeps its null.
+              if present && has_acc {
+                @column.ColumnBuilder::push_f64(builder, acc, true)
+              } else {
+                @column.ColumnBuilder::push_f64(builder, 0.0, false)
+              }
+            }
+            Series::from_builder(name, builder)
+          }
         }
         @column.ColumnData::I64(_)
         | @column.ColumnData::Bool(_)
@@ -180,21 +351,32 @@ pub fn eval_positional(
     @ir.PositionalOp::CumCount(reverse) => {
       // Dtype-blind: the running non-null count, a null slot repeating the
       // count the prior cell reached (`[x, k, None, d]` → 1, 2, 2, 3).
-      let out : Array[Int64?] = Array::makei(n, _ => None)
       let mut seen : Int64 = 0
-      visit(n, reverse, i => {
-        if valid[i] {
-          seen = seen + 1
+      if reverse {
+        let out : Array[Int64?] = Array::make(n, None)
+        for i = n - 1; i >= 0; i = i - 1 {
+          if @buffer.Bitmap::is_valid_total(valid, i) {
+            seen = seen + 1
+          }
+          out.unsafe_set(i, Some(seen))
         }
-        out[i] = Some(seen)
-      })
-      @series.Series::from_int_options(name, out)
+        @series.Series::from_int_options(name, out)
+      } else {
+        let builder = @column.ColumnBuilder::new_i64(@types.DataType::Int, n)
+        for i in 0..<n {
+          if @buffer.Bitmap::is_valid_total(valid, i) {
+            seen = seen + 1
+          }
+          @column.ColumnBuilder::push_i64(builder, seen, true)
+        }
+        Series::from_builder(name, builder)
+      }
     }
     @ir.PositionalOp::Rank(how, descending) => {
       // Rank the non-null cells: their positions sorted by value (input
       // order among equals), then one walk over the tie groups. The group
       // spanning sorted slots `[a, b)` carries each method's answer.
-      let sorted = sorted_positions(operand, descending)
+      let sorted = sorted_positions(operand, descending, valid)
       let m = sorted.length()
       // One output slot per original position; nulls stay null. Only
       // `Average` ranks as `Float` — every other method is `Int`, so each
@@ -261,10 +443,10 @@ pub fn eval_positional(
       // order among equals), the null positions' own indices placed per
       // `nulls_last` — `false` mirroring the sort kernel's nulls-first
       // default.
-      let sorted = sorted_positions(operand, descending)
+      let sorted = sorted_positions(operand, descending, valid)
       let nulls : Array[Int32] = []
       for i in 0..<n {
-        if !valid[i] {
+        if !@buffer.Bitmap::is_valid_total(valid, i) {
           nulls.push(i)
         }
       }
@@ -306,49 +488,35 @@ pub fn eval_positional(
           }
         None => ()
       }
-      let cells = operand.to_scalars()
-      let out : Array[@types.Scalar] = Array::makei(n, _ => @types.Scalar::Null)
-      // One pass in the fill's own direction (the shared traversal),
-      // carrying the nearest present value and the consecutive-null count
-      // since it — the walk a per-cell scan would redo, done once. A gap
-      // of `g` null slots fills when `g <= limit` (the nulls between the
-      // source and the target are `g`), always when there is no limit.
+      let data = operand.storage().data()
+      let out : Array[@types.Scalar] = Array::make(n, @types.Scalar::Null)
+      // One pass in the fill's own direction, carrying the nearest present
+      // value and the consecutive-null count since it — the walk a
+      // per-cell scan would redo, done once. A gap of `g` null slots fills
+      // when `g <= limit` (the nulls between the source and the target are
+      // `g`), always when there is no limit.
       let mut carried : @types.Scalar? = None
       let mut gap = 0
-      visit(n, backward, i => {
-        if valid[i] {
-          out[i] = cells[i]
-          carried = Some(cells[i])
+      for k in 0..<n {
+        let i = if backward { n - 1 - k } else { k }
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          let v = @column.scalar_of(dtype, data, i)
+          out.unsafe_set(i, v)
+          carried = Some(v)
           gap = 0
         } else {
           gap = gap + 1
           match (carried, limit) {
-            (Some(v), None) => out[i] = v
-            (Some(v), Some(k)) => if gap <= k { out[i] = v }
+            (Some(v), None) => out.unsafe_set(i, v)
+            (Some(v), Some(k)) => if gap <= k { out.unsafe_set(i, v) }
             (None, _) => ()
           }
         }
-      })
+      }
       @series.scalars_to_series(dtype, name, out)
     }
     @ir.PositionalOp::Rolling(stat, window, min_samples, center) =>
       eval_rolling(operand, valid, stat, window, min_samples, center)
-  }
-}
-
-///|
-/// Visit the `n` positions in running order — ascending, or from the end
-/// under `reverse` — applying `step` at each. The `cum_*` kernels' one
-/// shared traversal.
-fn visit(n : Int32, reverse : Bool, step : (Int32) -> Unit) -> Unit {
-  if reverse {
-    for i = n - 1; i >= 0; i = i - 1 {
-      step(i)
-    }
-  } else {
-    for i in 0..<n {
-      step(i)
-    }
   }
 }
 
@@ -358,11 +526,14 @@ fn visit(n : Int32, reverse : Bool, step : (Int32) -> Unit) -> Unit {
 /// every value — `Bool` `false < true`, `String` lexicographic),
 /// `descending` flipping it, ties broken by input index so equals keep
 /// input order and the permutation is deterministic.
-fn sorted_positions(operand : Series, descending : Bool) -> Array[Int32] {
-  let valid = operand.validity_bools()
+fn sorted_positions(
+  operand : Series,
+  descending : Bool,
+  valid : @buffer.Bitmap,
+) -> Array[Int32] {
   let positions : Array[Int32] = []
   for i in 0..<operand.len() {
-    if valid[i] {
+    if @buffer.Bitmap::is_valid_total(valid, i) {
       positions.push(i)
     }
   }
@@ -388,18 +559,45 @@ fn value_comparator(operand : Series) -> (Int32, Int32) -> Int32 {
   match operand.storage().data() {
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) => {
       // A nested column orders by the same total order its sort key reads.
-      let cells = operand.to_scalars()
-      fn(i, j) { @series.cmp_scalar_total(cells[i], cells[j]) }
+      let dtype = operand.dtype()
+      let data = operand.storage().data()
+      (i, j) => {
+        @series.cmp_scalar_total(
+          @column.scalar_of(dtype, data, i),
+          @column.scalar_of(dtype, data, j),
+        )
+      }
     }
     @column.ColumnData::I64(a) =>
-      (i, j) => if a[i] < a[j] { -1 } else if a[i] > a[j] { 1 } else { 0 }
+      (i, j) => {
+        let x = a.unsafe_get(i)
+        let y = a.unsafe_get(j)
+        if x < y {
+          -1
+        } else if x > y {
+          1
+        } else {
+          0
+        }
+      }
     @column.ColumnData::F64(a) =>
-      (i, j) => @numeric.cmp_double_total(a[i], a[j])
+      (i, j) => @numeric.cmp_double_total(a.unsafe_get(i), a.unsafe_get(j))
     @column.ColumnData::Bool(a) =>
-      (i, j) => if !a[i] && a[j] { -1 } else if a[i] && !a[j] { 1 } else { 0 }
+      (i, j) => {
+        let x = a.unsafe_get(i)
+        let y = a.unsafe_get(j)
+        if !x && y {
+          -1
+        } else if x && !y {
+          1
+        } else {
+          0
+        }
+      }
     @column.ColumnData::Utf8(a) =>
-      (i, j) => @text.compare_string_lex(a.get(i), a.get(j))
-    @column.ColumnData::Dec(a) => (i, j) => a[i].cmp_total(a[j])
+      fn(i, j) { @text.compare_string_lex(a.get(i), a.get(j)) }
+    @column.ColumnData::Dec(a) =>
+      fn(i, j) { a.unsafe_get(i).cmp_total(a.unsafe_get(j)) }
   }
 }
 

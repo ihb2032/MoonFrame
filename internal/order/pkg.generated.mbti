@@ -1,6 +1,10 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "ihb2032/MoonFrame/internal/order"
 
+import {
+  "ihb2032/MoonFrame/internal/buffer",
+}
+
 // Values
 pub fn between_bounds(Int32?, Int32?, Int32) -> (Int32, Int32)
 
@@ -9,6 +13,12 @@ pub fn clamp_take(Int32, Int32) -> Int32
 pub fn slice_len(Int32, Int32, Int32?) -> Int32
 
 pub fn slice_start(Int32, Int32) -> Int32
+
+pub fn sort_bool_indices(ArrayView[Bool], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
+
+pub fn sort_f64_indices(ArrayView[Double], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
+
+pub fn sort_i64_indices(ArrayView[Int64], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
 
 pub fn stable_mergesort_indices(Int32, (Int32, Int32) -> Int32) -> Array[Int32]
 

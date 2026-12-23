@@ -1,0 +1,16 @@
+///|
+/// One radix pass bucket stays inside the 256-entry count array.
+predicate radix_bucket_bound(bucket : Int32) {
+  0 <= bucket && bucket < 256
+}
+
+///|
+/// `next_merge_width` either doubles a width below half of `n` or reports
+/// the sentinel `0` once the run covers at least half.
+predicate merge_width_step(width : Int32, n : Int32, res : Int32) {
+  if res == 0 {
+    !(0 < width && width < n && width < n - width)
+  } else {
+    res == width * 2 && 0 < width && width < n && width < n - width
+  }
+}

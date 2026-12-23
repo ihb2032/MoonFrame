@@ -1,2 +1,11 @@
 // The package's tests are whitebox (`mergesort`'s stability pins) and assert
 // through `assert_eq` alone, so no test-only import is needed.
+import {
+  "ihb2032/MoonFrame/internal/buffer",
+}
+
+proof_enabled = true
+
+options(
+  targets: { "radix.mbt": [ "not", "js" ], "radix_js.mbt": [ "js" ] },
+)

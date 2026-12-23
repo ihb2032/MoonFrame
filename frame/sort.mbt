@@ -81,24 +81,9 @@ pub fn DataFrame::sort(
     let column = @kernel.broadcast_series(eval_expr(expr, self, scope), n)
     column.build_sort_key(descending, nulls_last)
   })
-  // Stable mergesort produces the permutation; `gather` applies it to the
+  // Stable permutation of the resolved keys; `gather` applies it to the
   // original frame. Every index in the permutation is in `[0, nrows)` by
   // construction, so `gather` cannot fail.
-  let perm = @order.stable_mergesort_indices(n, (i, j) => {
-    compare_rows(sort_keys, i, j)
-  })
+  let perm = @series.sort_keys_permutation(sort_keys, n)
   self.gather(perm)
-}
-
-///|
-/// Lexicographic comparison across the resolved keys: first key that
-/// disagrees decides. Returns -1 / 0 / 1 in the usual sense.
-fn compare_rows(keys : Array[@series.SortKey], i : Int32, j : Int32) -> Int32 {
-  for k in 0..<keys.length() {
-    let c = keys[k].compare_one_key(i, j)
-    if c != 0 {
-      return c
-    }
-  }
-  0
 }

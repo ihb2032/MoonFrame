@@ -39,6 +39,21 @@ pub fn RowTable::probe(Self, ArrayView[@series.Series], Int32) -> Int32
 pub fn RowTable::probe_with_hash(Self, ArrayView[@series.Series], Int32, UInt64) -> Int32
 pub fn RowTable::representative(Self, Int32) -> Int32
 
+pub struct StreamAgg {
+  // private fields
+}
+pub fn StreamAgg::create(@series.Series, @series.ReduceOp) -> Self?
+pub fn StreamAgg::finish(Self, Int32) -> Array[@types.Scalar]
+pub fn StreamAgg::push(Self, @series.Series, ArrayView[Int32], Int32) -> Unit
+
+pub struct StreamGroups {
+  // private fields
+}
+pub fn StreamGroups::insert_batch(Self, ArrayView[@series.Series], Int32) -> Array[Int32]
+pub fn StreamGroups::new(Int32) -> Self
+pub fn StreamGroups::ngroups(Self) -> Int32
+pub fn StreamGroups::representative_cells(Self, Int32) -> Array[@types.Scalar]
+
 // Type aliases
 
 // Traits

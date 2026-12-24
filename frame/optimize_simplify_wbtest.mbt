@@ -64,3 +64,179 @@ test "rebuild: diff and clip rebuild over their children" {
     physical_equal(k2, a),
   )
 }
+
+///|
+/// The Bool proof covers the operator tags that can only produce a Bool when
+/// they succeed, and refuses the rest — each alternative pinned so a new
+/// member or a missing guarantee surfaces here.
+test "bool_valued: the Bool-producing tags and their refusals" {
+  let a : @ir.ExprNode = @ir.ExprNode::Col("a")
+  let binops : Array[@ir.BinOp] = [
+    @ir.BinOp::Eq,
+    @ir.BinOp::Ne,
+    @ir.BinOp::Lt,
+    @ir.BinOp::Le,
+    @ir.BinOp::Gt,
+    @ir.BinOp::Ge,
+    @ir.BinOp::And,
+    @ir.BinOp::Or,
+  ]
+  for op in binops {
+    assert_true(bool_valued(@ir.ExprNode::Binary(op, a, a)))
+  }
+  assert_false(bool_valued(@ir.ExprNode::Binary(@ir.BinOp::Add, a, a)))
+  let unops : Array[@ir.UnOp] = [
+    @ir.UnOp::Not,
+    @ir.UnOp::IsNull,
+    @ir.UnOp::IsNotNull,
+    @ir.UnOp::IsNan,
+    @ir.UnOp::IsNotNan,
+    @ir.UnOp::IsFinite,
+    @ir.UnOp::IsInfinite,
+  ]
+  for op in unops {
+    assert_true(bool_valued(@ir.ExprNode::Unary(op, a)))
+  }
+  assert_false(bool_valued(@ir.ExprNode::Unary(@ir.UnOp::Neg, a)))
+  let strops : Array[@ir.StrOp] = [
+    @ir.StrOp::Contains("x"),
+    @ir.StrOp::StartsWith("x"),
+    @ir.StrOp::EndsWith("x"),
+    @ir.StrOp::ContainsRegex("x"),
+  ]
+  for op in strops {
+    assert_true(bool_valued(@ir.ExprNode::Str(op, a)))
+  }
+  assert_false(bool_valued(@ir.ExprNode::Str(@ir.StrOp::LenBytes, a)))
+  assert_true(bool_valued(@ir.ExprNode::IsIn(a, [@types.Scalar::Int(1)])))
+  assert_true(
+    bool_valued(@ir.ExprNode::IsBetween(a, a, a, @types.ClosedInterval::Both)),
+  )
+  let cmp : @ir.ExprNode = @ir.ExprNode::Binary(@ir.BinOp::Gt, a, a)
+  assert_true(bool_valued(@ir.ExprNode::Alias(cmp, "flag")))
+  assert_false(bool_valued(@ir.ExprNode::Alias(a, "flag")))
+  assert_false(bool_valued(a))
+  assert_false(bool_valued(@ir.ExprNode::Lit(@types.Scalar::Int(1))))
+}
+
+///|
+/// Every algebraic rule and both sides of its guard, pinned directly at the
+/// node level so the rewrite table cannot drift without a failure here.
+test "simplify_algebraic: identities and their guards" {
+  let col_a : @ir.ExprNode = @ir.ExprNode::Col("a")
+  let int_lit : @ir.ExprNode = @ir.ExprNode::Lit(@types.Scalar::Int(1))
+  let true_lit : @ir.ExprNode = @ir.ExprNode::Lit(@types.Scalar::Bool(true))
+  let false_lit : @ir.ExprNode = @ir.ExprNode::Lit(@types.Scalar::Bool(false))
+  let cmp : @ir.ExprNode = @ir.ExprNode::Binary(@ir.BinOp::Gt, col_a, int_lit)
+  // Redundant aliases: Col(name) aliased to name, and a same-name alias
+  // over an alias.
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Alias(col_a, "a"))
+    is Some(@ir.ExprNode::Col(name)) &&
+    name == "a",
+  )
+  assert_true(simplify_algebraic(@ir.ExprNode::Alias(col_a, "b")) is None)
+  let inner_alias = @ir.ExprNode::Alias(cmp, "flag")
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Alias(inner_alias, "flag")) is Some(n) &&
+    physical_equal(n, inner_alias),
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Alias(@ir.ExprNode::Alias(cmp, "m"), "n"))
+    is None,
+  )
+  assert_true(simplify_algebraic(@ir.ExprNode::Alias(int_lit, "x")) is None)
+  // Double negation and the validity-probe complements.
+  assert_true(
+    simplify_algebraic(
+      @ir.ExprNode::Unary(
+        @ir.UnOp::Not,
+        @ir.ExprNode::Unary(@ir.UnOp::Not, cmp),
+      ),
+    )
+    is Some(n) &&
+    physical_equal(n, cmp),
+  )
+  assert_true(
+    simplify_algebraic(
+      @ir.ExprNode::Unary(
+        @ir.UnOp::Not,
+        @ir.ExprNode::Unary(@ir.UnOp::Not, col_a),
+      ),
+    )
+    is None,
+  )
+  assert_true(
+    simplify_algebraic(
+      @ir.ExprNode::Unary(
+        @ir.UnOp::Not,
+        @ir.ExprNode::Unary(@ir.UnOp::IsNull, col_a),
+      ),
+    )
+    is Some(@ir.ExprNode::Unary(@ir.UnOp::IsNotNull, n)) &&
+    physical_equal(n, col_a),
+  )
+  assert_true(
+    simplify_algebraic(
+      @ir.ExprNode::Unary(
+        @ir.UnOp::Not,
+        @ir.ExprNode::Unary(@ir.UnOp::IsNotNull, col_a),
+      ),
+    )
+    is Some(@ir.ExprNode::Unary(@ir.UnOp::IsNull, n)) &&
+    physical_equal(n, col_a),
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Unary(@ir.UnOp::Not, col_a)) is None,
+  )
+  // And / Or neutral literals on either side, with and without the proof.
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::And, true_lit, cmp))
+    is Some(n) &&
+    physical_equal(n, cmp),
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::And, true_lit, col_a))
+    is None,
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::And, cmp, true_lit))
+    is Some(n) &&
+    physical_equal(n, cmp),
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::And, col_a, true_lit))
+    is None,
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::And, false_lit, cmp))
+    is None,
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::Or, false_lit, cmp))
+    is Some(n) &&
+    physical_equal(n, cmp),
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::Or, false_lit, col_a))
+    is None,
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::Or, cmp, false_lit))
+    is Some(n) &&
+    physical_equal(n, cmp),
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::Or, col_a, false_lit))
+    is None,
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::Or, true_lit, cmp))
+    is None,
+  )
+  // Any other node passes through untouched.
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::Add, col_a, int_lit))
+    is None,
+  )
+}

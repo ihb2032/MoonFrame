@@ -332,8 +332,16 @@ test "a source coarser than the morsel cap answers in windows" {
       None => break
     }
   }
-  // 70_000 rows over the 65_536 cap: a full morsel and the remainder.
-  assert_eq(heights, [65_536, 4_464])
+  // The source answers in its two morsels (65_536 + 4_464), and the
+  // trailing Flow run splits each morsel into L1/L2 micro-batches of 4_096
+  // rows: 65_536 becomes 16 full micro-batches and 4_464 becomes one full
+  // micro-batch plus the 368-row tail.
+  let expected : Array[Int32] = []
+  for _ in 0..<17 {
+    expected.push(4_096)
+  }
+  expected.push(368)
+  assert_eq(heights, expected)
   match stacked {
     Some(acc) => {
       assert_eq(acc.shape(), lf.collect().shape())

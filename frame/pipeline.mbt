@@ -1,16 +1,19 @@
 // The morsel pipeline — the physical execution layer between the
 // optimized `LogicalPlan` and the eager verbs. A plan becomes a *source*
 // of batches (a scan's cursor, an in-memory frame, or a join's merged
-// output) plus a spine of *spans*: a `Flow` span applies its verbs to
-// each batch independently (the row-local stages — a filter keeps the
-// rows its predicate keeps, wherever the batch boundaries fall), and a
-// `Block` span drains what reaches it into one frame, applies its verbs
-// there, and re-emits the frame as a single batch (the row-global
-// stages — a sort or an aggregation reads every row before it answers
-// any). The executor's contract is the interpreter's: the collected
-// frame, and the first `DataError` a failing plan raises, are exactly
-// what the node-by-node execution produces — batch boundaries change
-// where memory is spent, never which rows collect or which error wins.
+// output) plus a spine of *spans*: a `Flow` span applies its fused,
+// row-local verbs to each cache-sized micro-batch independently (consecutive
+// filters share one row selection, and the row-local stages keep the rows
+// their predicates keep wherever the batch boundaries fall), a `Block` span
+// drains what reaches it into one frame, applies its verbs there, and
+// re-emits the frame as a single batch (the row-global stages — a sort or
+// an aggregation reads every row before it answers any), and a `StreamAgg`
+// span folds a flow run's batches straight into incremental grouping and
+// composable aggregation state, emitting the aggregated frame once at the
+// drain. The executor's contract is the interpreter's: the collected
+// frame, and the first `DataError` a failing plan raises, are exactly what
+// the node-by-node execution produces — batch boundaries change where
+// memory is spent, never which rows collect or which error wins.
 //
 // The spans are shaped for the parallel executor the platform does not
 // offer yet: every `Flow` verb is a total function over its batch alone
@@ -40,18 +43,47 @@ priv struct StateMorph {
 }
 
 ///|
+/// One verb of a fused row-local flow run. The structured shapes let the
+/// run narrow one shared row selection across filters and evaluate a
+/// selection over the surviving scope directly; `Opaque` is the fallback
+/// for the remaining flow verbs and materialises the current selection
+/// before running its compiled morph.
+priv enum FlowStep {
+  Filter(Array[ExprProgram])
+  Select(Array[@expr.Expr], ExprProgram)
+  WithColumns(Array[@expr.Expr], ExprProgram)
+  Drop(Array[@expr.Expr])
+  Rename(Array[(String, String)])
+  Opaque(Morph)
+}
+
+///|
+/// The aggregation a `StreamAgg` span computes in place over its input
+/// batches: an explicit `group_by(keys).agg(exprs)` or the every-non-key
+/// convenience (`AggregateAll`) whose expression list is expanded from the
+/// first batch's schema.
+priv enum StreamAggPlan {
+  Explicit(Array[@expr.Expr], Array[@expr.Expr])
+  All(Array[@expr.Expr], LazyAggAll)
+}
+
+///|
 /// One stretch of the spine. `Flow` runs its stateless verbs on each
-/// batch as it passes; `StateFlow` runs its positional verbs the same
+/// batch as it passes — in cache-sized micro-batches, over one shared row
+/// selection; `StateFlow` runs its positional verbs the same
 /// way, each carrying its own place across the boundaries and flushing
 /// its tail at the drain; `Block` runs its verbs on the whole frame the
 /// stretch's input drains to, and the frame re-enters the pipeline as
-/// one batch. Two spans of the same kind never sit adjacent — the
+/// one batch; `StreamAgg` consumes every input batch into incremental
+/// grouping and aggregation state and answers the aggregated frame once at
+/// the drain. Two spans of the same kind never sit adjacent — the
 /// builder folds runs of same-kind verbs into one span, so a chain of
 /// blocking verbs materialises once, not once per verb.
 priv enum Span {
-  Flow(Array[Morph])
+  Flow(Array[FlowStep])
   StateFlow(Array[StateMorph])
   Block(Array[Morph])
+  StreamAgg(StreamAggPlan)
 }
 
 ///|
@@ -315,28 +347,33 @@ fn window_morph(op : FrameOp) -> StateMorph {
 }
 
 ///|
-/// Build one pipeline morph, precompiling the expression program of the
-/// row-local expression verbs once so every batch of a Flow span reuses the
-/// same compiled program (and its common-subexpression table).
+/// Build one pipeline morph from a frame operation — the `Block` span's
+/// deferred execution and the `Opaque` flow steps' fallback. The frame
+/// operations run on one whole frame or on an already-materialised selection
+/// frame, so they delegate to the eager verb applying the same operation.
 fn frame_op_morph(op : FrameOp) -> Morph {
+  Morph(df => apply_frame_op(df, op))
+}
+
+///|
+/// Compile one row-local flow verb into its fused execution step: filters
+/// carry one compiled program per predicate, a selection or derived-column
+/// list carries its compiled program, metadata verbs keep their payload for
+/// the shared executor, and the remaining flow verbs keep their morph.
+fn flow_step(op : FrameOp) -> FlowStep {
   match op {
-    Filter(predicates) =>
-      if predicates.length() == 1 {
-        let program = compile_program([predicates[0]])
-        Morph(df => df.filter_with_program(program))
-      } else {
-        let programs = predicates.map(p => compile_program([p]))
-        Morph(df => df.filter_with_programs(programs))
-      }
+    Filter(predicates) => Filter(predicates.map(p => compile_program([p])))
     Select(exprs) => {
       let program = compile_program(exprs)
-      Morph(df => df.select_with_program(exprs, program))
+      Select(exprs, program)
     }
     WithColumns(exprs) => {
       let program = compile_program(exprs)
-      Morph(df => df.with_columns_with_program(exprs, program))
+      WithColumns(exprs, program)
     }
-    _ => Morph(df => apply_frame_op(df, op))
+    Drop(exprs) => Drop(exprs)
+    Rename(pairs) => Rename(pairs)
+    _ => Opaque(frame_op_morph(op))
   }
 }
 
@@ -380,7 +417,7 @@ fn LogicalPlan::build_pipeline(
         let tail = below.spans.get(below.spans.length() - 1)
         let joined = match (kind, tail) {
           (Flowing, Some(Flow(runs))) => {
-            runs.push(frame_op_morph(op))
+            runs.push(flow_step(op))
             true
           }
           (Windowed, Some(StateFlow(runs))) => {
@@ -395,7 +432,7 @@ fn LogicalPlan::build_pipeline(
         }
         if !joined {
           match kind {
-            Flowing => below.spans.push(Flow([frame_op_morph(op)]))
+            Flowing => below.spans.push(Flow([flow_step(op)]))
             Windowed => below.spans.push(StateFlow([window_morph(op)]))
             Blocking => below.spans.push(Block([frame_op_morph(op)]))
           }
@@ -404,12 +441,20 @@ fn LogicalPlan::build_pipeline(
       }
       Aggregate(input, keys, exprs) => {
         let below = memo_result(memo, input)
-        below.spans.push(Block([Morph(df => df.group_by(keys).agg(exprs))]))
+        if stream_aggregate_eligible(below, keys) {
+          below.spans.push(StreamAgg(Explicit(keys, exprs)))
+        } else {
+          below.spans.push(Block([Morph(df => df.group_by(keys).agg(exprs))]))
+        }
         below
       }
       AggregateAll(input, keys, op) => {
         let below = memo_result(memo, input)
-        below.spans.push(Block([Morph(df => agg_all_frame(df, keys, op))]))
+        if stream_agg_all_eligible(below, keys, op) {
+          below.spans.push(StreamAgg(All(keys, op)))
+        } else {
+          below.spans.push(Block([Morph(df => agg_all_frame(df, keys, op))]))
+        }
         below
       }
       Join(left, right, options) => {
@@ -452,6 +497,15 @@ fn LogicalPlan::build_pipeline(
 const MORSEL_ROWS : Int32 = 65_536
 
 ///|
+/// The row cap a `Flow` run's micro-batches stay within — sized so one
+/// column of 8-byte cells occupies 32 KB, keeping a flow run's working set
+/// in L1/L2 cache while the source morsel cap above amortises IO. A source
+/// batch wider than this is sliced into micro-batches before the run's
+/// verbs apply; the boundary carries no semantic meaning because every
+/// flow verb is row-local.
+const FLOW_MICRO_BATCH_ROWS : Int32 = 4096
+
+///|
 /// Run the pipeline: open the source, walk the spine — a `Flow` span
 /// wraps the cursor so its verbs ride each batch in flight, a `Block`
 /// span drains what has flowed, runs its verbs on the whole frame, and
@@ -467,8 +521,10 @@ fn Pipeline::run(self : Pipeline) -> DataFrame raise @types.DataError {
 
 ///|
 /// Walk one span: a `Flow` wraps the cursor so its verbs ride each
-/// batch in flight; a `Block` drains what has flowed, runs its verbs on
-/// the whole frame, and re-emits the frame as a single batch.
+/// micro-batch in flight; a `Block` drains what has flowed, runs its verbs
+/// on the whole frame, and re-emits the frame as a single batch; a
+/// `StreamAgg` folds every input batch into incremental grouping and
+/// aggregation state and re-emits the aggregated frame as a single batch.
 fn walk_span(
   cursor : @scan.BatchCursor,
   span : Span,
@@ -484,6 +540,7 @@ fn walk_span(
       }
       single_source(frame)()
     }
+    StreamAgg(plan) => single_source(run_stream_agg(cursor, plan))()
   }
 }
 
@@ -581,10 +638,11 @@ pub fn BatchStream::next(
 fn Pipeline::into_stream(self : Pipeline) -> BatchStream {
   // The walk's place: the current batch source (opened at the first
   // pull — construction reads nothing, like every `LazyFrame` builder)
-  // and the next span to walk. A trailing flow stays unwalked: each
-  // pull wraps the same cursor in the same span, and wrapping is
-  // stateless — the underlying cursor's own position is the only state.
+  // and the next span to walk. A trailing flow stays unwalked: its mapped
+  // cursor (micro-batching state included) is opened once and reused by
+  // every pull, reading from the opened source at its own position.
   let cursor : Array[@scan.BatchCursor?] = [None]
+  let flow : Array[@scan.BatchCursor?] = [None]
   let at : Array[Int32] = [0]
   BatchStream::stream(() => {
     let mut cur = match cursor[0] {
@@ -607,7 +665,17 @@ fn Pipeline::into_stream(self : Pipeline) -> BatchStream {
     }
     match self.spans.get(at[0]) {
       // The trailing flow: its verbs ride the batches as they answer.
-      Some(Flow(runs)) => batch_frame(map_batches(cur, runs).next())
+      Some(Flow(runs)) => {
+        let mapped = match flow[0] {
+          Some(c) => c
+          None => {
+            let opened = map_batches(cur, runs)
+            flow[0] = Some(opened)
+            opened
+          }
+        }
+        batch_frame(mapped.next())
+      }
       // Everything else has walked (a trailing block re-emitted its one
       // batch), so the batches that answer are the walked cursor's own.
       _ => batch_frame(cur.next())
@@ -644,27 +712,107 @@ fn single_source(
 
 ///|
 /// The flowing half of a `Flow` span: a cursor whose batches are the
-/// underlying cursor's, each run through the span's verbs on its way
-/// out. The verbs are total per batch by `op_span_kind`'s own gates, so the
-/// first error surfaces on the first batch that carries it — the
-/// interpreter's first error, in the interpreter's order.
+/// underlying cursor's, micro-batched to cache-sized chunks and each run
+/// through the span's fused verbs on its way out. The verbs are total per
+/// batch by `op_span_kind`'s own gates, so the first error surfaces on the
+/// first micro-batch that carries it — the interpreter's first error, in
+/// the interpreter's order.
 fn map_batches(
   cursor : @scan.BatchCursor,
-  runs : Array[Morph],
+  runs : Array[FlowStep],
 ) -> @scan.BatchCursor {
+  let source = cursor.capped(FLOW_MICRO_BATCH_ROWS)
   @scan.BatchCursor::cursor(() => {
-    match cursor.next() {
+    match source.next() {
       None => None
       Some(batch) => {
-        let mut frame = DataFrame::from_parts(batch.columns(), batch.height())
-        for run in runs {
-          let Morph(f) = run
-          frame = f(frame)
-        }
-        Some(@scan.ScanBatch::batch(frame.column_series(), frame.nrows()))
+        let frame = DataFrame::from_parts(batch.columns(), batch.height())
+        let out = run_flow_frame(frame, runs)
+        Some(@scan.ScanBatch::batch(out.column_series(), out.nrows()))
       }
     }
   })
+}
+
+///|
+/// Run one micro-batch through a fused flow run. The run keeps the current
+/// column frame and one shared row selection (`scope`, ascending row
+/// indices into that frame): filters narrow the selection without
+/// materialising an intermediate frame, a selection evaluates its compiled
+/// expressions directly over the surviving scope, a derived-columns list or
+/// an opaque verb materialises the surviving rows once, and metadata verbs
+/// (`Drop` / `Rename`) reshape the column frame in place. The final gather
+/// emits the surviving rows, or returns the frame unchanged when the
+/// selection covers every row.
+fn run_flow_frame(
+  frame : DataFrame,
+  steps : Array[FlowStep],
+) -> DataFrame raise @types.DataError {
+  let mut base = frame
+  let mut scope = identity_scope(base.nrows())
+  for step in steps {
+    match step {
+      Filter(programs) => scope = narrow_by_programs(base, scope, programs)
+      Select(exprs, program) => {
+        base = select_scoped(base, scope, exprs, program)
+        scope = identity_scope(base.nrows())
+      }
+      WithColumns(exprs, program) => {
+        base = base.gather(scope).with_columns_with_program(exprs, program)
+        scope = identity_scope(base.nrows())
+      }
+      Drop(exprs) => base = base.drop(exprs)
+      Rename(pairs) => base = base.rename(pairs)
+      Opaque(morph) => {
+        let Morph(f) = morph
+        base = f(base.gather(scope))
+        scope = identity_scope(base.nrows())
+      }
+    }
+  }
+  base.gather(scope)
+}
+
+///|
+/// Evaluate a row-local selection over the surviving `scope` of `source`
+/// and build its projected frame directly — the flow run's fused selection
+/// step. The compiled program runs with `source` and `scope` as its
+/// evaluation scope, so each column reference gathers only the surviving
+/// rows it needs, and the output is the length-`scope` column set (or its
+/// length-1 broadcast rules, identical to the eager selection over the
+/// gathered frame). Name claiming and field carrying match the eager
+/// selection's order.
+fn select_scoped(
+  source : DataFrame,
+  scope : Array[Int32],
+  exprs : Array[@expr.Expr],
+  program : ExprProgram,
+) -> DataFrame raise @types.DataError {
+  let n = scope.length()
+  let run = program.start(source, scope)
+  let evaluated : Array[Series] = []
+  let fields : Array[@types.Field] = []
+  let source_fields = source.schema.fields()
+  let seen : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
+  for i, expr in exprs {
+    let name = claim_output_name(expr, seen)
+    let column = program.value(run, i)
+    let field = source.carried_field(source_fields, expr, column, name)
+    fields.push(field)
+    evaluated.push(column.rename(name))
+  }
+  let mut height = if evaluated.is_empty() { n } else { 1 }
+  for column in evaluated {
+    if column.len() == n {
+      height = n
+    }
+  }
+  DataFrame::from_parts_with_fields(
+    evaluated.map(column => @kernel.broadcast_series(column, height)),
+    fields,
+    height,
+  )
 }
 
 ///|

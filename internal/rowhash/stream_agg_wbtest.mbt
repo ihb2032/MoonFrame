@@ -1,0 +1,380 @@
+///|
+/// Compare two scalar cell arrays exactly (float NaN equals NaN, otherwise
+/// float bits must agree so signed zeros are distinguished).
+fn cells_exact(a : Array[@types.Scalar], b : Array[@types.Scalar]) -> Bool {
+  if a.length() != b.length() {
+    return false
+  }
+  for i in 0..<a.length() {
+    let same = match (a[i], b[i]) {
+      (@types.Scalar::Null, @types.Scalar::Null) => true
+      (@types.Scalar::Int(x), @types.Scalar::Int(y)) => x == y
+      (@types.Scalar::Float(x), @types.Scalar::Float(y)) =>
+        if x.is_nan() {
+          y.is_nan()
+        } else {
+          x.reinterpret_as_uint64() == y.reinterpret_as_uint64()
+        }
+      (@types.Scalar::Bool(x), @types.Scalar::Bool(y)) => x == y
+      (@types.Scalar::String(x), @types.Scalar::String(y)) => x == y
+      (@types.Scalar::Decimal(x), @types.Scalar::Decimal(y)) =>
+        decimal_key_equal(x, y)
+      _ => false
+    }
+    if !same {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn nan() -> Double {
+  0.0 / 0.0
+}
+
+///|
+/// Feed `value` through `StreamAgg` in chunks alongside a key column and
+/// compare the drained cells with the whole-frame `stream_aggregate` oracle
+/// over a `RowTable` built over the same key column.
+fn check_stream_agg(
+  keys : @series.Series,
+  value : @series.Series,
+  op : @series.ReduceOp,
+) -> Unit raise {
+  let n = value.len()
+  let table = RowTable::build([keys], n)
+  let oracle = match stream_aggregate(value, table, op) {
+    Some(cells) => cells
+    None => fail("oracle unexpectedly declined")
+  }
+  let groups = StreamGroups::new(1)
+  let acc = match StreamAgg::create(value, op) {
+    Some(acc) => acc
+    None => fail("stream state unexpectedly declined")
+  }
+  // Split into chunks at irregular boundaries so groups span batches.
+  let cuts : Array[Int32] = [0, 2, 3, 6, 9, n]
+  for c in 0..<(cuts.length() - 1) {
+    let start = cuts[c]
+    if start >= n {
+      continue
+    }
+    let end = if cuts[c + 1] < n { cuts[c + 1] } else { n }
+    let len = end - start
+    let chunk_keys = keys.slice_series(start, len)
+    let chunk_value = value.slice_series(start, len)
+    let gids = groups.insert_batch([chunk_keys], len)
+    acc.push(chunk_value, gids, groups.ngroups())
+  }
+  assert_eq(groups.ngroups(), table.ngroups())
+  assert_true(cells_exact(acc.finish(groups.ngroups()), oracle))
+}
+
+///|
+test "StreamGroups assigns the RowTable group ids across arbitrary batches" {
+  // Multi-column keys with a null, folded floats (+0 / -0 / NaN payloads)
+  // and repeated strings crossing batch boundaries.
+  let ki = @series.Series::from_int_options("i", [
+    Some(1L),
+    None,
+    Some(2L),
+    Some(1L),
+    None,
+    Some(3L),
+    Some(2L),
+    Some(1L),
+    Some(3L),
+  ])
+  let kf = @series.Series::from_float_options("f", [
+    Some(0.0),
+    Some(1.0),
+    Some(-0.0),
+    Some(0.0),
+    Some(1.0),
+    Some(nan()),
+    Some(nan()),
+    Some(-0.0),
+    None,
+  ])
+  let ks = @series.Series::from_string_options("s", [
+    Some("a"),
+    Some("b"),
+    Some("a"),
+    None,
+    Some("b"),
+    Some("c"),
+    Some("a"),
+    Some("a"),
+    Some("c"),
+  ])
+  let keys : Array[@series.Series] = [ki, kf, ks]
+  let full = RowTable::build(keys, 9)
+  let groups = StreamGroups::new(3)
+  let cuts : Array[Int32] = [0, 2, 5, 5, 7, 9]
+  for c in 0..<(cuts.length() - 1) {
+    let start = cuts[c]
+    let len = cuts[c + 1] - start
+    if len == 0 {
+      assert_true(groups.insert_batch([], 0).is_empty())
+      continue
+    }
+    let slice : Array[@series.Series] = []
+    for key in keys {
+      slice.push(key.slice_series(start, len))
+    }
+    let gids = groups.insert_batch(slice, len)
+    for i in 0..<len {
+      assert_eq(gids[i], full.group_of_rows()[start + i])
+    }
+  }
+  assert_eq(groups.ngroups(), full.ngroups())
+  // Representative cells match the full table's representative row cells
+  // under the canonical key equality.
+  for key_index, key in keys {
+    let cells = groups.representative_cells(key_index)
+    for gi in 0..<groups.ngroups() {
+      let rep = full.representative(gi)
+      assert_true(
+        scalar_key_equal(
+          cells[gi],
+          @column.storage_get_total(key.storage(), rep),
+        ),
+      )
+    }
+  }
+}
+
+///|
+test "StreamGroups grows across many groups and groups keyless rows together" {
+  // More distinct keys than the initial capacity's 2/3 load forces several
+  // rehashes; the direct ids still follow first appearance.
+  let distinct : Array[Int64] = []
+  for i in 0..<60 {
+    distinct.push(i.to_int64())
+  }
+  let keys = @series.Series::from_ints("k", distinct)
+  let groups = StreamGroups::new(1)
+  let first = groups.insert_batch([keys.slice_series(0, 30)], 30)
+  let second = groups.insert_batch([keys.slice_series(30, 30)], 30)
+  assert_eq(groups.ngroups(), 60)
+  for i in 0..<30 {
+    assert_eq(first[i], i)
+    assert_eq(second[i], i + 30)
+  }
+  // Negative row counts clamp to zero rows.
+  assert_true(groups.insert_batch([keys], -3).is_empty())
+
+  // A keyless grouping puts every non-empty batch in group zero.
+  let keyless = StreamGroups::new(0)
+  assert_true(keyless.insert_batch([], 0).is_empty())
+  assert_eq(keyless.ngroups(), 0)
+  let gids = keyless.insert_batch([], 4)
+  assert_eq(gids, [0, 0, 0, 0])
+  assert_eq(keyless.ngroups(), 1)
+  assert_eq(keyless.insert_batch([], 2), [0, 0])
+  assert_eq(keyless.ngroups(), 1)
+}
+
+///|
+test "StreamAgg agrees with the whole-frame oracle for every composable op" {
+  let keys = @series.Series::from_ints("k", [1L, 1L, 1L, 2L, 2L, 2L, 3L, 3L, 4L])
+  let ints = @series.Series::from_int_options("v", [
+    Some(4L),
+    None,
+    Some(-2L),
+    Some(7L),
+    Some(5L),
+    Some(1L),
+    None,
+    None,
+    Some(0L),
+  ])
+  let floats = @series.Series::from_float_options("v", [
+    Some(1.5),
+    None,
+    Some(2.5),
+    Some(0.0),
+    Some(-0.0),
+    Some(nan()),
+    None,
+    None,
+    Some(-3.25),
+  ])
+  let decs = @series.Series::from_decimals("v", [
+    Some(dec_of("1.5")),
+    None,
+    Some(dec_of("2.25")),
+    Some(@types.Dec128::nan()),
+    Some(dec_of("0.5")),
+    Some(dec_of("1.5")),
+    None,
+    None,
+    Some(dec_of("-1")),
+  ])
+  let bools = @series.Series::from_bool_options("v", [
+    Some(true),
+    None,
+    Some(false),
+    Some(true),
+    Some(true),
+    Some(false),
+    None,
+    None,
+    Some(true),
+  ])
+  let strings = @series.Series::from_string_options("v", [
+    Some("b"),
+    None,
+    Some("a"),
+    Some("c"),
+    Some("a"),
+    Some("d"),
+    None,
+    None,
+    Some("a"),
+  ])
+  let int_ops : Array[@series.ReduceOp] = [
+    @series.ReduceOp::Count,
+    @series.ReduceOp::Sum,
+    @series.ReduceOp::Min,
+    @series.ReduceOp::Max,
+    @series.ReduceOp::Mean,
+    @series.ReduceOp::Var,
+    @series.ReduceOp::Std,
+    @series.ReduceOp::First,
+    @series.ReduceOp::Last,
+  ]
+  for op in int_ops {
+    check_stream_agg(keys, ints, op)
+    check_stream_agg(keys, floats, op)
+  }
+  let dec_ops : Array[@series.ReduceOp] = [
+    @series.ReduceOp::Count,
+    @series.ReduceOp::Sum,
+    @series.ReduceOp::Min,
+    @series.ReduceOp::Max,
+    @series.ReduceOp::First,
+    @series.ReduceOp::Last,
+  ]
+  for op in dec_ops {
+    check_stream_agg(keys, decs, op)
+  }
+  let total_ops : Array[@series.ReduceOp] = [
+    @series.ReduceOp::Count,
+    @series.ReduceOp::Min,
+    @series.ReduceOp::Max,
+    @series.ReduceOp::First,
+    @series.ReduceOp::Last,
+  ]
+  for op in total_ops {
+    check_stream_agg(keys, bools, op)
+    check_stream_agg(keys, strings, op)
+  }
+}
+
+///|
+test "StreamAgg::create declines unsupported ops and physical dtypes" {
+  let ints = @series.Series::from_ints("v", [1L, 2L, 3L, 4L, 5L, 6L])
+  let floats = @series.Series::from_floats("v", [1.0, 2.0])
+  let decs = @series.Series::from_decimals("v", [
+    Some(dec_of("1")),
+    Some(dec_of("2")),
+  ])
+  let bools = @series.Series::from_bools("v", [true, false])
+  let strings = @series.Series::from_strings("v", ["a", "b"])
+  let dates = @series.Series::from_date_options("v", [Some(1L), Some(2L)])
+  // Median / quantile / distinct / arg / mode never stream.
+  let skipped : Array[@series.ReduceOp] = [
+    @series.ReduceOp::Median,
+    @series.ReduceOp::Quantile(0.5, @series.QuantileInterpolation::Linear),
+    @series.ReduceOp::NUnique,
+    @series.ReduceOp::ArgMin,
+    @series.ReduceOp::ArgMax,
+    @series.ReduceOp::Mode,
+  ]
+  for op in skipped {
+    assert_true(StreamAgg::create(ints, op) is None)
+  }
+  // Mean / variance / std refuse decimal, temporal and non-numeric columns.
+  let numeric_ops : Array[@series.ReduceOp] = [
+    @series.ReduceOp::Mean,
+    @series.ReduceOp::Var,
+    @series.ReduceOp::Std,
+  ]
+  for op in numeric_ops {
+    assert_true(StreamAgg::create(ints, op) is Some(_))
+    assert_true(StreamAgg::create(floats, op) is Some(_))
+    assert_true(StreamAgg::create(decs, op) is None)
+    assert_true(StreamAgg::create(bools, op) is None)
+    assert_true(StreamAgg::create(strings, op) is None)
+    assert_true(StreamAgg::create(dates, op) is None)
+  }
+  // Sum streams Int / Float / Decimal only.
+  assert_true(StreamAgg::create(decs, @series.ReduceOp::Sum) is Some(_))
+  assert_true(StreamAgg::create(bools, @series.ReduceOp::Sum) is None)
+  assert_true(StreamAgg::create(strings, @series.ReduceOp::Sum) is None)
+  assert_true(StreamAgg::create(dates, @series.ReduceOp::Sum) is None)
+  // Temporal riders stream their order / total / positional ops.
+  assert_true(StreamAgg::create(dates, @series.ReduceOp::Min) is Some(_))
+  assert_true(StreamAgg::create(dates, @series.ReduceOp::Max) is Some(_))
+  assert_true(StreamAgg::create(dates, @series.ReduceOp::Count) is Some(_))
+  assert_true(StreamAgg::create(dates, @series.ReduceOp::First) is Some(_))
+  assert_true(StreamAgg::create(dates, @series.ReduceOp::Last) is Some(_))
+}
+
+///|
+test "StreamAgg variance rescue and scalar helpers cover their edge branches" {
+  // Huge finite opposite values make the second Welford update overflow:
+  // the finite-only saturation rescue reports +inf rather than a negative
+  // variance / NaN.
+  let keys = @series.Series::from_ints("k", [1L, 1L])
+  let huge = @series.Series::from_floats("v", [1.0e308, -1.0e308])
+  let groups = StreamGroups::new(1)
+  let gids = groups.insert_batch([keys], 2)
+  let var_acc = match StreamAgg::create(huge, @series.ReduceOp::Var) {
+    Some(a) => a
+    None => fail("var state expected")
+  }
+  var_acc.push(huge, gids, groups.ngroups())
+  let var_cells = var_acc.finish(groups.ngroups())
+  assert_true(var_cells[0] is @types.Scalar::Float(v) && v == @double.infinity)
+  let std_acc = match StreamAgg::create(huge, @series.ReduceOp::Std) {
+    Some(a) => a
+    None => fail("std state expected")
+  }
+  std_acc.push(huge, gids, groups.ngroups())
+  let std_cells = std_acc.finish(groups.ngroups())
+  assert_true(std_cells[0] is @types.Scalar::Float(v) && v == @double.infinity)
+  // The scalar helpers' fall-through branches: mismatched add leaves the
+  // accumulator, the NaN probe ignores non-floating cells, and the numeric
+  // reader yields None for a null cell.
+  assert_true(
+    add_scalar(@types.Scalar::Int(3L), @types.Scalar::Bool(true))
+    is @types.Scalar::Int(3L),
+  )
+  assert_true(
+    add_scalar(@types.Scalar::Bool(true), @types.Scalar::Bool(true))
+    is @types.Scalar::Bool(true),
+  )
+  assert_false(is_nan_scalar(@types.Scalar::Int(1L)))
+  assert_true(is_nan_scalar(@types.Scalar::Decimal(@types.Dec128::nan())))
+  assert_false(is_nan_scalar(@types.Scalar::Decimal(dec_of("1.0"))))
+  assert_true(numeric_double(@types.Scalar::Null) is None)
+}
+
+///|
+test "stream_cells_equal compares key tuples cell by cell" {
+  assert_true(
+    stream_cells_equal([@types.Scalar::Int(1L), @types.Scalar::Null], [
+      @types.Scalar::Int(1L),
+      @types.Scalar::Null,
+    ]),
+  )
+  assert_false(
+    stream_cells_equal([@types.Scalar::Int(1L), @types.Scalar::Null], [
+      @types.Scalar::Int(2L),
+      @types.Scalar::Null,
+    ]),
+  )
+}

@@ -139,3 +139,7 @@ internal/rowhash/row_hasher.mbt scalar_key_equal the inner catch-all is a scalar
 internal/rowhash/row_table.mbt RowTable::probe_direct probe data of another physical variant cannot match a direct I64 table and reads as absent
 internal/rowhash/row_table.mbt build_perfect non-I64 key data declines the direct table and falls back to the SwissTable
 internal/kernel/numeric.mbt mixed_decimal_float_pair the dtype guard admits only Decimal/Float mixed pairs; the wildcard is the fence for a buffer the dtype cannot ride
+internal/rowhash/stream_agg.mbt StreamAgg::create the physical-shape gate declines unsupported dtypes to the caller's whole-frame reducer fallback
+internal/rowhash/stream_agg.mbt StreamAgg::create the physical-shape gate declines unsupported dtypes to the caller's whole-frame reducer fallback
+internal/rowhash/stream_agg.mbt StreamAgg::create the physical-shape gate declines unsupported dtypes to the caller's whole-frame reducer fallback
+internal/rowhash/stream_agg.mbt StreamAgg::create the physical-shape gate declines unsupported dtypes to the caller's whole-frame reducer fallback

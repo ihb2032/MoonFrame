@@ -235,21 +235,17 @@ fn numbers_of(
   offset : Int64,
 ) -> Array[Double?] {
   let units = row_units(dict.slots)
-  let values : Array[Double?] = []
+  let values : Array[Double?] = Array::make(data.rows, None)
   for row in 0..<data.rows {
     let bits = bits_at(
       data.bytes,
       ((row.to_int64() * units + offset) * 8L).to_int(),
       dict.big_float,
     )
-    if bits == dict.sysmis {
-      values.push(None)
-    } else {
+    if bits != dict.sysmis {
       let value = bits.reinterpret_as_double()
-      if in_ranges(value, slot.ranges) {
-        values.push(None)
-      } else {
-        values.push(Some(value))
+      if !in_ranges(value, slot.ranges) {
+        values.unsafe_set(row, Some(value))
       }
     }
   }
@@ -279,15 +275,13 @@ fn floats(name : String, values : Array[Double?]) -> @series.Series {
 /// A date format's column: `Date` when every present cell is a whole
 /// number of days, `Float` with the stored numbers otherwise.
 fn date_column(name : String, values : Array[Double?]) -> @series.Series {
-  let days : Array[Int64?] = []
-  for value in values {
+  let days : Array[Int64?] = Array::make(values.length(), None)
+  for i, value in values {
     if value is Some(seconds) {
       match whole_days(seconds) {
-        Some(day) => days.push(Some(day))
+        Some(day) => days.unsafe_set(i, Some(day))
         None => return floats(name, values)
       }
-    } else {
-      days.push(None)
     }
   }
   @series.Series::from_date_options(name, days)
@@ -303,15 +297,13 @@ fn clock_column(
   values : Array[Double?],
   epoch : Int64,
 ) -> @series.Series {
-  let micros : Array[Int64?] = []
-  for value in values {
+  let micros : Array[Int64?] = Array::make(values.length(), None)
+  for i, value in values {
     if value is Some(seconds) {
       match whole_micros(seconds) {
-        Some(count) => micros.push(Some(count - epoch))
+        Some(count) => micros.unsafe_set(i, Some(count - epoch))
         None => return floats(name, values)
       }
-    } else {
-      micros.push(None)
     }
   }
   @series.Series::from_timestamp_options(name, micros)

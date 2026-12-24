@@ -997,7 +997,15 @@ fn gen_verb() -> @gen.Generator[VerbSpec] {
         ]),
       ),
     ),
-    (1, @gen.pure(VSort([(@expr.col("a"), false, true)]))),
+    (
+      1,
+      @gen.elements([
+        [(@expr.col("a"), false, true)],
+        [(@expr.col("a"), true, true)],
+        [(@expr.col("a"), false, true), (@expr.col("b"), false, true)],
+        [(@expr.col("a"), true, false)],
+      ]).map(by => VSort(by)),
+    ),
     (1, @gen.pure(VUnique)),
     (
       1,

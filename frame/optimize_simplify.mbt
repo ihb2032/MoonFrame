@@ -1,11 +1,15 @@
-// The constant-folding rule: replace a column-free subtree with the literal
-// it always evaluates to. Folding is *fold-or-keep* — the candidate subtree
-// is evaluated through the engine's own evaluator (the `evaluate_column_free`
-// seam), and only a successful evaluation replaces the subtree; a raising
-// one leaves it verbatim, so the errors a failing plan reports come from the
-// same expression at the same stage as as-built. The folded value and the
+// The simplification rule: fold a column-free subtree into the literal it
+// always evaluates to, then apply safe algebraic identities bottom-up.
+// Folding is *fold-or-keep* — the candidate subtree is evaluated through the
+// engine's own evaluator (the `evaluate_column_free` seam), and only a
+// successful evaluation replaces the subtree; a raising one leaves it
+// verbatim, so the errors a failing plan reports come from the same
+// expression at the same stage as as-built. The folded value and the
 // collected value are the same computation by construction — one evaluator,
-// one input — so this pass cannot diverge from execution.
+// one input — so the fold cannot diverge from execution. The algebraic
+// identities are value-preserving by construction too: they only drop a
+// wrapper or a neutral connective whose operand is proven `Bool`-valued, so
+// no dtype error or evaluation step disappears that the as-built tree ran.
 
 ///|
 /// One subtree's fold outcome: the (possibly rewritten) node, whether the
@@ -35,7 +39,9 @@ priv struct Folded {
 /// `MapBatches` (the closure would run at optimize time and stop running at
 /// collect — an observable change for an impure closure, and `explain`
 /// already runs the optimizer, so it would run twice). Their subtrees are
-/// left untouched as whole units. The walk rides the shared gated
+/// left untouched as whole units. Where a node is not folded to a literal
+/// (column-free or not), the safe algebraic identities (`simplify_algebraic`)
+/// then run on the rebuilt node. The walk rides the shared gated
 /// post-order fold — `fold_descends` is the opacity gate, iterative and
 /// total at any depth.
 fn fold_expr(expr : @expr.Expr) -> (@expr.Expr, Bool) {
@@ -87,12 +93,12 @@ fn fold_descends(node : @ir.ExprNode) -> Bool {
 }
 
 ///|
-/// One node's fold step: rebuild it over its (already folded) children, and
-/// when every child is now a literal, try the fold itself — the engine
-/// evaluator decides, and a raising evaluation keeps the node as rebuilt.
-/// This is the one place a *rewrite of expression content* happens anywhere
-/// in the optimizer; its license is the fold-or-keep contract on the file
-/// header (same evaluator, same input, or no change at all).
+/// One node's simplification step: rebuild it over its (already simplified)
+/// children, fold it when every child is now a literal (the engine evaluator
+/// decides, and a raising evaluation keeps the node as rebuilt), and then
+/// apply the safe algebraic identities. Its license is the fold-or-keep and
+/// Bool-proven contract on the file header. This is the one place an
+/// optimizer rule rewrites expression content.
 fn fold_node(node : @ir.ExprNode, kids : Array[Folded]) -> Folded {
   let all_lit = kids.all(k => k.lit)
   let below_changed = kids.any(k => k.changed)
@@ -123,18 +129,167 @@ fn fold_node(node : @ir.ExprNode, kids : Array[Folded]) -> Folded {
       // A null result stays a subtree: `Lit(Null)` is the one literal the
       // engine cannot materialise (no Null-dtype column backend), so
       // folding to it would turn a collectable null cell into an
-      // `Unsupported` the as-built plan never raises.
-      Some(@types.Scalar::Null) =>
-        return { node: rebuilt, lit: false, changed: below_changed, }
+      // `Unsupported` the as-built plan never raises — and the algebraic
+      // identities below only fire on Bool-proven operands, which no
+      // null-valued literal tree is.
+      Some(@types.Scalar::Null) => ()
       Some(value) =>
         return { node: @ir.ExprNode::Lit(value), lit: true, changed: true, }
-      None =>
-        // The fold raises, so the subtree stays — the error it carries must
-        // surface at collect exactly where the as-built plan reports it.
-        return { node: rebuilt, lit: false, changed: below_changed, }
+      // The fold raises, so the subtree stays — the error it carries must
+      // surface at collect exactly where the as-built plan reports it.
+      None => ()
     }
   }
+  match simplify_algebraic(rebuilt) {
+    Some(simplified) =>
+      return {
+        node: simplified,
+        lit: simplified is @ir.ExprNode::Lit(_),
+        changed: true,
+      }
+    None => ()
+  }
   { node: rebuilt, lit: false, changed: below_changed, }
+}
+
+///|
+/// The Bool value a literal node carries, when the node is a Bool literal —
+/// how the algebraic rules spot the neutral connectives' operands.
+fn bool_literal_value(node : @ir.ExprNode) -> Bool? {
+  if node is @ir.ExprNode::Lit(@types.Scalar::Bool(value)) {
+    Some(value)
+  } else {
+    None
+  }
+}
+
+///|
+/// Whether the node's evaluation, whenever it completes without raising,
+/// produces a `Bool` result — the proof the algebraic rules need before
+/// dropping a negation or a neutral connective, since rewriting a non-Bool
+/// operand would delete the dtype error the as-built tree raises. The
+/// result-dtype guarantees cover the six comparisons, the two connectives,
+/// negation and the validity / value probes, the four Bool-valued string
+/// predicates, the membership and range probes, and an `Alias` of a
+/// Bool-valued operand; everything else is unproven (conservatively kept).
+fn bool_valued(node : @ir.ExprNode) -> Bool {
+  match node {
+    @ir.ExprNode::Binary(op, _, _) =>
+      match op {
+        @ir.BinOp::Eq
+        | @ir.BinOp::Ne
+        | @ir.BinOp::Lt
+        | @ir.BinOp::Le
+        | @ir.BinOp::Gt
+        | @ir.BinOp::Ge
+        | @ir.BinOp::And
+        | @ir.BinOp::Or => true
+        _ => false
+      }
+    @ir.ExprNode::Unary(op, _) =>
+      match op {
+        @ir.UnOp::Not
+        | @ir.UnOp::IsNull
+        | @ir.UnOp::IsNotNull
+        | @ir.UnOp::IsNan
+        | @ir.UnOp::IsNotNan
+        | @ir.UnOp::IsFinite
+        | @ir.UnOp::IsInfinite => true
+        _ => false
+      }
+    @ir.ExprNode::Str(op, _) =>
+      match op {
+        @ir.StrOp::Contains(_)
+        | @ir.StrOp::StartsWith(_)
+        | @ir.StrOp::EndsWith(_)
+        | @ir.StrOp::ContainsRegex(_) => true
+        _ => false
+      }
+    @ir.ExprNode::IsIn(_, _) | @ir.ExprNode::IsBetween(_, _, _, _) => true
+    @ir.ExprNode::Alias(inner, _) => bool_valued(inner)
+    _ => false
+  }
+}
+
+///|
+/// The safe algebraic identities, applied after the constant fold:
+/// - a redundant alias — `Alias(Col(name), name)` or a same-name alias over
+///   an alias — neither renames nor computes anything, so the wrapper drops;
+/// - `Not(Not(x))` over a Bool-valued operand is `x` (Kleene negation is an
+///   involution), and the Bool proof keeps the inner negation's dtype check
+///   from disappearing;
+/// - `Not(IsNull(x))` / `Not(IsNotNull(x))` are `IsNotNull(x)` / `IsNull(x)`
+///   — the validity probes are exact complements and total on every dtype;
+/// - a `true` literal on either side of `And` (a `false` literal of `Or`)
+///   leaves a Bool-valued other operand unchanged.
+/// Each rewrite returns the replacement node, or `None` to keep the node.
+fn simplify_algebraic(node : @ir.ExprNode) -> @ir.ExprNode? {
+  match node {
+    @ir.ExprNode::Alias(inner, name) =>
+      match inner {
+        @ir.ExprNode::Col(column) =>
+          if column == name {
+            Some(inner)
+          } else {
+            None
+          }
+        @ir.ExprNode::Alias(_, inner_name) =>
+          if inner_name == name {
+            Some(inner)
+          } else {
+            None
+          }
+        _ => None
+      }
+    @ir.ExprNode::Unary(@ir.UnOp::Not, inner) =>
+      match inner {
+        @ir.ExprNode::Unary(@ir.UnOp::IsNull, operand) =>
+          Some(@ir.ExprNode::Unary(@ir.UnOp::IsNotNull, operand))
+        @ir.ExprNode::Unary(@ir.UnOp::IsNotNull, operand) =>
+          Some(@ir.ExprNode::Unary(@ir.UnOp::IsNull, operand))
+        @ir.ExprNode::Unary(@ir.UnOp::Not, operand) =>
+          if bool_valued(operand) {
+            Some(operand)
+          } else {
+            None
+          }
+        _ => None
+      }
+    @ir.ExprNode::Binary(@ir.BinOp::And, left, right) =>
+      simplify_and(left, right)
+    @ir.ExprNode::Binary(@ir.BinOp::Or, left, right) => simplify_or(left, right)
+    _ => None
+  }
+}
+
+///|
+/// The `And` identity: `true` on either side of a Bool-valued operand is
+/// neutral under Kleene conjunction (the three-valued truth table agrees
+/// with the operand on null as well as on true / false). Any other literal
+/// or an unproven operand stays.
+fn simplify_and(left : @ir.ExprNode, right : @ir.ExprNode) -> @ir.ExprNode? {
+  match bool_literal_value(left) {
+    Some(true) => if bool_valued(right) { Some(right) } else { None }
+    _ =>
+      match bool_literal_value(right) {
+        Some(true) => if bool_valued(left) { Some(left) } else { None }
+        _ => None
+      }
+  }
+}
+
+///|
+/// The `Or` identity: `false` on either side of a Bool-valued operand is
+/// neutral under Kleene disjunction, `simplify_and`'s dual.
+fn simplify_or(left : @ir.ExprNode, right : @ir.ExprNode) -> @ir.ExprNode? {
+  match bool_literal_value(left) {
+    Some(false) => if bool_valued(right) { Some(right) } else { None }
+    _ =>
+      match bool_literal_value(right) {
+        Some(false) => if bool_valued(left) { Some(left) } else { None }
+        _ => None
+      }
+  }
 }
 
 ///|
@@ -157,15 +312,16 @@ fn fold_list(exprs : Array[@expr.Expr]) -> (Array[@expr.Expr], Bool) {
 }
 
 ///|
-/// The folding rule over a plan: every expression a stage carries — a
-/// filter's predicate, a selection's or `with_columns` list, a sort's or
-/// top-k keys, an aggregate's keys and aggregations — has its column-free
-/// subtrees folded. Node order and stage shape are untouched, so the
-/// push-down passes' placement decisions survive verbatim; only expression
-/// content moves, under the fold-or-keep contract. Join expressions are
-/// deliberately left for a later batch (the key pairs ride inside the
-/// options record, and no query shape has asked yet). The walk is the
-/// shared post-order rebuild — total, iterative.
+/// The folding and algebraic-simplification rule over a plan: every
+/// expression a stage carries — a filter's predicates, a selection's or
+/// `with_columns` list, a sort's or top-k keys, an aggregate's keys and
+/// aggregations — has its column-free subtrees folded and its safe
+/// algebraic identities applied. Node order and stage shape are untouched,
+/// so the push-down passes' placement decisions survive verbatim; only
+/// expression content moves, under the fold-or-keep and Bool-proven
+/// contracts. Join expressions are deliberately left for a later batch (the
+/// key pairs ride inside the options record, and no query shape has asked
+/// yet). The walk is the shared post-order rebuild — total, iterative.
 fn LogicalPlan::simplify_expressions(self : LogicalPlan) -> (LogicalPlan, Bool) {
   self.rebuild_postorder(
     source => (Scan(source), false),
@@ -215,9 +371,9 @@ fn FrameOp::map_exprs(
       let (out, changed) = map_expr_list(exprs, f)
       (WithColumns(out), changed)
     }
-    Filter(predicate) => {
-      let (out, changed) = map_expr_list([predicate], f)
-      (Filter(out[0]), changed)
+    Filter(predicates) => {
+      let (out, changed) = map_expr_list(predicates, f)
+      (Filter(out), changed)
     }
     Sort(by) => {
       let mut changed = false

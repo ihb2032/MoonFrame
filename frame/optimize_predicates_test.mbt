@@ -895,15 +895,15 @@ test "stacked filters sink together and keep their order" {
     .select(projection)
     .filter(first)
     .filter(second)
-  // Both predicates cross the selection; one filter never crosses
-  // another, so the earlier one stays the deeper (first-evaluated) one.
+  // Both predicates cross the selection and fuse into one ordered filter
+  // list in evaluation order: the earlier predicate comes first and is
+  // evaluated (and errors) before the later one.
   assert_eq(
     plan.explain(optimized=true),
     "SELECT [col(qty), col(bonus)]\n" +
-    "  FILTER (col(qty) > 50)\n" +
-    "    FILTER col(bonus).is_not_null()\n" +
-    "      SELECT [col(qty), col(bonus)]\n" +
-    "        SCAN [4×3]",
+    "  FILTER col(bonus).is_not_null() AND (col(qty) > 50)\n" +
+    "    SELECT [col(qty), col(bonus)]\n" +
+    "      SCAN [4×3]",
   )
   assert_eq(plan.collect(), df.select(projection).filter(first).filter(second))
 }

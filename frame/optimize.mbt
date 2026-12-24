@@ -14,20 +14,25 @@
 /// composite provably keeps the eager rows (and refusing the fusion —
 /// leaving the floor — where it does not: a negative bound, offsets whose
 /// sum leaves `Int32`); the predicate pass then sinks `Filter` nodes so
-/// rows drop as early as possible; the projection pass last runs a
+/// rows drop as early as possible, fusing adjacent row-stable filters that
+/// stay clear of the value fence into one ordered predicate list; the
+/// projection pass last runs a
 /// required-columns analysis and narrows
 /// each scan — the in-memory `Scan` and every file source alike — to the
 /// columns its consumers provably read, so dead columns never
 /// ride through row-level work (and, for a file source, are never even
 /// parsed). The rules then run in one sweep, in table order — clustering
 /// first, merging adjacent `with_columns` stages that commute, then
-/// folding column-free expression subtrees to their literal values, and
-/// turning a sorted `Head` into its ranking selection (`TopK` / `BottomK`).
+/// folding column-free expression subtrees to their literal values and
+/// applying safe algebraic identities, and turning a sorted `Head` into
+/// its ranking selection (`TopK` / `BottomK`).
 /// The inviolable contract is the executor's own:
 /// `execute(optimize(p))` is equal to `execute(p)` for every plan that
 /// collects. No pass ever alters a user-written node's *content* (predicates,
 /// expression lists, keys stay verbatim); the predicate pass re-orders whole
-/// `Filter` nodes downward, and the projection pass narrows a scan two ways —
+/// `Filter` nodes downward and combines adjacent compatible filters into one
+/// stage carrying the same predicates in the same order, and the projection
+/// pass narrows a scan two ways —
 /// inserting a `Select` of bare column references over an in-memory `Scan`,
 /// or writing the column set into a file source's own projection field.
 ///
@@ -163,7 +168,8 @@ let optimizer_passes : Array[OptimizerPass] = [
 ///|
 /// The local rewrite rules — node- and expression-shaped rewrites the
 /// passes have placed (clustering adjacent `with_columns` stages, folding
-/// column-free subtrees to literals, and ranking a sorted head) — run in one sweep after the passes.
+/// column-free subtrees to literals and applying safe algebraic identities,
+/// and ranking a sorted head) — run in one sweep after the passes.
 /// Each entry returns its plan and whether it moved anything (the flag is
 /// for the caller's information; the sweep does not loop — see the
 /// argument in `optimize` for why one sweep reaches the joint fixed

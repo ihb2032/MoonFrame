@@ -148,7 +148,7 @@ fn FrameOp::write_frame_op_label(self : FrameOp, buf : StringBuilder) -> Unit {
   match self {
     Select(exprs) => buf <+ "SELECT \{exprs_label(exprs)}"
     WithColumns(exprs) => buf <+ "WITH_COLUMNS \{exprs_label(exprs)}"
-    Filter(predicate) => buf <+ "FILTER \{predicate.to_string()}"
+    Filter(predicates) => buf <+ "FILTER \{filter_predicates_label(predicates)}"
     Sort(by) => {
       // One `key order nulls` triple per key, in sort precedence order,
       // the key rendered through `@expr.Expr`'s `Show` (the documented
@@ -308,6 +308,19 @@ fn list_label(items : Array[String]) -> String {
 /// `[col(region), (col(revenue) * 1.1) as adj]`.
 fn exprs_label(exprs : Array[@expr.Expr]) -> String {
   list_label(exprs.map(e => e.to_string()))
+}
+
+///|
+/// A filter's predicate list: the single predicate verbatim in the
+/// documented `Show` form (`FILTER (col(qty) > 50)`), several fused
+/// predicates joined by ` AND` in evaluation order — the order they run and
+/// the order their errors surface in. A one-predicate filter renders exactly
+/// as it did before fusion existed.
+fn filter_predicates_label(predicates : Array[@expr.Expr]) -> String {
+  match predicates {
+    [predicate] => predicate.to_string()
+    _ => predicates.map(p => p.to_string()).join(" AND ")
+  }
 }
 
 ///|

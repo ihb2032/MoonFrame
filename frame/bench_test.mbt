@@ -197,3 +197,110 @@ test "star-shared vs independent csv scans @ 100k" (b : @bench.T) {
     b.keep(independent() catch { _ => fallback })
   })
 }
+
+///|
+/// A frame carrying a low-cardinality string column (64 labels) in either a
+/// short inline-sized distribution or a long common-prefix distribution, for
+/// the string-buffer deep baseline.
+fn string_dist_frame(
+  n : Int32,
+  long : Bool,
+) -> DataFrame raise @types.DataError {
+  let labels = Array::makei(n, i => {
+    let code = (i % 64).to_string()
+    if long {
+      "region-name-" + code + "-with-a-long-padding-suffix-0123456789"
+    } else {
+      "c" + code
+    }
+  })
+  let values = Array::makei(n, i => (i % 1000 * 7).to_int64())
+  DataFrame::DataFrame([
+    Series::from_strings("label", labels),
+    Series::from_ints("value", values),
+  ])
+}
+
+///|
+test "frame strings: short vs long distribution @ 100k" (b : @bench.T) {
+  let n = 100000
+  let short = string_dist_frame(n, false)
+  let long = string_dist_frame(n, true)
+  let short_target = "c7"
+  let long_target = "region-name-7-with-a-long-padding-suffix-0123456789"
+  let sum_agg = [@expr.col("value").sum()]
+  let sort_key = [(@expr.col("label"), false, true)]
+  b.bench(name="filter/string-eq/short/\{n}", () => {
+    b.keep(
+      short.filter(@expr.col("label").eq(@expr.lit_str(short_target))) catch {
+        _ => short
+      },
+    )
+  })
+  b.bench(name="filter/string-eq/long/\{n}", () => {
+    b.keep(
+      long.filter(@expr.col("label").eq(@expr.lit_str(long_target))) catch {
+        _ => long
+      },
+    )
+  })
+  b.bench(name="group_by+sum/strings-short/\{n}", () => {
+    b.keep(
+      short.group_by([@expr.col("label")]).agg(sum_agg) catch {
+        _ => short
+      },
+    )
+  })
+  b.bench(name="group_by+sum/strings-long/\{n}", () => {
+    b.keep(long.group_by([@expr.col("label")]).agg(sum_agg) catch { _ => long })
+  })
+  b.bench(name="sort/strings-short/\{n}", () => {
+    b.keep(short.sort(sort_key) catch { _ => short })
+  })
+  b.bench(name="sort/strings-long/\{n}", () => {
+    b.keep(long.sort(sort_key) catch { _ => long })
+  })
+}
+
+///|
+/// A frame whose `key` column has one unique value per row — the
+/// high-cardinality fixture for group_by / join scaling past one million
+/// distinct groups.
+fn high_card_frame(n : Int32) -> DataFrame raise @types.DataError {
+  let keys = Array::makei(n, i => i.to_int64())
+  let values = Array::makei(n, i => {
+    let x = i.to_int64()
+    (x * 2654435761L + 1013904223L) % 100000L
+  })
+  DataFrame::DataFrame([
+    Series::from_ints("key", keys),
+    Series::from_ints("value", values),
+  ])
+}
+
+///|
+/// The probe partner for the high-cardinality join benchmark: every key
+/// matches one row with a small integer rank.
+fn high_card_dim(n : Int32) -> DataFrame raise @types.DataError {
+  DataFrame::DataFrame([
+    Series::from_ints("key", Array::makei(n, i => i.to_int64())),
+    Series::from_ints("rank", Array::makei(n, i => (i % 97).to_int64())),
+  ])
+}
+
+///|
+test "frame high-cardinality (>1M groups) @ 1M" (b : @bench.T) {
+  let n = 1_048_576
+  let df = high_card_frame(n)
+  let dim = high_card_dim(n)
+  b.bench(name="group_by+sum/unique-keys/\{n}", () => {
+    b.keep(
+      df.group_by([@expr.col("key")]).agg([@expr.col("value").sum()]) catch {
+        _ => df
+      },
+    )
+  })
+  b.bench(name="join/inner/unique-keys/\{n}", () => {
+    b.keep(df.join(dim, JoinOptions::on([@expr.col("key")])) catch { _ => df })
+  })
+}

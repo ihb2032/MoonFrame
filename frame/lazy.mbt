@@ -48,7 +48,7 @@ pub fn DataFrame::to_lazy(self : DataFrame) -> LazyFrame {
 /// time — a predicate over missing columns or of a non-`Bool` type only
 /// fails when the plan is collected.
 pub fn LazyFrame::filter(self : LazyFrame, predicate : @expr.Expr) -> LazyFrame {
-  { plan: Unary(self.plan, Filter(predicate)), }
+  { plan: Unary(self.plan, Filter([predicate])), }
 }
 
 ///|

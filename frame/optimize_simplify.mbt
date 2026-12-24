@@ -215,9 +215,9 @@ fn FrameOp::map_exprs(
       let (out, changed) = map_expr_list(exprs, f)
       (WithColumns(out), changed)
     }
-    Filter(predicate) => {
-      let (out, changed) = map_expr_list([predicate], f)
-      (Filter(out[0]), changed)
+    Filter(predicates) => {
+      let (out, changed) = map_expr_list(predicates, f)
+      (Filter(out), changed)
     }
     Sort(by) => {
       let mut changed = false

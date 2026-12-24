@@ -84,11 +84,11 @@ priv enum VerbSpan {
 ///|
 fn op_span_kind(op : FrameOp) -> VerbSpan {
   match op {
-    // A filter rides the flow only when its predicate is row-stable: a
+    // A filter rides the flow only when every predicate is row-stable: a
     // scope-dependent predicate (an aggregation, a window, a positional
     // shift) has to see the whole frame, so it blocks.
-    Filter(predicate) =>
-      if row_stable(predicate.node()) {
+    Filter(predicates) =>
+      if all_row_stable(predicates) {
         Flowing
       } else {
         Blocking
@@ -320,10 +320,14 @@ fn window_morph(op : FrameOp) -> StateMorph {
 /// same compiled program (and its common-subexpression table).
 fn frame_op_morph(op : FrameOp) -> Morph {
   match op {
-    Filter(predicate) => {
-      let program = compile_program([predicate])
-      Morph(df => df.filter_with_program(program))
-    }
+    Filter(predicates) =>
+      if predicates.length() == 1 {
+        let program = compile_program([predicates[0]])
+        Morph(df => df.filter_with_program(program))
+      } else {
+        let programs = predicates.map(p => compile_program([p]))
+        Morph(df => df.filter_with_programs(programs))
+      }
     Select(exprs) => {
       let program = compile_program(exprs)
       Morph(df => df.select_with_program(exprs, program))

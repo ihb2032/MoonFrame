@@ -62,6 +62,68 @@ fn DataFrame::filter_with_program(
 }
 
 ///|
+/// Apply an ordered list of filter predicates: each predicate keeps its rows
+/// out of the frame its predecessor left, so a one-predicate list is the
+/// ordinary `filter` and a longer one is a fused filter stage. Every
+/// predicate is evaluated and type-checked in list order — the same
+/// evaluation and the same first error the equivalent chain of `filter`
+/// calls gives.
+fn DataFrame::filter_many(
+  self : DataFrame,
+  predicates : Array[@expr.Expr],
+) -> DataFrame raise @types.DataError {
+  if predicates.length() == 1 {
+    return self.filter(predicates[0])
+  }
+  let programs = predicates.map(p => compile_program([p]))
+  self.filter_with_programs(programs)
+}
+
+///|
+/// Apply precompiled predicates in order over one shared row selection —
+/// `filter_many` after its compile step, and a Flow span's per-batch work
+/// for a fused filter (the programs compile once at build time). The
+/// selection is the ascending list of source rows still alive (`scope`):
+/// each predicate evaluates against the original frame with `scope` as its
+/// row scope — the expression engine gathers only the columns it reads —
+/// and the positions the mask keeps narrow that list in place. The frame is
+/// gathered once, at the end, instead of materialising an intermediate
+/// frame between consecutive filters. For row-local predicates (the ones
+/// fusion admits) scoped evaluation is cell-for-cell the evaluation over a
+/// gathered frame, so the result equals applying the filters one by one.
+fn DataFrame::filter_with_programs(
+  self : DataFrame,
+  programs : Array[ExprProgram],
+) -> DataFrame raise @types.DataError {
+  let mut scope = identity_scope(self.nrows())
+  for program in programs {
+    let state = program.start(self, scope)
+    let mask = @kernel.broadcast_series(program.value(state, 0), scope.length())
+    let kept = mask_keep_indices(mask)
+    scope = narrow_scope(scope, kept)
+  }
+  self.gather(scope)
+}
+
+///|
+/// Map positions among the current survivors back to source row indices:
+/// `positions[k]` indexes `scope`, keeping the ascending source order. Every
+/// kept position comes from `mask_true_indices` over a mask of `scope`'s
+/// length — a strictly ascending list in `[0, len)` — so all reads are in
+/// bounds, and a list as long as the scope itself can only be every position
+/// in order: the scope array comes back untouched (no copy).
+fn narrow_scope(scope : Array[Int32], positions : Array[Int32]) -> Array[Int32] {
+  if positions.length() == scope.length() {
+    return scope
+  }
+  let out : Array[Int32] = Array::make(positions.length(), 0)
+  for k in 0..<positions.length() {
+    out.unsafe_set(k, scope.unsafe_get(positions[k]))
+  }
+  out
+}
+
+///|
 /// The rows a Bool mask keeps, read on the column's own side of the seam — a
 /// null cell is not a keep, alongside `false`. `None` means the predicate
 /// evaluated to another dtype, and what *that* means is the verb's call, so

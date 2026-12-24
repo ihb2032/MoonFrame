@@ -139,7 +139,7 @@ fn apply_frame_op(
   match op {
     Select(exprs) => df.select(exprs)
     WithColumns(exprs) => df.with_columns(exprs)
-    Filter(predicate) => df.filter(predicate)
+    Filter(predicates) => df.filter_many(predicates)
     Sort(by) => df.sort(by)
     Head(n) => df.head(n)
     Tail(n) => df.tail(n)

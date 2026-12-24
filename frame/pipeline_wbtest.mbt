@@ -210,7 +210,7 @@ test "the flow gate reads the verbs' own expressions" {
   // frame-wide), a reading selection flows, a column-free selection
   // blocks (it collapses rows).
   assert_true(
-    op_span_kind(Filter(@expr.col("v").gt(@expr.lit_int(0)))) is Flowing,
+    op_span_kind(Filter([@expr.col("v").gt(@expr.lit_int(0))])) is Flowing,
   )
   assert_true(op_span_kind(Select([@expr.col("v")])) is Flowing)
   assert_true(op_span_kind(Select([@expr.lit_int(1)])) is Blocking)

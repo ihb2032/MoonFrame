@@ -251,8 +251,7 @@ fn FrameOp::frame_op_required(
           Some(pass)
         }
       }
-    Filter(predicate) =>
-      widened(req, flat_name_set(predicate.referenced_columns()))
+    Filter(predicates) => widened(req, columns_read(predicates))
     Sort(by) => {
       let keys : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
       )

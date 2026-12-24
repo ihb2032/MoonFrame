@@ -83,11 +83,18 @@
 ///   `first` / `last`) stay fenced — a conservative bound no consumer has asked
 ///   to loosen.
 /// - Everything else stops the descent. `Head` / `Tail` / `Slice` pick
-///   rows by *position*, and filtering re-numbers positions. `Sort` and
-///   another `Filter` are value-safe to cross for row-stable predicates
-///   but are deliberately left in place: crossing a filter re-orders
-///   which predicate evaluates first, and crossing a sort buys nothing
-///   until the executor can exploit sortedness. `Join` is a floor for the
+///   rows by *position*, and filtering re-numbers positions. `Sort` is
+///   value-safe to cross for row-stable predicates but is deliberately
+///   left in place: crossing a sort buys nothing until the executor can
+///   exploit sortedness. Another `Filter` is a floor for the descent too:
+///   crossing it would re-order which predicate evaluates first. It is the
+///   one floor a predicate can still *merge* into — when the lower stage's
+///   predicates and the upper predicate are all row-stable and clear of the
+///   value fence, the upper predicate appends to the lower stage's ordered
+///   predicate list (`Filter`'s list runs first-to-last over the surviving
+///   rows, each predicate evaluated only on the rows its predecessor kept),
+///   so the plan reads one filter stage instead of two nodes while the
+///   evaluation order stays the same. `Join` is a floor for the
 ///   *descent* — a predicate that cannot split into one side wraps it —
 ///   but the one shape that can, does: a filter sitting directly on a
 ///   join splits into the side its columns name (`split_filter_into_join`
@@ -117,18 +124,45 @@ fn LogicalPlan::push_predicates(self : LogicalPlan) -> LogicalPlan {
     // the output's risk is the input's, so the accumulator rides across
     // unchanged.
     match op {
-      Filter(predicate) =>
-        (
-          input.place_filter(
+      Filter(predicates) => {
+        // A pre-existing ordered list (a fused stage fed back into the
+        // pass, or a builder's single predicate) is placed one predicate
+        // at a time, in list order — each sinks as far as the crossing
+        // rules allow and may join an adjacent fusable filter it reaches.
+        let mut placed = input
+        for predicate in predicates {
+          placed = placed.place_filter(
             predicate,
             value_risk=flat_risk(risk),
             shared_rebuilt=shared,
-          ),
-          risk,
-        )
+          )
+        }
+        (placed, risk)
+      }
       _ => (Unary(input, op), risk_of_unary(op, risk))
     }
   })
+}
+
+///|
+/// Whether a predicate may join a fused filter list where `place_filter`
+/// reached its floor: row-stable, so evaluating it over the surviving rows'
+/// scope of the source frame is cell-for-cell the evaluation it would get
+/// over a frame gathered after its predecessors; and clear of the value
+/// fence, so no refusal of its own depends on a value on the rows its
+/// predecessors dropped. Its dtype requirement stays enforced at evaluation
+/// time, predicate by predicate in list order.
+fn fusable_predicate(expr : @expr.Expr, value_risk : ValueRisk) -> Bool {
+  row_stable(expr.node()) && !value_raises_on_values(expr.node(), value_risk)
+}
+
+///|
+/// Whether every predicate already in a filter list satisfies
+/// `fusable_predicate` against the same value risk the climbing predicate
+/// saw — a lower stage accepted under a narrower risk view is re-checked
+/// here, so fusion declines whenever the wider family cannot be vouched for.
+fn all_fusable(predicates : Array[@expr.Expr], value_risk : ValueRisk) -> Bool {
+  predicates.all(p => fusable_predicate(p, value_risk))
 }
 
 ///|
@@ -136,7 +170,9 @@ fn LogicalPlan::push_predicates(self : LogicalPlan) -> LogicalPlan {
 /// (see the header), wrapping the floor it reaches in the `Filter` node.
 /// Each hop reproduces the crossed stage verbatim above the descending
 /// filter, so `place_filter` is always plan-equivalent to
-/// `Filter`-over-input — the hops are exactly the swaps proven safe.
+/// `Filter`-over-input — the hops are exactly the swaps proven safe, and
+/// appending to an adjacent fusable `Filter` preserves the two stages'
+/// evaluation order while collapsing them into one ordered predicate list.
 /// Walked iteratively (descend the single-child spine recording each crossed
 /// stage as a rebuild closure, not the call stack), so a deep crossable spine
 /// sinks without overflowing and aborting — total at any depth.
@@ -159,7 +195,7 @@ fn LogicalPlan::place_filter(
     None => value_risk_in_plan(self)
   }
   if value_raises_on_values(predicate.node(), value_risk) {
-    return Unary(self, Filter(predicate))
+    return Unary(self, Filter([predicate]))
   }
   // The crossing gates, each local to the only walk that asks them:
   //
@@ -281,7 +317,7 @@ fn LogicalPlan::place_filter(
   // one. (While a column-less frame was pinned to `0×0` such a predicate had
   // to be held back above the scan, or the lost row count dropped every row.)
   let mut result = if plan_is_shared(shared_rebuilt, cur) {
-    LogicalPlan::Unary(cur, Filter(predicate))
+    LogicalPlan::Unary(cur, Filter([predicate]))
   } else {
     match cur {
       // Only a file source with no absorbed predicate yet takes this one in;
@@ -301,9 +337,24 @@ fn LogicalPlan::place_filter(
             left, right, options, predicate, value_risk, shared_rebuilt,
           ) {
           Some(joined) => joined
-          None => Unary(cur, Filter(predicate))
+          None => Unary(cur, Filter([predicate]))
         }
-      _ => Unary(cur, Filter(predicate))
+      // A filter stage sitting directly on another filter stage: append this
+      // predicate to the lower stage's ordered list when both sides are
+      // row-stable and clear of the value fence. The lower predicates and
+      // this one then run first-to-last over one shared row selection —
+      // each evaluated only on the rows its predecessors kept, with the
+      // value fence proving no refusal depends on the rows absent from its
+      // scope — so the evaluation order and the first-error order are the
+      // two separate stages' own. Anything outside that envelope stays a
+      // separate stage above (`Filter` is a floor for the descent).
+      Unary(inner, Filter(existing)) if all_fusable(existing, value_risk) &&
+        fusable_predicate(predicate, value_risk) => {
+        let merged = existing.copy()
+        merged.push(predicate)
+        Unary(inner, Filter(merged))
+      }
+      _ => Unary(cur, Filter([predicate]))
     }
   }
   for i = crossed.length() - 1; i >= 0; i = i - 1 {

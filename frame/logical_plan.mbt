@@ -117,11 +117,16 @@ priv enum ScanSource {
 /// adds a `FrameOp` arm to those few functions rather than a variant to every
 /// plan walk (`plan_children`, `execute`, the optimizer passes and rules, `render`).
 /// `Filter` is a `FrameOp` like the rest; the predicate pass singles it out by
-/// matching `Unary(_, Filter(_))`.
+/// matching `Unary(_, Filter(_))`. Its payload is the ordered predicate list a
+/// stage applies first-to-last: the builder always wraps one predicate, and
+/// the predicate pass appends later predicates when it fuses two adjacent
+/// row-stable filters that stay clear of the value fence. Each predicate is
+/// evaluated over the rows its predecessors kept, so a shorter list is a
+/// different plan — order is evaluation order.
 priv enum FrameOp {
   Select(Array[@expr.Expr])
   WithColumns(Array[@expr.Expr])
-  Filter(@expr.Expr)
+  Filter(Array[@expr.Expr])
   Sort(Array[(@expr.Expr, Bool, Bool)])
   Head(Int32)
   Tail(Int32)

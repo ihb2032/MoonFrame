@@ -17,8 +17,9 @@
 /// error-fidelity contract in `LazyFrame::collect`'s docstring is what the
 /// *on* stages preserve; turning a stage off only removes rewrites).
 pub struct Optimizations {
-  /// The slice / head / tail pushdown — `slice` / `head` / `tail` sinking
-  /// below layout-preserving stages.
+  /// The slice / head / tail pushdown and sorted-head ranking rewrite —
+  /// `slice` / `head` / `tail` sinking below layout-preserving stages, and a
+  /// `Sort` + `Head` sharing one direction and nulls-last becoming `TopK`.
   slice_pushdown : Bool
   /// The predicate pushdown — filters sinking toward the scan, including
   /// the split of a join's filter into its sides.

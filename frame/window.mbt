@@ -95,14 +95,29 @@ fn DataFrame::filter_with_programs(
   self : DataFrame,
   programs : Array[ExprProgram],
 ) -> DataFrame raise @types.DataError {
-  let mut scope = identity_scope(self.nrows())
-  for program in programs {
-    let state = program.start(self, scope)
-    let mask = @kernel.broadcast_series(program.value(state, 0), scope.length())
-    let kept = mask_keep_indices(mask)
-    scope = narrow_scope(scope, kept)
-  }
+  let scope = narrow_by_programs(self, identity_scope(self.nrows()), programs)
   self.gather(scope)
+}
+
+///|
+/// Narrow a source-row scope by applying compiled predicates in list
+/// order: each predicate evaluates over `source` with the current surviving
+/// scope (the engine gathers the columns it reads for that scope), and the
+/// kept relative positions narrow the scope through `narrow_scope`. Shared
+/// by the fused filter stage and a flow run's fused filter verbs.
+fn narrow_by_programs(
+  source : DataFrame,
+  scope : Array[Int32],
+  programs : Array[ExprProgram],
+) -> Array[Int32] raise @types.DataError {
+  let mut cur = scope
+  for program in programs {
+    let state = program.start(source, cur)
+    let mask = @kernel.broadcast_series(program.value(state, 0), cur.length())
+    let kept = mask_keep_indices(mask)
+    cur = narrow_scope(cur, kept)
+  }
+  cur
 }
 
 ///|

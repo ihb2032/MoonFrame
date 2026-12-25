@@ -17,3 +17,10 @@ predicate bit_position64_ok(pos : Int32, res : (Int32, Int32)) {
       word >= 0 && 0 <= offset && offset < 64 && word * 64 + offset == pos
   }
 }
+
+///|
+/// `view_slot_offset` addresses a slot by the 16-byte view stride: the
+/// resolved byte offset is exactly `slot * 16`.
+predicate string_view_slot_offset_ok(slot : Int32, res : Int32) {
+  res == slot * 16
+}

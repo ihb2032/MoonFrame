@@ -37,3 +37,22 @@ internal/rowhash/GroupIndex::build — builds member chains from group ids
 internal/rowhash/row_hashes — batched columnar row hashes
 internal/rowhash/row_hash — single-row combined hash
 internal/rowhash/rows_equal — direct columnar row equality
+
+# German Strings view-array primitives introduced with the 16-byte string
+# view layout: the column/kernel/rowhash/order wireup consumes them next;
+# until then they stay public so the package interface carries the full
+# view-array API.
+internal/buffer/StringViewArray — 16-byte view-array type for the string-view wireup
+internal/buffer/StringViewArray::from_strings — 16-byte view constructor for the string-view wireup
+internal/buffer/StringViewArray::from_string_options — null-aware view constructor for the string-view wireup
+internal/buffer/StringViewArray::len — view cell count for the string-view wireup
+internal/buffer/StringViewArray::byte_len — per-cell byte length read for the string-view wireup
+internal/buffer/StringViewArray::prefix_be — big-endian prefix accessor for the string-view wireup
+internal/buffer/StringViewArray::cell_bytes — zero-copy cell view for the string-view wireup
+internal/buffer/StringViewArray::get — cell decode for the string-view wireup
+internal/buffer/StringViewArray::to_strings — bulk decode for the string-view wireup
+internal/buffer/StringViewArray::is_ascii_range — ASCII probe for the string-view wireup
+internal/buffer/StringViewArray::cell_eq — prefix-first cell equality for the string-view wireup
+internal/buffer/StringViewArray::cell_cmp — prefix-first cell ordering for the string-view wireup
+internal/buffer/StringViewArray::slice_view — zero-copy view slice for the string-view wireup
+internal/buffer/StringViewArray::take_view — view gather for the string-view wireup

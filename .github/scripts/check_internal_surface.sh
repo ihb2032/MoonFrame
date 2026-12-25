@@ -381,8 +381,11 @@ probed_outside() {
   printf '%s\n' "$syms" | while IFS= read -r sym; do
     [ -n "$sym" ] || continue
     short=${sym##*::}
-    printf '%s\n' "$blocks" |
-      grep -qE "(^|[^A-Za-z0-9_])$short([^A-Za-z0-9_]|\$)" && printf '%s\n' "$sym"
+    if printf '%s\n' "$blocks" |
+      grep -qE "(^|[^A-Za-z0-9_])$short([^A-Za-z0-9_]|\$)"
+    then
+      printf '%s\n' "$sym"
+    fi
   done
 }
 
@@ -558,7 +561,23 @@ stale=$(printf '%s\n' "$allowed" | while IFS= read -r entry; do
       grep "^$pkg/[^/]*\$" | tr '\n' ' ') 2>/dev/null; then
     printf '%s (no such `pub fn` or public type)\n' "$key"
   elif has_outside_caller "$pkg" "$sym"; then
-    printf '%s (has a caller now)\n' "$key"
+    # A receiver call is not proof when the short method name is shared:
+    # another type's `.short(` matches the same spelling. Only a
+    # qualified owner call (or a unique short name) counts as a caller.
+    ambiguous_caller=0
+    case "$sym" in
+      *::*)
+        short=${sym##*::}
+        owners=$(printf '%s\n' "$all_methods" | awk -F'::' -v s="$short" \
+          '$2 == s { print $1 }' | LC_ALL=C sort -u | wc -l | tr -d ' ')
+        if [ "$owners" -gt 1 ] && ! has_qualified_caller "$pkg" "$sym"; then
+          ambiguous_caller=1
+        fi
+        ;;
+    esac
+    if [ "$ambiguous_caller" -ne 1 ]; then
+      printf '%s (has a caller now)\n' "$key"
+    fi
   fi
 done)
 

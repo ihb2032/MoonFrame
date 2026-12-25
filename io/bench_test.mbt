@@ -106,3 +106,78 @@ test "format_csv / format_json / format_ndjson @ 100k" (b : @bench.T) {
   b.bench(name="format_json/\{n}", () => b.keep(format_json(df)))
   b.bench(name="format_ndjson/\{n}", () => b.keep(format_ndjson(df)))
 }
+
+///|
+/// A CSV document whose every field is quoted and whose label field carries
+/// an embedded comma and escaped quotes — the quoted half of the CSV deep
+/// baseline.
+fn csv_quoted_doc(n : Int32) -> String {
+  let sb = StringBuilder()
+  sb.write_string("id,key,value,label\n")
+  for i in 0..<n {
+    sb.write_string(
+      "\"{i}\",\"{i % 1000}\",\"\{(i * 7 + 3) % 100000}\",\"row, \"\"{i}\"\"\"\n",
+    )
+  }
+  sb.to_string()
+}
+
+///|
+test "csv quoted vs quotefree deep baseline @ 100k" (b : @bench.T) {
+  let n = 100000
+  let fallback = parse_csv_str("id\n0\n")
+  let plain = csv_doc(n)
+  let quoted = csv_quoted_doc(n)
+  b.bench(name="parse_csv_str/quotefree/\{n}", () => {
+    b.keep(parse_csv_str(plain) catch { _ => fallback })
+  })
+  b.bench(name="parse_csv_str/quoted/\{n}", () => {
+    b.keep(parse_csv_str(quoted) catch { _ => fallback })
+  })
+  let plain_path = "_build/bench_deep_quotefree.csv"
+  let quoted_path = "_build/bench_deep_quoted.csv"
+  @fs.write_string_to_file(plain_path, plain) catch {
+    @fs.IOError(msg) => raise @types.DataError::IoError(msg)
+  }
+  @fs.write_string_to_file(quoted_path, quoted) catch {
+    @fs.IOError(msg) => raise @types.DataError::IoError(msg)
+  }
+  let scan_fallback = json_frame(1)
+  b.bench(name="scan_csv/quotefree/\{n}", () => {
+    b.keep(@io.scan_csv(plain_path).collect() catch { _ => scan_fallback })
+  })
+  b.bench(name="scan_csv/quoted/\{n}", () => {
+    b.keep(@io.scan_csv(quoted_path).collect() catch { _ => scan_fallback })
+  })
+}
+
+///|
+/// A low-cardinality frame for the Parquet deep baseline: 64 distinct string
+/// labels repeated over `n` rows plus an integer value column. The writer
+/// currently emits PLAIN pages, so this pins the low-cardinality read path a
+/// dictionary-page direct-load encoding has to beat.
+fn low_card_parquet_frame(n : Int32) -> @frame.DataFrame raise @types.DataError {
+  let labels = Array::makei(n, i => "country-" + (i % 64).to_string())
+  let values = Array::makei(n, i => ((i * 7 + 3) % 100000).to_int64())
+  @frame.DataFrame::DataFrame([
+    @series.Series::from_strings("country", labels),
+    @series.Series::from_ints("value", values),
+  ])
+}
+
+///|
+test "low-cardinality parquet read @ 100k" (b : @bench.T) {
+  let n = 100000
+  let df = low_card_parquet_frame(n)
+  let path = "_build/bench_deep_low_card.parquet"
+  @io.write_parquet(df, path)
+  let bytes = @fs.read_file_to_bytes(path) catch {
+    @fs.IOError(msg) => raise @types.DataError::IoError(msg)
+  }
+  b.bench(name="parse_parquet/low-card-strings/\{n}", () => {
+    b.keep(@io.parse_parquet(bytes) catch { _ => df })
+  })
+  b.bench(name="read_parquet/low-card-strings/\{n}", () => {
+    b.keep(@io.read_parquet(path) catch { _ => df })
+  })
+}

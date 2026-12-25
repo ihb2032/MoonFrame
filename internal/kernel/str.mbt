@@ -9,12 +9,13 @@
 /// cells stay null. Literal / positional ops are per-value total; the regex ops
 /// compile their pattern once (an invalid pattern raises `InvalidOperation`).
 ///
-/// The operand buffer is read through `Utf8Array` without materialising a
+/// The operand buffer is read through `StringViewArray` without materialising a
 /// column-wide decoded string array: byte-length, ASCII character count and
 /// ASCII literal predicates (`contains` / `starts_with` / `ends_with`) read
 /// `cell_bytes` views directly (`@memscan` for the substring scan and ASCII
-/// probe), while operations that genuinely need Unicode values decode only
-/// the valid cells they visit.
+/// probe), `starts_with` also rejects on the view's big-endian prefix before
+/// touching payload bytes, while operations that genuinely need Unicode
+/// values decode only the valid cells they visit.
 
 ///|
 /// A pattern's UTF-8 bytes when every byte is ASCII, or `None` for a
@@ -42,6 +43,18 @@ fn bytes_starts_with(cell : BytesView, prefix : BytesView) -> Bool {
     }
   }
   true
+}
+
+///|
+/// The first four bytes of `bytes` as a big-endian `UInt32` (caller passes a
+/// view of at least four bytes) — the same prefix the string-view buffer
+/// stores in each cell slot, so a pattern's prefix rejects unequal cells
+/// without touching their payload bytes.
+fn bytes_prefix4(bytes : BytesView) -> UInt32 {
+  (bytes.at(0).to_uint() << 24) |
+  (bytes.at(1).to_uint() << 16) |
+  (bytes.at(2).to_uint() << 8) |
+  bytes.at(3).to_uint()
 }
 
 ///|
@@ -207,9 +220,22 @@ pub fn eval_str(
     @ir.StrOp::StartsWith(prefix) =>
       match ascii_pattern_bytes(prefix) {
         Some(needle) =>
-          bool_column(name, operand, n, i => {
-            bytes_starts_with(utf8.cell_bytes(i), needle.exact_view())
-          })
+          if needle.length() >= 4 {
+            let want = bytes_prefix4(needle.exact_view())
+            let needle_view = needle.exact_view()
+            bool_column(name, operand, n, i => {
+              if utf8.prefix_be(i) != want {
+                false
+              } else {
+                bytes_starts_with(utf8.cell_bytes(i), needle_view)
+              }
+            })
+          } else {
+            let needle_view = needle.exact_view()
+            bool_column(name, operand, n, i => {
+              bytes_starts_with(utf8.cell_bytes(i), needle_view)
+            })
+          }
         None =>
           bool_column(name, operand, n, i => utf8.get(i).has_prefix(prefix))
       }

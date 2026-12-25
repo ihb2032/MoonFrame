@@ -116,7 +116,7 @@ fn cmp_f64(verb : CmpVerb, x : Double, y : Double) -> Bool {
 /// boolean masks); each present cell runs the shared `CmpVerb` verdict, so
 /// Null and IEEE `NaN` behaviour are `apply_cmp`'s. This kernel is the one
 /// home of the cell comparison matrix: `Int ↔ Float` compare **exactly** (no
-/// `Int`→`Double` promotion), `String` compares by `compare_string_lex`
+/// `Int`→`Double` promotion), `String` compares by UTF-8 byte order (prefix-first over the string-view cells, equal to code-point order)
 /// (dictionary order), `Bool` orders `false < true`, and same-dtype `Date` /
 /// `Timestamp` / `Duration` / `Decimal` / `List` / `Struct` compare by their
 /// own order. Any other pairing raises `TypeMismatch`.
@@ -293,19 +293,22 @@ fn eval_compare(
       Series::from_builder(left.name(), builder)
     }
     (@column.ColumnData::Utf8(a), @column.ColumnData::Utf8(b)) => {
-      let sa = a.to_strings()
-      let sb = b.to_strings()
-      let n = sa.length()
+      // Prefix-first cell comparison over the string-view buffers: no
+      // decode, and cells whose first four bytes differ never touch the
+      // payload. Byte order equals code-point order, so the verdict matches
+      // the decoded string order cell for cell.
+      let n = a.len()
       let builder = @column.ColumnBuilder::new_bool(n)
       for i in 0..<n {
         if @buffer.Bitmap::is_valid_total(valid, i) {
+          let c = a.cell_cmp(i, b, i)
           @column.ColumnBuilder::push_bool(
             builder,
             verb.apply_cmp(
-              (x : String, y : String) => @text.compare_string_lex(x, y) < 0,
-              (x : String, y : String) => x == y,
-              sa.unsafe_get(i),
-              sb.unsafe_get(i),
+              (x : Int32, y : Int32) => x < y,
+              (x : Int32, y : Int32) => x == y,
+              c,
+              0,
             ),
             true,
           )

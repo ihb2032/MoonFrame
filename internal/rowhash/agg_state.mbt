@@ -155,7 +155,7 @@ fn stream_extremum(
           if cur < 0 {
             best.unsafe_set(g, i)
           } else {
-            let c = @text.compare_string_lex(a.get(i), a.get(cur))
+            let c = a.cell_cmp(i, a, cur)
             if want_min {
               if c < 0 {
                 best.unsafe_set(g, i)

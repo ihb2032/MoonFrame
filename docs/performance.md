@@ -432,8 +432,9 @@ are machine-dependent and a pass/fail bar would be flaky. The suite covers, at
 - **`io`** — `parse_csv_str`, `parse_ndjson_str`, `parse_json_str`, and the
   `format_csv` / `format_json` / `format_ndjson` serialisers.
 - **`internal/buffer`** — the validity `Bitmap` constructors, `null_count`,
-  `to_bools`, per-bit reads, and gather views, plus the UTF-8 `Utf8Array`
-  encoders, decoders, byte-wise equality, slice views, and gathers.
+  `to_bools`, per-bit reads, and gather views, plus the 16-byte `StringViewArray`
+  slot layout: inline versus payload encoding, prefix-first equality and
+  ordering, byte views, slice views, and gathers.
 - **`internal/kernel`** — representative vectorized passes over each kernel
   family: arithmetic, comparison, Kleene logic, nullable numeric, Decimal
   arithmetic, unary numeric and calendar/clock extraction, string operators,

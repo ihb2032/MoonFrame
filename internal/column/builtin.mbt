@@ -51,7 +51,7 @@ pub(all) enum ColumnData {
   I64(ArrayView[Int64])
   F64(ArrayView[Double])
   Bool(ArrayView[Bool])
-  Utf8(@buffer.Utf8Array)
+  Utf8(@buffer.StringViewArray)
   Dec(ArrayView[@types.Dec128])
   List(ListArray)
   Struct(StructArray)
@@ -168,23 +168,23 @@ pub fn BuiltinColumn::from_bool_options(values : Array[Bool?]) -> BuiltinColumn 
 /// Build a `String` column from raw values (no nulls). `values` is copied, so
 /// the column owns its data and is unaffected by later mutation of the array.
 /// Raises `InvalidOperation` past the string layout's payload bound
-/// (`Utf8Array::from_strings`'s `2^31 - 1` bytes).
+/// (`StringViewArray::from_strings`'s `2^31 - 1` bytes).
 pub fn BuiltinColumn::from_strings(
   values : Array[String],
 ) -> BuiltinColumn raise @types.DataError {
   {
     dtype: @types.DataType::String,
-    data: Utf8(@buffer.Utf8Array::from_strings(values)),
+    data: Utf8(@buffer.StringViewArray::from_strings(values)),
     validity: @buffer.Bitmap::all_valid(values.length()),
   }
 }
 
 ///|
-/// Transfer ownership of a freshly built UTF-8 buffer and its validity mask
-/// into a `String` column without copying. The caller guarantees
+/// Transfer ownership of a freshly built string-view buffer and its validity
+/// mask into a `String` column without copying. The caller guarantees
 /// `validity.len() == data.len()` and the empty-cell placeholder at null slots.
 pub fn BuiltinColumn::from_raw_utf8(
-  data : @buffer.Utf8Array,
+  data : @buffer.StringViewArray,
   validity : @buffer.Bitmap,
 ) -> BuiltinColumn {
   { dtype: @types.DataType::String, data: Utf8(data), validity, }
@@ -193,14 +193,14 @@ pub fn BuiltinColumn::from_raw_utf8(
 ///|
 /// Build a `String` column where `None` entries are nulls. `None` slots
 /// receive `""` as the data placeholder. Raises `InvalidOperation` past the
-/// string layout's payload bound (`Utf8Array::from_strings`'s `2^31 - 1`
-/// bytes).
+/// string layout's payload bound (`StringViewArray::from_strings`'s
+/// `2^31 - 1` bytes).
 pub fn BuiltinColumn::from_string_options(
   values : Array[String?],
 ) -> BuiltinColumn raise @types.DataError {
   {
     dtype: @types.DataType::String,
-    data: Utf8(@buffer.Utf8Array::from_string_options(values)),
+    data: Utf8(@buffer.StringViewArray::from_string_options(values)),
     validity: @buffer.Bitmap::from_options(values),
   }
 }

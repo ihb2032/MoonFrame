@@ -73,7 +73,7 @@ test "data / get: both backends" {
   // data() forwards to the underlying ColumnData on each arm.
   assert_eq(
     builtin.data(),
-    ColumnData::Utf8(@buffer.Utf8Array::from_strings(["x", "y"])),
+    ColumnData::Utf8(@buffer.StringViewArray::from_strings(["x", "y"])),
   )
   assert_eq(numeric.data(), ColumnData::I64([10, 20]))
   // get() forwards on each arm; OOB raises through either.

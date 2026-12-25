@@ -159,7 +159,7 @@ test "raw ownership constructors adopt buffers and validity masks" {
   assert_eq(dc.get(0), @types.Scalar::Decimal(@types.Dec128::of_int64(4L)))
   assert_eq(dc.get(1), @types.Scalar::Null)
 
-  let utf8 = @buffer.Utf8Array::from_strings(["a", "", "c"])
+  let utf8 = @buffer.StringViewArray::from_strings(["a", "", "c"])
   let uc = BuiltinColumn::from_raw_utf8(
     utf8,
     @buffer.Bitmap::from_options([Some(0), None, Some(0)]),

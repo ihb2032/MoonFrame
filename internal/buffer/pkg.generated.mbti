@@ -59,23 +59,6 @@ pub fn StringViewArray::take_view(Self, ArrayView[Int32]) -> Self raise @types.D
 pub fn StringViewArray::to_repr(Self) -> @debug.Repr
 pub fn StringViewArray::to_strings(Self) -> Array[String]
 
-#derive(@debug.Debug)
-pub struct Utf8Array {
-  // private fields
-}
-pub fn Utf8Array::cell_bytes(Self, Int32) -> BytesView
-pub fn Utf8Array::cell_eq(Self, Int32, Self, Int32) -> Bool
-pub fn Utf8Array::from_parts_unchecked(Bytes, FixedArray[Int32], Int32) -> Self
-pub fn Utf8Array::from_string_options(Array[String?]) -> Self raise @types.DataError
-pub fn Utf8Array::from_strings(Array[String]) -> Self raise @types.DataError
-pub fn Utf8Array::get(Self, Int32) -> String
-pub fn Utf8Array::is_ascii_range(Self, Int32) -> Bool
-pub fn Utf8Array::len(Self) -> Int32
-pub fn Utf8Array::slice_view(Self, Int32, Int32) -> Self
-pub fn Utf8Array::take_view(Self, ArrayView[Int32]) -> Self raise @types.DataError
-pub fn Utf8Array::to_repr(Self) -> @debug.Repr
-pub fn Utf8Array::to_strings(Self) -> Array[String]
-
 // Type aliases
 
 // Traits

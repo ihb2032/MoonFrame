@@ -101,7 +101,7 @@ pub impl Eq for ColumnStorage with fn equal(self, other) {
     (ColumnData::Utf8(a), ColumnData::Utf8(b)) =>
       // Byte-wise cell equality over the UTF-8 buffers: no decode, and UTF-8
       // byte equality is exactly `String` equality. The same shared loop —
-      // a `Utf8Array` is not an `ArrayView`, so the cell verdict arrives as
+      // a `StringViewArray` is not an `ArrayView`, so the cell verdict arrives as
       // a closure instead.
       storage_cells_equal(a.len(), self, other, i => a.cell_eq(i, b, i))
     (ColumnData::Dec(a), ColumnData::Dec(b)) =>

@@ -350,8 +350,10 @@ pub fn StringViewArray::slice_view(
 ///|
 /// Gather `indices` into a fresh view array: inline views copy their
 /// sixteen bytes verbatim, long cells copy their payload range into one new
-/// payload buffer. Refuses past the payload bound before allocating, the
-/// same refusal `from_strings` and `Utf8Array::take_view` carry.
+/// payload buffer. A negative index yields the empty cell placeholder (the
+/// engine row-map sentinel), so a gather can rebuild a nullable column in
+/// one pass. Refuses past the payload bound before allocating, the same
+/// refusal `from_strings` carries, with the same payload bound.
 pub fn StringViewArray::take_view(
   self : StringViewArray,
   indices : ArrayView[Int32],
@@ -360,7 +362,8 @@ pub fn StringViewArray::take_view(
   let lens : FixedArray[Int32] = FixedArray::make(n, 0)
   let mut total : Int64 = 0L
   for k in 0..<n {
-    let len = self.byte_len(indices[k])
+    let i = indices[k]
+    let len = if i >= 0 { self.byte_len(i) } else { 0 }
     lens[k] = len
     if len > STRING_VIEW_INLINE_MAX {
       total = total + len.to_int64()
@@ -376,15 +379,17 @@ pub fn StringViewArray::take_view(
   let mut pool_at = 0
   for k in 0..<n {
     let i = indices[k]
-    let src = view_slot_offset(self.base + i)
-    let dst = view_slot_offset(k)
-    views.blit_from_bytes(dst, self.views, src, STRING_VIEW_SLOT_BYTES)
-    let len = lens[k]
-    if len > STRING_VIEW_INLINE_MAX {
-      payload.blit_from_bytesview(pool_at, self.cell_bytes(i))
-      write_i32_le(views, dst + 8, 0)
-      write_i32_le(views, dst + 12, pool_at)
-      pool_at = pool_at + len
+    if i >= 0 {
+      let src = view_slot_offset(self.base + i)
+      let dst = view_slot_offset(k)
+      views.blit_from_bytes(dst, self.views, src, STRING_VIEW_SLOT_BYTES)
+      let len = lens[k]
+      if len > STRING_VIEW_INLINE_MAX {
+        payload.blit_from_bytesview(pool_at, self.cell_bytes(i))
+        write_i32_le(views, dst + 8, 0)
+        write_i32_le(views, dst + 12, pool_at)
+        pool_at = pool_at + len
+      }
     }
   }
   {
@@ -393,4 +398,104 @@ pub fn StringViewArray::take_view(
     buffers: [payload.unsafe_reinterpret_as_bytes()],
     len: n,
   }
+}
+
+// ── UTF-8 / WTF-8 encoding helpers ────────────────────────────────────
+
+///|
+/// The payload bound of the layout: length and offset fields are `Int32`, so
+/// one string column indexes at most `2^31 - 1` payload bytes (and at most
+/// `2^31 - 1` cells). Both `from_strings` and the amplified `take_view`
+/// refusal name this bound.
+const UTF8_MAX_PAYLOAD : Int64 = 2_147_483_647L
+
+///|
+/// UTF-8 byte length of one string's encoding. Walks UTF-16 code units with
+/// `encode_into`'s exact rules, so the two never disagree on a length. Rides
+/// `Int64`: one string can encode past `Int32::MAX` bytes, and a wrapped
+/// length would slip under the payload cap and reach a negative allocation.
+fn encoded_len(s : String) -> Int64 {
+  let n = s.length()
+  let mut len : Int64 = 0L
+  let mut i = 0
+  while i < n {
+    let u = s[i].to_int()
+    if u < 0x80 {
+      len = len + 1L
+      i = i + 1
+    } else if u < 0x800 {
+      len = len + 2L
+      i = i + 1
+    } else if u >= 0xD800 && u <= 0xDBFF && i + 1 < n {
+      let v = s[i + 1].to_int()
+      if v >= 0xDC00 && v <= 0xDFFF {
+        len = len + 4L
+        i = i + 2
+      } else {
+        // High surrogate whose pair is missing or not a low surrogate: the
+        // WTF-8 3-byte spelling, so the cell round-trips through `encode_into`.
+        len = len + 3L
+        i = i + 1
+      }
+    } else {
+      len = len + 3L
+      i = i + 1
+    }
+  }
+  len
+}
+
+///|
+/// Encode one string's UTF-16 code units into `buf` starting at `at`,
+/// returning the byte count written. Total — MoonBit strings can legally
+/// hold an unpaired surrogate half, and core's encoder *aborts* on one, so
+/// this encoder writes the WTF-8 3-byte spelling for it instead: the cell
+/// round-trips through `StringViewArray::get` byte-exact, and the write paths
+/// keep their own refuse-rather-than-corrupt surrogate check.
+fn encode_into(s : String, buf : FixedArray[Byte], at : Int32) -> Int32 {
+  // The 3-byte encoding of one UTF-16 unit outside the ASCII / 2-byte ranges.
+  // For a surrogate unit this is the WTF-8 spelling of the half itself.
+  fn encode_wtf8_unit(u : Int32, at : Int32) -> Int32 {
+    buf[at] = (0xE0 | (u >> 12)).to_byte()
+    buf[at + 1] = (0x80 | ((u >> 6) & 0x3F)).to_byte()
+    buf[at + 2] = (0x80 | (u & 0x3F)).to_byte()
+    3
+  }
+
+  let n = s.length()
+  let mut p = at
+  let mut i = 0
+  while i < n {
+    let u = s[i].to_int()
+    if u < 0x80 {
+      buf[p] = u.to_byte()
+      p = p + 1
+      i = i + 1
+    } else if u < 0x800 {
+      buf[p] = (0xC0 | (u >> 6)).to_byte()
+      buf[p + 1] = (0x80 | (u & 0x3F)).to_byte()
+      p = p + 2
+      i = i + 1
+    } else if u >= 0xD800 && u <= 0xDBFF && i + 1 < n {
+      let v = s[i + 1].to_int()
+      if v >= 0xDC00 && v <= 0xDFFF {
+        let cp = 0x10000 + ((u - 0xD800) << 10) + (v - 0xDC00)
+        buf[p] = (0xF0 | (cp >> 18)).to_byte()
+        buf[p + 1] = (0x80 | ((cp >> 12) & 0x3F)).to_byte()
+        buf[p + 2] = (0x80 | ((cp >> 6) & 0x3F)).to_byte()
+        buf[p + 3] = (0x80 | (cp & 0x3F)).to_byte()
+        p = p + 4
+        i = i + 2
+      } else {
+        p = p + encode_wtf8_unit(u, p)
+        i = i + 1
+      }
+    } else {
+      // A lone surrogate half (or any other 3-byte unit) — the surrogate
+      // spelling keeps it recoverable.
+      p = p + encode_wtf8_unit(u, p)
+      i = i + 1
+    }
+  }
+  p - at
 }

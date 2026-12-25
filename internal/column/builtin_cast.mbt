@@ -448,7 +448,7 @@ fn BuiltinColumn::to_decimal(
 /// Supported sources (`Int`, `Float`, `Bool`, `Decimal`, `String`) have no
 /// per-cell parse failure (unlike `to_int` / `to_float`), raising only on the
 /// string layout's `2^31 - 1` payload bound (`InvalidOperation` from
-/// `Utf8Array::from_strings`); temporal riders are refused by `cast`'s gate,
+/// `StringViewArray::from_strings`); temporal riders are refused by `cast`'s gate,
 /// and nested `List` / `Struct` sources raise `Unsupported` below.
 fn BuiltinColumn::to_string_column(
   self : BuiltinColumn,
@@ -459,13 +459,13 @@ fn BuiltinColumn::to_string_column(
       self.cast_cells(@types.DataType::String, i => a[i].to_string(), "", fn(
         b : Array[String],
       ) raise @types.DataError {
-        Utf8(@buffer.Utf8Array::from_strings(b))
+        Utf8(@buffer.StringViewArray::from_strings(b))
       })
     F64(a) =>
       self.cast_cells(@types.DataType::String, i => a[i].to_string(), "", fn(
         b : Array[String],
       ) raise @types.DataError {
-        Utf8(@buffer.Utf8Array::from_strings(b))
+        Utf8(@buffer.StringViewArray::from_strings(b))
       })
     Bool(a) =>
       self.cast_cells(
@@ -473,14 +473,14 @@ fn BuiltinColumn::to_string_column(
         i => if a[i] { "true" } else { "false" },
         "",
         fn(b : Array[String]) raise @types.DataError {
-          Utf8(@buffer.Utf8Array::from_strings(b))
+          Utf8(@buffer.StringViewArray::from_strings(b))
         },
       )
     Dec(a) =>
       self.cast_cells(@types.DataType::String, i => a[i].to_string(), "", fn(
         b : Array[String],
       ) raise @types.DataError {
-        Utf8(@buffer.Utf8Array::from_strings(b))
+        Utf8(@buffer.StringViewArray::from_strings(b))
       })
     // A nested column only casts to itself (handled by the identity gate in
     // `cast`); converting one to `String` refuses here.

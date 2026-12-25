@@ -34,9 +34,9 @@ pub fn Series::build_sort_key(
     @column.ColumnData::Bool(a) =>
       SortKey::Bool(a, valid, descending, nulls_last)
     @column.ColumnData::Utf8(a) =>
-      // Decoded once here: comparisons during the sort read the materialised
-      // strings rather than decoding per comparison.
-      SortKey::String(a.to_strings(), valid, descending, nulls_last)
+      // The view-array stays zero-copy: comparisons run on the 16-byte
+      // cells (prefix first), never on a decoded String array.
+      SortKey::String(a, valid, descending, nulls_last)
     @column.ColumnData::Dec(a) => SortKey::Dec(a, valid, descending, nulls_last)
     // A nested column has no one typed buffer to compare out of: its key
     // is the column's whole cells, ordered by the one total order the
@@ -64,7 +64,7 @@ pub enum SortKey {
   Int(ArrayView[Int64], @buffer.Bitmap, Bool, Bool)
   Float(ArrayView[Double], @buffer.Bitmap, Bool, Bool)
   Bool(ArrayView[Bool], @buffer.Bitmap, Bool, Bool)
-  String(ArrayView[String], @buffer.Bitmap, Bool, Bool)
+  String(@buffer.StringViewArray, @buffer.Bitmap, Bool, Bool)
   Dec(ArrayView[@types.Dec128], @buffer.Bitmap, Bool, Bool)
   Nested(Array[@types.Scalar], @buffer.Bitmap, Bool, Bool)
 }
@@ -134,7 +134,7 @@ fn SortKey::compare_one_key(self : SortKey, i : Int32, j : Int32) -> Int32 {
       let mi = !@buffer.Bitmap::is_valid_total(valid, i)
       let mj = !@buffer.Bitmap::is_valid_total(valid, j)
       compare_with_missing(mi, mj, nulls_last, descending, fn() {
-        @text.compare_string_lex(data[i], data[j])
+        data.cell_cmp(i, data, j)
       })
     }
     Nested(data, valid, descending, nulls_last) => {

@@ -176,7 +176,7 @@ pub fn Series::coalesce_columns(
           @buffer.BitmapBuilder::push(bits, false)
         }
       }
-      let utf8 = @buffer.Utf8Array::from_strings(strings)
+      let utf8 = @buffer.StringViewArray::from_strings(strings)
       Series::from_builtin(
         name,
         @column.BuiltinColumn::from_raw_utf8(
@@ -288,22 +288,24 @@ fn Series::gather_by_rows(
       Series::from_builtin(name, @column.ColumnBuilder::finish(builder))
     }
     @column.ColumnData::Utf8(a) => {
+      // Gather the views directly: valid rows pick their source index, every
+      // missing / out-of-range / null slot passes -1 so `take_view` emits
+      // the empty placeholder without decoding or re-encoding any cell.
+      let picks : FixedArray[Int32] = FixedArray::make(n, -1)
       let bits = @buffer.BitmapBuilder::new(n)
-      let strings : Array[String] = Array::make(n, "")
       for k in 0..<n {
         let j = rows[k]
         if j >= 0 && j < len && @buffer.Bitmap::is_valid_total(validity, j) {
-          strings.unsafe_set(k, a.get(j))
+          picks.unsafe_set(k, j)
           @buffer.BitmapBuilder::push(bits, true)
         } else {
           @buffer.BitmapBuilder::push(bits, false)
         }
       }
-      let utf8 = @buffer.Utf8Array::from_strings(strings)
       Series::from_builtin(
         name,
         @column.BuiltinColumn::from_raw_utf8(
-          utf8,
+          a.take_view(picks.exact_view()),
           @buffer.BitmapBuilder::finish(bits),
         ),
       )
@@ -397,7 +399,7 @@ fn gather_numeric_fast(
 /// The one raise a gather itself can produce is the string layout's payload
 /// bound: gathering a string column with repeated indices can amplify past
 /// `2^31 - 1` payload bytes, and the build refuses with `InvalidOperation`
-/// (`Utf8Array::from_strings`'s bound) rather than wrapping an `Int32` total.
+/// (`StringViewArray::from_strings`'s bound) rather than wrapping an `Int32` total.
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::gather_series(

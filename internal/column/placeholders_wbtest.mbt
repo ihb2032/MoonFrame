@@ -31,7 +31,7 @@ test "placeholders_normalized flags a leaked value in a null slot, per dtype" {
   assert_false(placeholders_normalized(leak_b))
   let leak_s = BuiltinColumn::{
     dtype: @types.DataType::String,
-    data: Utf8(@buffer.Utf8Array::from_strings(["", "leak"])),
+    data: Utf8(@buffer.StringViewArray::from_strings(["", "leak"])),
     validity: mask,
   }
   assert_false(placeholders_normalized(leak_s))

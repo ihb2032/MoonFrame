@@ -112,7 +112,7 @@ pub fn Series::fill_null(
           Series::from_builtin(
             self.name,
             @column.BuiltinColumn::from_raw_utf8(
-              @buffer.Utf8Array::from_strings(buf),
+              @buffer.StringViewArray::from_strings(buf),
               @buffer.Bitmap::all_valid(n),
             ),
           )

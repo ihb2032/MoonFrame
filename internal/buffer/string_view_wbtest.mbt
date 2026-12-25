@@ -30,6 +30,59 @@ fn bytes_cmp(a : BytesView, b : BytesView) -> Int32 {
 }
 
 ///|
+/// Independent reference encoding of one cell: UTF-8, with unpaired
+/// surrogates spelled as their 3-byte WTF-8 units.
+fn ref_encode(s : String) -> Bytes {
+  let out : Array[Byte] = []
+  let n = s.length()
+  let mut i = 0
+  fn push3(out : Array[Byte], u : Int32) -> Unit {
+    out.push((0xE0 | (u >> 12)).to_byte())
+    out.push((0x80 | ((u >> 6) & 0x3F)).to_byte())
+    out.push((0x80 | (u & 0x3F)).to_byte())
+  }
+  while i < n {
+    let u = s[i].to_int()
+    if u < 0x80 {
+      out.push(u.to_byte())
+      i = i + 1
+    } else if u < 0x800 {
+      out.push((0xC0 | (u >> 6)).to_byte())
+      out.push((0x80 | (u & 0x3F)).to_byte())
+      i = i + 1
+    } else if u >= 0xD800 && u <= 0xDBFF && i + 1 < n {
+      let v = s[i + 1].to_int()
+      if v >= 0xDC00 && v <= 0xDFFF {
+        let cp = 0x10000 + ((u - 0xD800) << 10) + (v - 0xDC00)
+        out.push((0xF0 | (cp >> 18)).to_byte())
+        out.push((0x80 | ((cp >> 12) & 0x3F)).to_byte())
+        out.push((0x80 | ((cp >> 6) & 0x3F)).to_byte())
+        out.push((0x80 | (cp & 0x3F)).to_byte())
+        i = i + 2
+      } else {
+        push3(out, u)
+        i = i + 1
+      }
+    } else {
+      push3(out, u)
+      i = i + 1
+    }
+  }
+  Bytes::from_array(out)
+}
+
+///|
+/// Reference ASCII range test over encoded bytes.
+fn ref_ascii(bytes : Bytes) -> Bool {
+  for i in 0..<bytes.length() {
+    if bytes[i].to_int() >= 0x80 {
+      return false
+    }
+  }
+  true
+}
+
+///|
 test "layout: short cells stay inline and long cells reference the payload" {
   let twelve_ascii = "abcdefghijkl"
   let thirteen_ascii = "abcdefghijklm"
@@ -58,10 +111,9 @@ test "layout: short cells stay inline and long cells reference the payload" {
   // Inline cells carry their bytes inside the slot (prefix at +4, tail after)
   // and read back through a view over the slot itself; long cells point into
   // the single payload buffer.
-  let u8 = Utf8Array::from_strings(values)
   for i in 0..<values.length() {
     let cell = a.cell_bytes(i)
-    assert_eq(cell.to_owned(), u8.cell_bytes(i).to_owned())
+    assert_eq(cell.to_owned(), ref_encode(values[i]))
     if expected_lens[i] <= 12 {
       assert_eq(cell.start_offset(), i * 16 + 4)
       assert_eq(cell.data(), a.views)
@@ -88,7 +140,7 @@ test "prefix_be: big-endian first four bytes, zero-padded past the end" {
 }
 
 ///|
-test "differential: StringViewArray agrees with Utf8Array cell for cell" {
+test "differential: StringViewArray agrees with reference UTF-8 encoding cell for cell" {
   let values = [
     "",
     "a",
@@ -111,18 +163,16 @@ test "differential: StringViewArray agrees with Utf8Array cell for cell" {
     String::make(13, Int32::unsafe_to_char(0)),
   ]
   let sv = StringViewArray::from_strings(values)
-  let u8 = Utf8Array::from_strings(values)
   assert_eq(sv.to_strings(), values)
   for i in 0..<values.length() {
-    assert_eq(sv.get(i), u8.get(i))
-    assert_eq(sv.byte_len(i), u8.cell_bytes(i).length())
-    assert_eq(sv.cell_bytes(i).to_owned(), u8.cell_bytes(i).to_owned())
-    assert_eq(sv.is_ascii_range(i), u8.is_ascii_range(i))
+    let expected = ref_encode(values[i])
+    assert_eq(sv.get(i), values[i])
+    assert_eq(sv.byte_len(i), expected.length())
+    assert_eq(sv.cell_bytes(i).to_owned(), expected)
+    assert_eq(sv.is_ascii_range(i), ref_ascii(expected))
     assert_true(sv.cell_eq(i, sv, i))
-    assert_true(u8.cell_eq(i, u8, i))
     for j in 0..<values.length() {
       let eq = sv.cell_eq(i, sv, j)
-      assert_eq(eq, u8.cell_eq(i, u8, j))
       assert_eq(eq, values[i] == values[j])
       let cmp = sv.cell_cmp(i, sv, j)
       assert_eq(cmp, bytes_cmp(sv.cell_bytes(i), sv.cell_bytes(j)))
@@ -172,7 +222,6 @@ test "slice_view shares slots and payload with a shifted base" {
     "tail",
   ]
   let full = StringViewArray::from_strings(values)
-  let u8 = Utf8Array::from_strings(values)
   let view = full.slice_view(1, 4)
   assert_eq(view.len(), 4)
   assert_eq(view.base, 1)
@@ -181,11 +230,12 @@ test "slice_view shares slots and payload with a shifted base" {
   assert_eq(view.to_strings(), values[1:5].to_owned())
   for i in 0..<4 {
     let src = i + 1
+    let expected = ref_encode(values[src])
     assert_eq(view.get(i), values[src])
     assert_eq(view.byte_len(i), full.byte_len(src))
     assert_eq(view.prefix_be(i), full.prefix_be(src))
-    assert_eq(view.cell_bytes(i).to_owned(), u8.cell_bytes(src).to_owned())
-    assert_eq(view.is_ascii_range(i), u8.is_ascii_range(src))
+    assert_eq(view.cell_bytes(i).to_owned(), expected)
+    assert_eq(view.is_ascii_range(i), ref_ascii(expected))
     assert_true(view.cell_eq(i, full, src))
     assert_true(full.cell_eq(src, view, i))
   }
@@ -210,13 +260,12 @@ test "take_view copies views and payload under a fresh buffer id" {
   assert_eq(taken.base, 0)
   assert_eq(taken.buffers.length(), 1)
   assert_eq(taken.to_strings(), indices.map(i => values[i]))
-  let u8 = Utf8Array::from_strings(values)
-  let expected = u8.take_view(indices)
   for k in 0..<indices.length() {
-    assert_eq(taken.cell_bytes(k).to_owned(), expected.cell_bytes(k).to_owned())
-    assert_eq(taken.byte_len(k), expected.cell_bytes(k).length())
+    let expected = ref_encode(values[indices[k]])
+    assert_eq(taken.cell_bytes(k).to_owned(), expected)
+    assert_eq(taken.byte_len(k), expected.length())
     assert_eq(taken.prefix_be(k), a.prefix_be(indices[k]))
-    assert_eq(taken.is_ascii_range(k), expected.is_ascii_range(k))
+    assert_eq(taken.is_ascii_range(k), ref_ascii(expected))
     assert_true(taken.cell_eq(k, a, indices[k]))
     assert_true(a.cell_eq(indices[k], taken, k))
   }
@@ -274,4 +323,31 @@ test "payload bounds refuse inline-exempt construction and amplified gathers" {
   let indices = Array::make(2148, 0)
   let result = Ok(ignore(big.take_view(indices))) catch { e => Err(e) }
   assert_true(result is Err(@types.DataError::InvalidOperation(_)))
+}
+
+///|
+test "take_view maps negative sentinel indices to empty placeholder cells" {
+  let a = StringViewArray::from_strings([
+    "x", "a-longer-string-past-inline-bound", "λ",
+  ])
+  let taken = a.take_view([-1, 1, -1, 0, -1, 2])
+  assert_eq(taken.len(), 6)
+  assert_eq(taken.to_strings(), [
+    "", "a-longer-string-past-inline-bound", "", "x", "", "λ",
+  ])
+  for k in [0, 2, 4] {
+    assert_eq(taken.byte_len(k), 0)
+    assert_eq(taken.cell_bytes(k).length(), 0)
+    assert_eq(taken.prefix_be(k), 0U)
+  }
+  assert_eq(
+    taken.cell_bytes(1).to_owned(),
+    b"a-longer-string-past-inline-bound",
+  )
+  // An empty source gathered through all-sentinel indices still builds the
+  // zero-filled placeholder cells.
+  let empty = StringViewArray::from_strings([])
+  let nulls = empty.take_view([-1, -1])
+  assert_eq(nulls.len(), 2)
+  assert_eq(nulls.to_strings(), ["", ""])
 }

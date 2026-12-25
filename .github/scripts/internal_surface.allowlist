@@ -26,10 +26,6 @@ internal/column/ColumnStorage::gather_selection — basic selection gather kept 
 internal/column/SelectionVector::narrow — consecutive-filter narrowing primitive kept for the pipeline fusion rewrite
 internal/column/SelectionVector::to_indices — selection-to-row-map materialisation kept for the pipeline fusion rewrite
 
-# Utf8 byte-view primitives introduced with the string-buffer rewrite: the
-# kernel string operators, row hashing and ordering consume them.
-internal/buffer/Utf8Array::from_parts_unchecked — zero-copy byte-part constructor for decoders and byte-producing string kernels
-
 # Row-hash core introduced for the group_by / join rowhash rewrite: the
 # next points consume these symbols.
 internal/rowhash/RowTable::probe_with_hash — looks up a probe row with a batched row hash
@@ -42,17 +38,4 @@ internal/rowhash/rows_equal — direct columnar row equality
 # view layout: the column/kernel/rowhash/order wireup consumes them next;
 # until then they stay public so the package interface carries the full
 # view-array API.
-internal/buffer/StringViewArray — 16-byte view-array type for the string-view wireup
-internal/buffer/StringViewArray::from_strings — 16-byte view constructor for the string-view wireup
-internal/buffer/StringViewArray::from_string_options — null-aware view constructor for the string-view wireup
-internal/buffer/StringViewArray::len — view cell count for the string-view wireup
 internal/buffer/StringViewArray::byte_len — per-cell byte length read for the string-view wireup
-internal/buffer/StringViewArray::prefix_be — big-endian prefix accessor for the string-view wireup
-internal/buffer/StringViewArray::cell_bytes — zero-copy cell view for the string-view wireup
-internal/buffer/StringViewArray::get — cell decode for the string-view wireup
-internal/buffer/StringViewArray::to_strings — bulk decode for the string-view wireup
-internal/buffer/StringViewArray::is_ascii_range — ASCII probe for the string-view wireup
-internal/buffer/StringViewArray::cell_eq — prefix-first cell equality for the string-view wireup
-internal/buffer/StringViewArray::cell_cmp — prefix-first cell ordering for the string-view wireup
-internal/buffer/StringViewArray::slice_view — zero-copy view slice for the string-view wireup
-internal/buffer/StringViewArray::take_view — view gather for the string-view wireup

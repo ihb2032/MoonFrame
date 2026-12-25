@@ -269,17 +269,19 @@ fn reduce_extremum(
       }
     @column.ColumnData::Utf8(a) =>
       fn(n : Int32, at : (Int32) -> Int32) {
-        let get = k => a.get(at(k))
+        // Compare row positions through the view's prefix-first cell order;
+        // only the winning cell decodes to a String.
         let skip = missing_skip(present, at)
-        let better = (x, y) => {
+        let better = (x : Int32, y : Int32) => {
+          let c = a.cell_cmp(x, a, y)
           if want_min {
-            @text.compare_string_lex(x, y) < 0
+            c < 0
           } else {
-            @text.compare_string_lex(x, y) > 0
+            c > 0
           }
         }
-        match @numeric.fold_extremum(n, get, skip, better) {
-          Some(b) => @types.Scalar::String(b)
+        match @numeric.fold_extremum(n, k => at(k), skip, better) {
+          Some(i) => @types.Scalar::String(a.get(i))
           None => @types.Scalar::Null
         }
       }
@@ -626,15 +628,12 @@ fn reduce_arg_extremum(
       }
     @column.ColumnData::Utf8(a) =>
       fn(n : Int32, at : (Int32) -> Int32) {
-        arg_extremum_of(n, k => a.get(at(k)), missing_skip(present, at), (x, y) => {
-          // `reduce_extremum`'s comparator (`compare_string_lex`), not the
-          // native `String` order — the two disagree on length-mixed input
-          // (the native order is shortlex), which would hand `arg_min` the
-          // row of `max` and vice versa.
+        arg_extremum_of(n, k => at(k), missing_skip(present, at), (x, y) => {
+          let c = a.cell_cmp(x, a, y)
           if want_min {
-            @text.compare_string_lex(x, y) < 0
+            c < 0
           } else {
-            @text.compare_string_lex(x, y) > 0
+            c > 0
           }
         })
       }

@@ -31,7 +31,7 @@ pub fn BuiltinColumn::from_raw_decs(ArrayView[@types.Dec128], @buffer.Bitmap) ->
 pub fn BuiltinColumn::from_raw_floats(ArrayView[Double], @buffer.Bitmap) -> Self
 pub fn BuiltinColumn::from_raw_i64_with_dtype(@types.DataType, ArrayView[Int64], @buffer.Bitmap) -> Self
 pub fn BuiltinColumn::from_raw_ints(ArrayView[Int64], @buffer.Bitmap) -> Self
-pub fn BuiltinColumn::from_raw_utf8(@buffer.Utf8Array, @buffer.Bitmap) -> Self
+pub fn BuiltinColumn::from_raw_utf8(@buffer.StringViewArray, @buffer.Bitmap) -> Self
 pub fn BuiltinColumn::from_scalars(@types.DataType, Array[@types.Scalar], name~ : String) -> Self raise @types.DataError
 pub fn BuiltinColumn::from_string_options(Array[String?]) -> Self raise @types.DataError
 pub fn BuiltinColumn::from_strings(Array[String]) -> Self raise @types.DataError
@@ -55,7 +55,7 @@ pub(all) enum ColumnData {
   I64(ArrayView[Int64])
   F64(ArrayView[Double])
   Bool(ArrayView[Bool])
-  Utf8(@buffer.Utf8Array)
+  Utf8(@buffer.StringViewArray)
   Dec(ArrayView[@types.Dec128])
   List(ListArray)
   Struct(StructArray)

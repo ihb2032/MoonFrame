@@ -167,7 +167,9 @@ fn eval_compare(
     (@column.ColumnStorage::Builtin(_), _)
     | (_, @column.ColumnStorage::Builtin(_))
     | (@column.ColumnStorage::Constant(_), _)
-    | (_, @column.ColumnStorage::Constant(_)) => ()
+    | (_, @column.ColumnStorage::Constant(_))
+    | (@column.ColumnStorage::Dictionary(_), _)
+    | (_, @column.ColumnStorage::Dictionary(_)) => ()
   }
   match constant_compare(left, right, verb) {
     Some(s) => return s

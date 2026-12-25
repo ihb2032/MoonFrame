@@ -454,7 +454,8 @@ pub fn Series::gather_series(
 ) -> Series raise @types.DataError {
   let len = self.len()
   match self.storage {
-    @column.ColumnStorage::Builtin(_) => self.gather_by_rows(self.name, idx)
+    @column.ColumnStorage::Builtin(_) | @column.ColumnStorage::Dictionary(_) =>
+      self.gather_by_rows(self.name, idx)
     @column.ColumnStorage::Numeric(c) => {
       let m = idx.length()
       let mut all_in_bounds = true
@@ -498,7 +499,8 @@ pub fn Series::gather_series_opt(
   let m = idx.length()
   let rows = idx.exact_view()
   match self.storage {
-    @column.ColumnStorage::Builtin(_) => self.gather_by_rows(out_name, rows)
+    @column.ColumnStorage::Builtin(_) | @column.ColumnStorage::Dictionary(_) =>
+      self.gather_by_rows(out_name, rows)
     @column.ColumnStorage::Numeric(c) => {
       let mut all_matched = true
       for k in 0..<m {

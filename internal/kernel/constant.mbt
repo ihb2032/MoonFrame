@@ -12,8 +12,9 @@
 fn constant_column(s : Series) -> @column.ConstantColumn? {
   match s.storage() {
     @column.ColumnStorage::Constant(c) => Some(c)
-    @column.ColumnStorage::Builtin(_) | @column.ColumnStorage::Numeric(_) =>
-      None
+    @column.ColumnStorage::Builtin(_)
+    | @column.ColumnStorage::Numeric(_)
+    | @column.ColumnStorage::Dictionary(_) => None
   }
 }
 

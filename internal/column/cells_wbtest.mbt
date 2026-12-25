@@ -151,6 +151,7 @@ fn child_normalized(child : ColumnStorage) -> Bool {
     Builtin(c) => placeholders_normalized(c)
     Numeric(_) => true
     Constant(_) => true
+    Dictionary(_) => true
   }
 }
 

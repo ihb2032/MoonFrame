@@ -150,18 +150,20 @@ pub fn read_parquet_frame(
               "column \"\{column.chunk.name}\" carries \{joined} cells across its row groups, past the \{PARQUET_CELL_BUDGET}-cell budget a single column read accepts",
             )
           }
-          let cells : Array[@types.Scalar?] = []
-          for c in chunks {
-            for cell in decode_chunk_cells(bytes, c) {
-              cells.push(cell)
+          let name = column.chunk.name
+          if chunks.length() == 1 {
+            // One row group keeps the decoder's dictionary representation
+            // when the chunk was dictionary-encoded — no cell expansion.
+            picked.push((name, decode_column(bytes, column)))
+          } else {
+            let cells : Array[@types.Scalar?] = []
+            for c in chunks {
+              for cell in decode_chunk_cells(bytes, c) {
+                cells.push(cell)
+              }
             }
+            picked.push((name, build_series(name, column.map, cells)))
           }
-          picked.push(
-            (
-              column.chunk.name,
-              build_series(column.chunk.name, column.map, cells),
-            ),
-          )
         }
       }
   }

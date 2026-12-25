@@ -708,6 +708,12 @@ pub fn storage_get_total(
       } else {
         c.value()
       }
+    Dictionary(c) =>
+      if !c.is_valid_total(index) {
+        @types.Scalar::Null
+      } else {
+        c.scalar_at(index)
+      }
   }
 }
 

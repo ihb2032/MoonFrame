@@ -45,6 +45,7 @@ pub(all) enum StorageKind {
   Builtin
   Numeric
   Constant
+  Dictionary
 }
 
 ///|
@@ -63,6 +64,7 @@ pub(all) enum ColumnStorage {
   Builtin(BuiltinColumn)
   Numeric(NumericColumn)
   Constant(ConstantColumn)
+  Dictionary(DictionaryColumn)
 }
 
 ///|
@@ -166,6 +168,7 @@ fn storage_cells_equal(
       Builtin(c) => c.validity().is_valid_total(index)
       Numeric(_) => true
       Constant(c) => c.is_valid_total(index)
+      Dictionary(c) => c.is_valid_total(index)
     }
   }
 
@@ -191,6 +194,7 @@ pub fn ColumnStorage::kind(self : ColumnStorage) -> StorageKind {
     Builtin(_) => StorageKind::Builtin
     Numeric(_) => StorageKind::Numeric
     Constant(_) => StorageKind::Constant
+    Dictionary(_) => StorageKind::Dictionary
   }
 }
 
@@ -201,6 +205,7 @@ pub fn ColumnStorage::dtype(self : ColumnStorage) -> @types.DataType {
     Builtin(c) => c.dtype()
     Numeric(c) => c.dtype()
     Constant(c) => c.dtype()
+    Dictionary(c) => c.dtype()
   }
 }
 
@@ -211,6 +216,7 @@ pub fn ColumnStorage::len(self : ColumnStorage) -> Int32 {
     Builtin(c) => c.len()
     Numeric(c) => c.len()
     Constant(c) => c.len()
+    Dictionary(c) => c.len()
   }
 }
 
@@ -221,6 +227,7 @@ pub fn ColumnStorage::is_empty(self : ColumnStorage) -> Bool {
     Builtin(c) => c.is_empty()
     Numeric(c) => c.is_empty()
     Constant(c) => c.is_empty()
+    Dictionary(c) => c.is_empty()
   }
 }
 
@@ -232,6 +239,7 @@ pub fn ColumnStorage::null_count(self : ColumnStorage) -> Int32 {
     Builtin(c) => c.null_count()
     Numeric(c) => c.null_count()
     Constant(c) => c.null_count()
+    Dictionary(c) => c.null_count()
   }
 }
 
@@ -256,6 +264,7 @@ pub fn ColumnStorage::data(self : ColumnStorage) -> ColumnData {
     Builtin(c) => c.data()
     Numeric(c) => c.data()
     Constant(c) => c.data()
+    Dictionary(c) => c.data()
   }
 }
 
@@ -271,6 +280,7 @@ pub fn ColumnStorage::validity(self : ColumnStorage) -> @buffer.Bitmap {
     Builtin(c) => c.validity()
     Numeric(c) => @buffer.Bitmap::all_valid(c.len())
     Constant(c) => c.validity()
+    Dictionary(c) => c.validity()
   }
 }
 
@@ -289,6 +299,7 @@ pub fn ColumnStorage::is_null(
     Builtin(c) => c.is_null(index)
     Numeric(c) => c.is_null(index)
     Constant(c) => c.is_null(index)
+    Dictionary(c) => c.is_null(index)
   }
 }
 
@@ -303,6 +314,7 @@ pub fn ColumnStorage::get(
     Builtin(c) => c.get(index)
     Numeric(c) => c.get(index)
     Constant(c) => c.get(index)
+    Dictionary(c) => c.get(index)
   }
 }
 
@@ -344,6 +356,7 @@ pub fn ColumnStorage::slice_total(
     // A constant slice is the same cell and physical kind with the new
     // length — no data copy, no bitmap.
     Constant(c) => Constant(c.with_len(e - s))
+    Dictionary(c) => Dictionary(c.slice(s, e))
   }
 }
 
@@ -380,6 +393,10 @@ pub fn ColumnStorage::take(
     Constant(c) => {
       validate_gather_indices(indices, c.len())
       Constant(c.with_len(indices.length()))
+    }
+    Dictionary(c) => {
+      validate_gather_indices(indices, c.len())
+      Dictionary(c.take_unchecked(indices))
     }
   }
 }
@@ -420,6 +437,7 @@ pub fn ColumnStorage::cast(
     Builtin(c) => c
     Numeric(c) => c.to_builtin()
     Constant(c) => c.to_builtin()
+    Dictionary(c) => c.to_builtin()
   }
   ColumnStorage::Builtin(widened.cast(target))
 }

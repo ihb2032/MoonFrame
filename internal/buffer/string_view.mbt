@@ -171,6 +171,30 @@ pub fn StringViewArray::byte_len(self : StringViewArray, i : Int32) -> Int32 {
 }
 
 ///|
+/// The payload byte bound a `StringViewArray` can index: its offsets are
+/// `Int32`, so one dense column holds at most `2^31 - 1` payload bytes.
+pub fn StringViewArray::payload_limit() -> Int64 {
+  UTF8_MAX_PAYLOAD
+}
+
+///|
+/// Bytes cell `i` contributes to the payload buffer: zero for an inline
+/// cell (up to `STRING_VIEW_INLINE_MAX` bytes), its encoded length for a
+/// long cell. Summing this over a dense column's cells is the payload bound
+/// `from_strings` enforces; a dictionary expansion previews it the same way.
+pub fn StringViewArray::payload_bytes(
+  self : StringViewArray,
+  i : Int32,
+) -> Int32 {
+  let len = self.byte_len(i)
+  if len > STRING_VIEW_INLINE_MAX {
+    len
+  } else {
+    0
+  }
+}
+
+///|
 /// The cell's first four UTF-8 bytes as a big-endian `UInt32`, zero-padded
 /// past the cell's end. Comparing two prefixes as unsigned integers gives
 /// the lexicographic order of their first four bytes; differing prefixes

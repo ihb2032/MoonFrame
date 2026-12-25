@@ -81,6 +81,30 @@ row count.
   only flat dtypes (Int / Float / Bool / String / the I64 riders / Decimal) have
   a constant form.
 
+## Dictionary columns
+
+A `Dictionary` column stores `Int32` codes into one shared all-valid value set
+plus a validity bitmap, so a low-cardinality string or categorical column keeps
+its repeated values unexpanded: `n` slots cost `4n` code bytes and one small
+dictionary instead of `n` copied values.
+
+- **Construction.** `DictionaryBuilder` fixes the value set and accepts
+  `(code, valid)` pairs; valid codes are range-checked at push, and a string
+  dictionary whose dense expansion would pass the string payload bound is
+  refused at finish so materialisation stays total.
+- **Zero-copy views.** `slice` shares the code and validity windows and the
+  dictionary; `take` gathers codes and validity only, never copying value bytes.
+- **Generic fallback.** Every unspecialised consumer reads `data()` (a dense
+  canonical buffer with placeholders at null slots) and `validity()`; `cast`
+  materialises first, `Series::to_scalars` / reductions / row gathers agree with
+  the dense twin, and `Series::dtype()` plus equality are representation-blind.
+- **Parquet direct load.** A single-row-group dictionary-encoded column chunk
+  decodes the dictionary page once and reads every RLE_DICTIONARY index page
+  straight into codes + validity, returning a `Dictionary`-backed series with
+  no per-row value expansion; a PLAIN page or a second dictionary page
+  materialises the accumulated prefix and falls back to dense cells, and the
+  multi-group read concatenates dense cells as before.
+
 ## Slicing
 
 `slice` / `head` / `tail` (and `DataFrame::slice`) are zero-copy views for
@@ -433,7 +457,8 @@ real throughput. Run it from the repo root with `moon bench`.
 The five packages that own a `bench_test.mbt` file are `series`, `frame`, <!-- doc-guard: unresolved -->
 `io`, `internal/buffer`, and `internal/kernel`; the packages that only define
 values or build trees (`types`, `expr`, `internal/ir`) have nothing to time.
-`internal/column` (the two storage backends) is measured through the `frame`
+`internal/column` (the storage backends: `Builtin`, `Numeric`, `Constant`,
+`Dictionary`) is measured through the `frame`
 and `series` caller benchmarks, `internal/order` (the stable index sort)
 through `frame`'s `sort`, and `internal/text` / `internal/numeric` (per-cell
 parsing, ordering, and exact mixed-numeric comparison) through the `io` reader

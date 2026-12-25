@@ -21,3 +21,12 @@ test "repeat_fits: inline strings, payload-bearing strings, and the bound" {
     StringViewArray::repeat_fits("abcdefghijklmnopqrst", 120_000_000),
   )
 }
+
+///|
+test "payload_bytes counts only long cells and payload_limit is the bound" {
+  let long = "abcdefghijklmnopqrst"
+  let a = StringViewArray::from_strings(["abc", long])
+  assert_eq(a.payload_bytes(0), 0)
+  assert_eq(a.payload_bytes(1), 20)
+  assert_eq(StringViewArray::payload_limit(), 2_147_483_647L)
+}

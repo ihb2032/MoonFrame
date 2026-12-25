@@ -330,6 +330,7 @@ test "a foreign RLE_DICTIONARY file reads through the value set" {
     ],
   })
   let read = read_parquet_columns(file, None)
+  assert_eq(read[0].1.storage_kind(), @column.StorageKind::Dictionary)
   assert_eq(read[0].1.to_scalars(), [
     @types.Scalar::Int(10),
     @types.Scalar::Int(20),
@@ -425,6 +426,260 @@ test "a dictionary chunk with two data pages reads every page's rows" {
     @types.Scalar::Int(10),
     @types.Scalar::Int(10),
     @types.Scalar::Int(20),
+  ])
+}
+
+///|
+test "a mixed dictionary and PLAIN chunk falls back to dense cells" {
+  // Dictionary [10, 20]; data page indices [0, 1]; a PLAIN page 30; then a
+  // dictionary data page index 0. The interruption freezes the accumulated
+  // codes to dense cells and the rest continue densely.
+  let dict_body : Array[Byte] = []
+  push_le_i64(dict_body, 10L)
+  push_le_i64(dict_body, 20L)
+  let first : Array[Byte] = plain_defs(2)
+  first.push((0x01).to_byte())
+  first.push((0x03).to_byte())
+  first.push((0x02).to_byte()) // indices 0, 1
+  let plain : Array[Byte] = plain_defs(1)
+  push_le_i64(plain, 30L)
+  let last : Array[Byte] = plain_defs(1)
+  last.push((0x01).to_byte())
+  last.push((0x02).to_byte())
+  last.push(b'\x00') // index 0
+  let file = foreign_file({
+    physical: 2,
+    repetition: 1,
+    converted: None,
+    codec: 0,
+    pages: [
+      {
+        body: dict_body,
+        encoding: 0,
+        dictionary_page: true,
+        v2: false,
+        num_values: 2,
+        def_len: 0,
+        page_type: 0,
+      },
+      {
+        body: first,
+        encoding: 2,
+        dictionary_page: false,
+        v2: false,
+        num_values: 2,
+        def_len: 0,
+        page_type: 0,
+      },
+      {
+        body: plain,
+        encoding: 0,
+        dictionary_page: false,
+        v2: false,
+        num_values: 1,
+        def_len: 0,
+        page_type: 0,
+      },
+      {
+        body: last,
+        encoding: 2,
+        dictionary_page: false,
+        v2: false,
+        num_values: 1,
+        def_len: 0,
+        page_type: 0,
+      },
+    ],
+  })
+  let read = read_parquet_columns(file, None)
+  assert_eq(read[0].1.storage_kind(), @column.StorageKind::Builtin)
+  assert_eq(read[0].1.to_scalars(), [
+    @types.Scalar::Int(10),
+    @types.Scalar::Int(20),
+    @types.Scalar::Int(30),
+    @types.Scalar::Int(10),
+  ])
+}
+
+///|
+test "an out-of-range index after a PLAIN fallback still refuses" {
+  // Dictionary [10, 20]; indices [0, 1]; PLAIN 30 forces dense mode; then a
+  // dictionary data page naming index 2 leaves the two-entry value set.
+  let dict_body : Array[Byte] = []
+  push_le_i64(dict_body, 10L)
+  push_le_i64(dict_body, 20L)
+  let first : Array[Byte] = plain_defs(2)
+  first.push((0x01).to_byte())
+  first.push((0x03).to_byte())
+  first.push((0x02).to_byte())
+  let plain : Array[Byte] = plain_defs(1)
+  push_le_i64(plain, 30L)
+  let bad : Array[Byte] = plain_defs(1)
+  bad.push((0x02).to_byte()) // index bit width 2
+  bad.push((0x03).to_byte()) // one bit-packed group
+  bad.push((0x02).to_byte()) // index 2
+  bad.push((0x00).to_byte())
+  let file = foreign_file({
+    physical: 2,
+    repetition: 1,
+    converted: None,
+    codec: 0,
+    pages: [
+      {
+        body: dict_body,
+        encoding: 0,
+        dictionary_page: true,
+        v2: false,
+        num_values: 2,
+        def_len: 0,
+        page_type: 0,
+      },
+      {
+        body: first,
+        encoding: 2,
+        dictionary_page: false,
+        v2: false,
+        num_values: 2,
+        def_len: 0,
+        page_type: 0,
+      },
+      {
+        body: plain,
+        encoding: 0,
+        dictionary_page: false,
+        v2: false,
+        num_values: 1,
+        def_len: 0,
+        page_type: 0,
+      },
+      {
+        body: bad,
+        encoding: 2,
+        dictionary_page: false,
+        v2: false,
+        num_values: 1,
+        def_len: 0,
+        page_type: 0,
+      },
+    ],
+  })
+  let result = Ok(ignore(read_parquet_columns(file, None))) catch {
+    e => Err(e)
+  }
+  assert_true(result is Err(_))
+}
+
+///|
+test "a second dictionary page freezes earlier codes to dense cells" {
+  // Dictionary [10, 20]; indices [0, 1]; then a new dictionary [30] and its
+  // data page index 0. Earlier codes must keep the old values.
+  let dict_one : Array[Byte] = []
+  push_le_i64(dict_one, 10L)
+  push_le_i64(dict_one, 20L)
+  let first : Array[Byte] = plain_defs(2)
+  first.push((0x01).to_byte())
+  first.push((0x03).to_byte())
+  first.push((0x02).to_byte())
+  let dict_two : Array[Byte] = []
+  push_le_i64(dict_two, 30L)
+  let second : Array[Byte] = plain_defs(1)
+  second.push((0x01).to_byte())
+  second.push((0x02).to_byte())
+  second.push(b'\x00')
+  let file = foreign_file({
+    physical: 2,
+    repetition: 1,
+    converted: None,
+    codec: 0,
+    pages: [
+      {
+        body: dict_one,
+        encoding: 0,
+        dictionary_page: true,
+        v2: false,
+        num_values: 2,
+        def_len: 0,
+        page_type: 0,
+      },
+      {
+        body: first,
+        encoding: 2,
+        dictionary_page: false,
+        v2: false,
+        num_values: 2,
+        def_len: 0,
+        page_type: 0,
+      },
+      {
+        body: dict_two,
+        encoding: 0,
+        dictionary_page: true,
+        v2: false,
+        num_values: 1,
+        def_len: 0,
+        page_type: 0,
+      },
+      {
+        body: second,
+        encoding: 2,
+        dictionary_page: false,
+        v2: false,
+        num_values: 1,
+        def_len: 0,
+        page_type: 0,
+      },
+    ],
+  })
+  let read = read_parquet_columns(file, None)
+  assert_eq(read[0].1.storage_kind(), @column.StorageKind::Builtin)
+  assert_eq(read[0].1.to_scalars(), [
+    @types.Scalar::Int(10),
+    @types.Scalar::Int(20),
+    @types.Scalar::Int(30),
+  ])
+}
+
+///|
+test "a multi-group dictionary file concatenates materialised cells" {
+  // One dictionary-encoded chunk reused by two row groups; the whole-file
+  // read materialises each chunk's cells for concatenation.
+  let dict_body : Array[Byte] = []
+  push_le_i64(dict_body, 10L)
+  push_le_i64(dict_body, 20L)
+  let data_body : Array[Byte] = plain_defs(3)
+  data_body.push((0x01).to_byte())
+  data_body.push((0x03).to_byte())
+  data_body.push((0x02).to_byte()) // indices 0, 1, 0
+  let pages : Array[Byte] = []
+  for b in dict_page_header(0, 2, dict_body.length()) {
+    pages.push(b)
+  }
+  for b in dict_body {
+    pages.push(b)
+  }
+  for b in v1_page_header(3, 2, data_body.length(), page_type=0) {
+    pages.push(b)
+  }
+  for b in data_body {
+    pages.push(b)
+  }
+  let page_bytes = Bytes::from_array(pages)
+  let file = hostile_group_file(
+    ["v"],
+    6L,
+    [("v", 3L, 3L), ("v", 3L, 3L)],
+    page_bytes,
+    chunk_size=page_bytes.length().to_int64(),
+  )
+  let read = read_parquet_columns(file, None)
+  assert_eq(read[0].1.storage_kind(), @column.StorageKind::Builtin)
+  assert_eq(read[0].1.to_scalars(), [
+    @types.Scalar::Int(10),
+    @types.Scalar::Int(20),
+    @types.Scalar::Int(10),
+    @types.Scalar::Int(10),
+    @types.Scalar::Int(20),
+    @types.Scalar::Int(10),
   ])
 }
 

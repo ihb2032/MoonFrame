@@ -83,7 +83,9 @@ fn numeric_fast_pair(
     (@column.ColumnStorage::Builtin(_), _)
     | (_, @column.ColumnStorage::Builtin(_))
     | (@column.ColumnStorage::Constant(_), _)
-    | (_, @column.ColumnStorage::Constant(_)) => None
+    | (_, @column.ColumnStorage::Constant(_))
+    | (@column.ColumnStorage::Dictionary(_), _)
+    | (_, @column.ColumnStorage::Dictionary(_)) => None
   }
 }
 
@@ -212,7 +214,9 @@ fn numeric_fast_arith(
     (@column.ColumnStorage::Builtin(_), _)
     | (_, @column.ColumnStorage::Builtin(_))
     | (@column.ColumnStorage::Constant(_), _)
-    | (_, @column.ColumnStorage::Constant(_)) => None
+    | (_, @column.ColumnStorage::Constant(_))
+    | (@column.ColumnStorage::Dictionary(_), _)
+    | (_, @column.ColumnStorage::Dictionary(_)) => None
   }
 }
 
@@ -260,7 +264,9 @@ fn numeric_fast_div(left : Series, right : Series) -> Series? {
     (@column.ColumnStorage::Builtin(_), _)
     | (_, @column.ColumnStorage::Builtin(_))
     | (@column.ColumnStorage::Constant(_), _)
-    | (_, @column.ColumnStorage::Constant(_)) => None
+    | (_, @column.ColumnStorage::Constant(_))
+    | (@column.ColumnStorage::Dictionary(_), _)
+    | (_, @column.ColumnStorage::Dictionary(_)) => None
   }
 }
 
@@ -1225,7 +1231,9 @@ fn eval_unary_num(
           Series::from_raw_numeric_floats(operand.name(), out.exact_view())
         }
       }
-    @column.ColumnStorage::Builtin(_) | @column.ColumnStorage::Constant(_) => ()
+    @column.ColumnStorage::Builtin(_)
+    | @column.ColumnStorage::Constant(_)
+    | @column.ColumnStorage::Dictionary(_) => ()
   }
   let n = operand.len()
   let valid = operand.storage().validity()
@@ -1311,7 +1319,9 @@ fn eval_unary_float(
           Series::from_raw_numeric_floats(operand.name(), out.exact_view())
         }
       }
-    @column.ColumnStorage::Builtin(_) | @column.ColumnStorage::Constant(_) => ()
+    @column.ColumnStorage::Builtin(_)
+    | @column.ColumnStorage::Constant(_)
+    | @column.ColumnStorage::Dictionary(_) => ()
   }
   let n = operand.len()
   let valid = operand.storage().validity()
@@ -1527,7 +1537,9 @@ fn num_probe(
           Series::from_raw_all_valid_bools(operand.name(), out.exact_view())
         }
       }
-    @column.ColumnStorage::Builtin(_) | @column.ColumnStorage::Constant(_) => ()
+    @column.ColumnStorage::Builtin(_)
+    | @column.ColumnStorage::Constant(_)
+    | @column.ColumnStorage::Dictionary(_) => ()
   }
   let n = operand.len()
   let valid = operand.storage().validity()

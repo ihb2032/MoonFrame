@@ -19,6 +19,7 @@ fn hostile_group_file(
   groups : Array[(String, Int64, Int64)],
   pages : Bytes,
   garble_rows~ : Bool = false,
+  chunk_size~ : Int64 = 8L,
 ) -> Bytes {
   let w = thrift_writer()
   w.i32_field(1, 1)
@@ -56,12 +57,12 @@ fn hostile_group_file(
     w.text_list_elem(name)
     w.i32_field(4, 0)
     w.i64_field(5, values)
-    w.i64_field(6, 8L)
-    w.i64_field(7, 8L)
+    w.i64_field(6, chunk_size)
+    w.i64_field(7, chunk_size)
     w.i64_field(9, 4L)
     w.struct_end()
     w.struct_end()
-    w.i64_field(2, 8L)
+    w.i64_field(2, chunk_size)
     // The garbled spelling names the group's row count as text - the
     // footer walk refuses the field rather than reading a number that
     // is not there.

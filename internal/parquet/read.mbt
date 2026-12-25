@@ -740,10 +740,22 @@ fn refuse_impossible_count(chunk : RawChunk) -> Unit raise @types.DataError {
 /// chunks' cells and build one series over the concatenation (the row
 /// order a file's groups spell), while a single-group read builds
 /// straight off the one chunk's cells.
-fn decode_chunk_cells(
+
+///|
+/// What one column chunk decoded to: dense cells (`PLAIN` or mixed pages,
+/// or a chunk without dictionary encoding) or a dictionary column built
+/// straight from its dictionary + index pages.
+priv enum ChunkValues {
+  Cells(Array[@types.Scalar?])
+  Dictionary(@column.DictionaryColumn)
+}
+
+///|
+/// Decode one column chunk as dense cells or a dictionary column.
+fn decode_chunk(
   bytes : Bytes,
   column : ColumnRead,
-) -> Array[@types.Scalar?] raise @types.DataError {
+) -> ChunkValues raise @types.DataError {
   let chunk = column.chunk
   let map = column.map
   let total = chunk.num_values
@@ -759,9 +771,15 @@ fn decode_chunk_cells(
     )
   }
   // The present values, decoded per physical type; the dictionary
-  // (when a dictionary page precedes) holds the value set.
+  // (when a dictionary page precedes) holds the value set. Dense cells
+  // live in `values` (allocated on the first dense page); a dictionary
+  // chunk accumulates codes and validity in `dict_builder` instead, and
+  // falls back to `values` by materialising the accumulated prefix if a
+  // PLAIN page (or a second dictionary page) interrupts it.
+  let total_i = total.to_int()
   let mut dictionary : Array[@types.Scalar] = []
-  let values : Array[@types.Scalar?] = Array::make(total.to_int(), None)
+  let mut values : Array[@types.Scalar?] = []
+  let mut dict_builder : @column.DictionaryBuilder? = None
   let mut output_at = 0
   // The chunk's own byte region is validated in Int64 before it rides
   // Int32 indices — a footer naming an offset or size past the file (or
@@ -1014,6 +1032,13 @@ fn decode_chunk_cells(
     // num_values counts the data pages' cells alone, so the walk's
     // produced total does not move here.
     if page_type == 2 {
+      if dict_builder is Some(b) {
+        // A second dictionary page replaces the value set for later pages;
+        // resolve the codes accumulated against the old set to dense cells
+        // first so their values stay frozen.
+        values = b.to_cells()
+        dict_builder = None
+      }
       dictionary = decode_plain_values(
         body,
         map,
@@ -1077,6 +1102,15 @@ fn decode_chunk_cells(
     let present_count = count_present(page_defs)
     match encoding {
       0 => {
+        if dict_builder is Some(b) {
+          // A PLAIN page after dictionary pages: materialise the accumulated
+          // codes to dense cells and continue in dense mode.
+          values = b.to_cells()
+          dict_builder = None
+        }
+        if values.length() == 0 {
+          values = Array::make(total_i, None)
+        }
         let decoded = decode_plain_values(
           value_bytes,
           map,
@@ -1104,17 +1138,44 @@ fn decode_chunk_cells(
           Some(d) => d
           None => raise bad("dictionary indices do not decode")
         }
+        // First dictionary-encoded page with no dense prefix: switch to the
+        // dictionary representation, keeping only codes + validity.
+        if dict_builder is None && values.length() == 0 && total_i > 0 {
+          let dict_col = @column.BuiltinColumn::from_scalars(
+            map.dtype,
+            dictionary,
+            name=chunk.name,
+          )
+          dict_builder = Some(@column.DictionaryBuilder::new(dict_col, total_i))
+        }
         let mut at_value = 0
-        for i in 0..<num_values {
-          if page_defs[i] == 1 {
-            let idx = indices[at_value]
-            if idx < 0 || idx >= dictionary.length() {
-              raise bad("a dictionary index leaves the value set")
+        match dict_builder {
+          Some(b) =>
+            for i in 0..<num_values {
+              if page_defs[i] == 1 {
+                let idx = indices[at_value]
+                if idx < 0 || idx >= dictionary.length() {
+                  raise bad("a dictionary index leaves the value set")
+                }
+                b.push(idx, true)
+                at_value = at_value + 1
+              } else {
+                b.push(0, false)
+              }
+              output_at = output_at + 1
             }
-            values.unsafe_set(output_at, Some(dictionary.unsafe_get(idx)))
-            at_value = at_value + 1
-          }
-          output_at = output_at + 1
+          None =>
+            for i in 0..<num_values {
+              if page_defs[i] == 1 {
+                let idx = indices[at_value]
+                if idx < 0 || idx >= dictionary.length() {
+                  raise bad("a dictionary index leaves the value set")
+                }
+                values.unsafe_set(output_at, Some(dictionary.unsafe_get(idx)))
+                at_value = at_value + 1
+              }
+              output_at = output_at + 1
+            }
         }
       }
       e =>
@@ -1124,18 +1185,38 @@ fn decode_chunk_cells(
     }
     produced = produced + num_values.to_int64()
   }
-  values
+  match dict_builder {
+    Some(b) => ChunkValues::Dictionary(b.finish())
+    None => ChunkValues::Cells(values)
+  }
 }
 
 ///|
-/// One column read as a series — a single chunk's cells built under its
-/// dtype map. The multi-group whole-file read concatenates cells itself
-/// and calls `build_series` directly; this is the single-chunk shape.
+/// One column chunk as dense cells: a dictionary chunk is materialised for
+/// the multi-group concatenation path.
+fn decode_chunk_cells(
+  bytes : Bytes,
+  column : ColumnRead,
+) -> Array[@types.Scalar?] raise @types.DataError {
+  match decode_chunk(bytes, column) {
+    ChunkValues::Cells(values) => values
+    ChunkValues::Dictionary(d) => d.to_cells()
+  }
+}
+
+///|
+/// One column read as a series — a single chunk decoded under its dtype
+/// map. The multi-group whole-file read concatenates cells itself and calls
+/// `build_series` directly; this is the single-chunk shape.
 fn decode_column(
   bytes : Bytes,
   column : ColumnRead,
 ) -> @series.Series raise @types.DataError {
-  build_series(column.chunk.name, column.map, decode_chunk_cells(bytes, column))
+  let name = column.chunk.name
+  match decode_chunk(bytes, column) {
+    ChunkValues::Cells(values) => build_series(name, column.map, values)
+    ChunkValues::Dictionary(d) => @series.Series::from_dictionary(name, d)
+  }
 }
 
 ///|

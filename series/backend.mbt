@@ -37,7 +37,9 @@
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::try_column_to_numeric(self : Series) -> Series {
   match self.storage.kind() {
-    @column.StorageKind::Numeric | @column.StorageKind::Constant => self
+    @column.StorageKind::Numeric
+    | @column.StorageKind::Constant
+    | @column.StorageKind::Dictionary => self
     @column.StorageKind::Builtin =>
       match self.storage.data() {
         // The `Numeric` backend is dtype-less: only a *numeric* dtype (the
@@ -97,7 +99,9 @@ pub fn Series::try_column_to_numeric(self : Series) -> Series {
 pub fn Series::preserve_backend(self : Series, rebuilt : Series) -> Series {
   match self.storage.kind() {
     @column.StorageKind::Numeric => rebuilt.try_column_to_numeric()
-    @column.StorageKind::Builtin | @column.StorageKind::Constant => rebuilt
+    @column.StorageKind::Builtin
+    | @column.StorageKind::Constant
+    | @column.StorageKind::Dictionary => rebuilt
   }
 }
 
@@ -127,6 +131,7 @@ pub fn Series::validity_bools(self : Series) -> Array[Bool] {
       let valid = !c.value().is_null()
       Array::make(storage.len(), valid)
     }
+    @column.ColumnStorage::Dictionary(_) => storage.validity().to_bools()
   }
 }
 
@@ -190,7 +195,9 @@ pub fn Series::storage_kind(self : Series) -> @column.StorageKind {
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::is_canonical(self : Series) -> Bool {
   match self.storage.kind() {
-    @column.StorageKind::Numeric | @column.StorageKind::Constant => true
+    @column.StorageKind::Numeric
+    | @column.StorageKind::Constant
+    | @column.StorageKind::Dictionary => true
     @column.StorageKind::Builtin =>
       if !@buffer.Bitmap::is_all_valid(self.storage.validity()) {
         // A null forces the bitmap-backed `Builtin` backend — already canonical.
@@ -233,6 +240,20 @@ pub fn Series::from_constant(
     Some(c) => Some(Series::new(name, @column.ColumnStorage::Constant(c)))
     None => None
   }
+}
+
+///|
+/// Dictionary column construction seam: wrap a finished `DictionaryColumn`
+/// under `name`. The column already carries its logical dtype, shared value
+/// set, codes and validity; the backend is transparent to the supported API
+/// (`dtype` / `get` / `to_scalars` behave like its dense twin).
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn Series::from_dictionary(
+  name : String,
+  column : @column.DictionaryColumn,
+) -> Series {
+  Series::new(name, @column.ColumnStorage::Dictionary(column))
 }
 
 ///|

@@ -54,6 +54,8 @@ pub fn StringViewArray::from_strings(Array[String]) -> Self raise @types.DataErr
 pub fn StringViewArray::get(Self, Int32) -> String
 pub fn StringViewArray::is_ascii_range(Self, Int32) -> Bool
 pub fn StringViewArray::len(Self) -> Int32
+pub fn StringViewArray::payload_bytes(Self, Int32) -> Int32
+pub fn StringViewArray::payload_limit() -> Int64
 pub fn StringViewArray::prefix_be(Self, Int32) -> UInt32
 pub fn StringViewArray::repeat_fits(String, Int32) -> Bool
 pub fn StringViewArray::slice_view(Self, Int32, Int32) -> Self

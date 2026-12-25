@@ -67,6 +67,7 @@ pub(all) enum ColumnStorage {
   Builtin(BuiltinColumn)
   Numeric(NumericColumn)
   Constant(ConstantColumn)
+  Dictionary(DictionaryColumn)
 }
 pub fn ColumnStorage::cast(Self, @types.DataType) -> Self raise @types.DataError
 pub fn ColumnStorage::data(Self) -> ColumnData
@@ -97,6 +98,21 @@ pub fn ConstantColumn::as_string(Self) -> String?
 pub fn ConstantColumn::new(@types.DataType, @types.Scalar, Int32) -> Self?
 pub fn ConstantColumn::to_repr(Self) -> @debug.Repr
 pub fn ConstantColumn::value(Self) -> @types.Scalar
+
+pub struct DictionaryBuilder {
+  // private fields
+}
+pub fn DictionaryBuilder::finish(Self) -> DictionaryColumn raise @types.DataError
+pub fn DictionaryBuilder::new(BuiltinColumn, Int32) -> Self raise @types.DataError
+pub fn DictionaryBuilder::push(Self, Int32, Bool) -> Unit raise @types.DataError
+pub fn DictionaryBuilder::to_cells(Self) -> Array[@types.Scalar?]
+
+#derive(@debug.Debug)
+pub struct DictionaryColumn {
+  // private fields
+}
+pub fn DictionaryColumn::to_cells(Self) -> Array[@types.Scalar?]
+pub fn DictionaryColumn::to_repr(Self) -> @debug.Repr
 
 #derive(@debug.Debug)
 pub struct ListArray {
@@ -140,6 +156,7 @@ pub(all) enum StorageKind {
   Builtin
   Numeric
   Constant
+  Dictionary
 }
 pub fn StorageKind::equal(Self, Self) -> Bool
 pub fn StorageKind::not_equal(Self, Self) -> Bool

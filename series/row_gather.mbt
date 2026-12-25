@@ -35,6 +35,20 @@
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::mask_true_indices(self : Series) -> Array[Int32]? {
+  // A constant Bool keeps the mask in O(1): all-`true` is every row index,
+  // all-`false` or all-null is none. A constant of another dtype is not a
+  // Bool mask, like any non-Bool column.
+  if self.storage is @column.ColumnStorage::Constant(c) {
+    if self.dtype() is @types.DataType::Bool {
+      if c.value() is @types.Scalar::Bool(true) {
+        return Some(Array::makei(self.len(), i => i))
+      } else {
+        return Some([])
+      }
+    } else {
+      return None
+    }
+  }
   let cells = match self.storage.data() {
     @column.ColumnData::Bool(cells) => cells
     @column.ColumnData::I64(_)
@@ -382,6 +396,38 @@ fn gather_numeric_fast(
 }
 
 ///|
+/// A gather of a `Constant` source: every in-bounds slot still holds the one
+/// value, so the result is the same constant at the gathered length. Any
+/// negative / out-of-range index would produce a null cell, and an amplified
+/// string past the payload bound needs the dense refusal — both fall back to
+/// the row-by-row gather.
+fn gather_constant(
+  self : Series,
+  c : @column.ConstantColumn,
+  idx : ArrayView[Int32],
+  out_name : String,
+) -> Series raise @types.DataError {
+  let len = self.len()
+  let m = idx.length()
+  let mut all_in_bounds = true
+  for k in 0..<m {
+    let j = idx[k]
+    if j < 0 || j >= len {
+      all_in_bounds = false
+      break
+    }
+  }
+  if all_in_bounds {
+    match Series::from_constant(out_name, self.dtype(), c.value(), m) {
+      Some(g) => g
+      None => self.gather_by_rows(out_name, idx)
+    }
+  } else {
+    self.gather_by_rows(out_name, idx)
+  }
+}
+
+///|
 /// Total gather: position `k` of the result is `s[idx[k]]`. The caller is
 /// expected to pass indices in `[0, s.len())`; a stray index outside that
 /// range yields a **null cell** at its position — never a panic — the same
@@ -425,6 +471,8 @@ pub fn Series::gather_series(
         self.gather_by_rows(self.name, idx)
       }
     }
+    @column.ColumnStorage::Constant(c) =>
+      gather_constant(self, c, idx, self.name)
   }
 }
 
@@ -466,5 +514,7 @@ pub fn Series::gather_series_opt(
         self.gather_by_rows(out_name, rows)
       }
     }
+    @column.ColumnStorage::Constant(c) =>
+      gather_constant(self, c, rows, out_name)
   }
 }

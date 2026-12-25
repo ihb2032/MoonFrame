@@ -5,27 +5,30 @@
 /// accessor surface to the column it wraps.
 ///
 /// The design discipline is **transparent forwarding**: every accessor here
-/// matches both arms and delegates to the identically-named method on the
+/// matches every arm and delegates to the identically-named method on the
 /// underlying column, so a caller reads a column the same way whichever
 /// backend it sits on. Who those callers are is a layering rule rather than a
 /// list: `ColumnStorage` is consumed directly by `series` and
 /// the kernel layer only, and every package above them reaches column
 /// capability through engine seams that return a `Series`, a scalar, or a
 /// freshly built array — never this buffer. The `Numeric` arm has no stored
-/// bitmap, so `validity()` synthesises an all-valid one on demand
-/// (`Bitmap::all_valid(len)`) — the one point the two backends diverge.
+/// bitmap, so `validity()` synthesises an all-valid one on demand; the
+/// `Constant` arm stores one cell and a length, so `data()` and `validity()`
+/// materialise a dense buffer and mask only for the callers that ask for
+/// them.
 ///
 /// Two shapes of accessor:
 ///   * **structural / value reads** (`dtype` / `len` / `get` / `slice` /
-///     `take` / `data` / `validity` …) forward to both arms; `slice` / `take` keep
-///     the backend (a sub-range of an all-valid `Numeric` column is itself
-///     all-valid, so it stays `Numeric` — the fast path survives the
+///     `take` / `data` / `validity` …) forward to every arm; `slice` / `take`
+///     keep the backend (a sub-range of an all-valid `Numeric` column is
+///     itself all-valid, so it stays `Numeric`, and a `Constant` stays a
+///     `Constant` with the new length — both fast paths survive the
 ///     transform).
 ///   * **cross-dtype transforms** (`cast`) widen to the `Builtin` backend
 ///     first, package-privately, and let `BuiltinColumn` do the work rather
-///     than re-implementing the whole cast machine on the `Numeric` arm. This
-///     keeps `NumericColumn`'s surface lean (the numeric fast path only), and
-///     the result comes back `Builtin`-backed.
+///     than re-implementing the whole cast machine on the other arms. This
+///     keeps `NumericColumn`'s surface lean (the numeric fast path only); the
+///     result comes back `Builtin`-backed.
 ///
 /// Convergence runs the other way and lives above this package:
 /// `@series.try_column_to_numeric` moves an all-valid Int / Float column onto
@@ -33,7 +36,7 @@
 /// selects a backend for a caller — a column's backend follows its content.
 
 ///|
-/// Which backend a `ColumnStorage` (or `Series`) currently uses. A third
+/// Which backend a `ColumnStorage` (or `Series`) currently uses. A fourth
 /// `ArrowLike` variant is intentionally absent: `Builtin` *is* the Arrow layout
 /// (data buffer + validity bitmap, `1 = valid`), so a separate variant would be
 /// an empty shell.
@@ -41,6 +44,7 @@
 pub(all) enum StorageKind {
   Builtin
   Numeric
+  Constant
 }
 
 ///|
@@ -52,11 +56,13 @@ pub extend StorageKind with Debug::{to_repr}
 ///|
 /// A column behind one of the pluggable backends. `Builtin` is the
 /// general-purpose Arrow column (any dtype, nullable); `Numeric` is the
-/// all-valid unboxed numeric fast path.
+/// all-valid unboxed numeric fast path; `Constant` is the `O(1)` repeated
+/// value (or all-null) column.
 #derive(Debug)
 pub(all) enum ColumnStorage {
   Builtin(BuiltinColumn)
   Numeric(NumericColumn)
+  Constant(ConstantColumn)
 }
 
 ///|
@@ -159,6 +165,7 @@ fn storage_cells_equal(
     match s {
       Builtin(c) => c.validity().is_valid_total(index)
       Numeric(_) => true
+      Constant(c) => c.is_valid_total(index)
     }
   }
 
@@ -174,7 +181,7 @@ fn storage_cells_equal(
   true
 }
 
-// ── Inspection (transparent forwarding, both arms) ────────────────────
+// ── Inspection (transparent forwarding, every arm) ────────────────────
 
 ///|
 /// Which backend is in use — the discriminant `Series::storage_kind`
@@ -183,6 +190,7 @@ pub fn ColumnStorage::kind(self : ColumnStorage) -> StorageKind {
   match self {
     Builtin(_) => StorageKind::Builtin
     Numeric(_) => StorageKind::Numeric
+    Constant(_) => StorageKind::Constant
   }
 }
 
@@ -192,6 +200,7 @@ pub fn ColumnStorage::dtype(self : ColumnStorage) -> @types.DataType {
   match self {
     Builtin(c) => c.dtype()
     Numeric(c) => c.dtype()
+    Constant(c) => c.dtype()
   }
 }
 
@@ -201,6 +210,7 @@ pub fn ColumnStorage::len(self : ColumnStorage) -> Int32 {
   match self {
     Builtin(c) => c.len()
     Numeric(c) => c.len()
+    Constant(c) => c.len()
   }
 }
 
@@ -210,16 +220,18 @@ pub fn ColumnStorage::is_empty(self : ColumnStorage) -> Bool {
   match self {
     Builtin(c) => c.is_empty()
     Numeric(c) => c.is_empty()
+    Constant(c) => c.is_empty()
   }
 }
 
 ///|
-/// Number of null cells — always `0` on the `Numeric` arm — forwarded to the
-/// active backend.
+/// Number of null cells — always `0` on the `Numeric` arm, all cells (or
+/// none) on the `Constant` arm — forwarded to the active backend.
 pub fn ColumnStorage::null_count(self : ColumnStorage) -> Int32 {
   match self {
     Builtin(c) => c.null_count()
     Numeric(c) => c.null_count()
+    Constant(c) => c.null_count()
   }
 }
 
@@ -243,19 +255,22 @@ pub fn ColumnStorage::data(self : ColumnStorage) -> ColumnData {
   match self {
     Builtin(c) => c.data()
     Numeric(c) => c.data()
+    Constant(c) => c.data()
   }
 }
 
 ///|
 /// The validity bitmap (`1 = valid`). The `Numeric` arm has no stored
-/// bitmap, so it synthesises an all-valid one sized to the column — the one
-/// point the two backends diverge. The other half of the bulk read: `data()`
-/// hands back a dense buffer whose null slots hold a placeholder, and this
-/// says which slots those are.
+/// bitmap, so it synthesises an all-valid one sized to the column; the
+/// `Constant` arm likewise synthesises an all-valid or all-null mask from
+/// its one cell. The other half of the bulk read: `data()` hands back a
+/// dense buffer whose null slots hold a placeholder, and this says which
+/// slots those are.
 pub fn ColumnStorage::validity(self : ColumnStorage) -> @buffer.Bitmap {
   match self {
     Builtin(c) => c.validity()
     Numeric(c) => @buffer.Bitmap::all_valid(c.len())
+    Constant(c) => c.validity()
   }
 }
 
@@ -273,6 +288,7 @@ pub fn ColumnStorage::is_null(
   match self {
     Builtin(c) => c.is_null(index)
     Numeric(c) => c.is_null(index)
+    Constant(c) => c.is_null(index)
   }
 }
 
@@ -286,6 +302,7 @@ pub fn ColumnStorage::get(
   match self {
     Builtin(c) => c.get(index)
     Numeric(c) => c.get(index)
+    Constant(c) => c.get(index)
   }
 }
 
@@ -324,6 +341,9 @@ pub fn ColumnStorage::slice_total(
             NumericData::Float(a.clamped_view(start=s, end=e))
         },
       })
+    // A constant slice is the same cell and physical kind with the new
+    // length — no data copy, no bitmap.
+    Constant(c) => Constant(c.with_len(e - s))
   }
 }
 
@@ -354,6 +374,13 @@ pub fn ColumnStorage::take(
   match self {
     Builtin(c) => Builtin(c.take(indices))
     Numeric(c) => Numeric(c.take(indices))
+    // Every gathered slot still holds the one value: validate the indices
+    // (the same `IndexOutOfBounds` every backend raises) and return the
+    // same constant at the gathered length.
+    Constant(c) => {
+      validate_gather_indices(indices, c.len())
+      Constant(c.with_len(indices.length()))
+    }
   }
 }
 
@@ -378,9 +405,10 @@ pub fn ColumnStorage::gather_selection(
 ///|
 /// Cast to `target` — the single cross-dtype conversion — routing through
 /// the `Builtin` backend so `BuiltinColumn`'s cast machine is reused rather
-/// than duplicated on the `Numeric` arm: a `Builtin` column is already one,
-/// and a `Numeric` widens losslessly via `NumericColumn::to_builtin` (an
-/// all-valid bitmap is synthesised). The result is `Builtin`-backed;
+/// than duplicated on the other arms: a `Builtin` column is already one, a
+/// `Numeric` widens losslessly via `NumericColumn::to_builtin` (an all-valid
+/// bitmap is synthesised), and a `Constant` materialises its dense column
+/// the same way. The result is `Builtin`-backed;
 /// `@series.try_column_to_numeric` re-converges it if a numeric target should
 /// land back on the fast path. Supported targets and failure modes match
 /// `BuiltinColumn::cast`.
@@ -391,14 +419,15 @@ pub fn ColumnStorage::cast(
   let widened : BuiltinColumn = match self {
     Builtin(c) => c
     Numeric(c) => c.to_builtin()
+    Constant(c) => c.to_builtin()
   }
   ColumnStorage::Builtin(widened.cast(target))
 }
 
 ///|
 /// Validate gather `indices` against a column of length `len`: the first
-/// out-of-range index `raise IndexOutOfBounds(idx)`. Shared by both backends'
-/// `take` so the diagnostic is identical.
+/// out-of-range index `raise IndexOutOfBounds(idx)`. Shared by every
+/// backend's `take` so the diagnostic is identical.
 fn validate_gather_indices(
   indices : ArrayView[Int32],
   len : Int32,

@@ -8,6 +8,7 @@ internal/column/ColumnData::to_repr
 internal/column/ColumnStorage::equal
 internal/column/ColumnStorage::not_equal
 internal/column/ColumnStorage::to_repr
+internal/column/ConstantColumn::to_repr
 internal/column/NumericColumn::to_repr
 internal/column/NumericData::to_repr
 internal/column/StorageKind::equal

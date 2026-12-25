@@ -38,14 +38,39 @@ test "kernel numeric binary and unary @ 100k" (b : @bench.T) {
     "d",
     Array::makei(n, i => Some(@types.Dec128::of_int64(i.to_int64()))),
   )
+  let const_int = @series.Series::from_constant(
+    "ci",
+    @types.DataType::Int,
+    @types.Scalar::Int(7L),
+    n,
+  ).unwrap()
+  let const_float = @series.Series::from_constant(
+    "cf",
+    @types.DataType::Float,
+    @types.Scalar::Float(1.5),
+    n,
+  ).unwrap()
   b.bench(name="kernel/binary/add-int/100000", () => {
     b.keep(eval_binary(@ir.BinOp::Add, ints_a, ints_b) catch { _ => ints_a })
+  })
+  b.bench(name="kernel/binary/add-int-const/100000", () => {
+    b.keep(eval_binary(@ir.BinOp::Add, ints_a, const_int) catch { _ => ints_a })
   })
   b.bench(name="kernel/binary/mul-float/100000", () => {
     b.keep(eval_binary(@ir.BinOp::Mul, floats, floats) catch { _ => floats })
   })
+  b.bench(name="kernel/binary/mul-float-const/100000", () => {
+    b.keep(
+      eval_binary(@ir.BinOp::Mul, floats, const_float) catch {
+        _ => floats
+      },
+    )
+  })
   b.bench(name="kernel/binary/gt-int/100000", () => {
     b.keep(eval_binary(@ir.BinOp::Gt, ints_a, ints_b) catch { _ => bools_a })
+  })
+  b.bench(name="kernel/binary/gt-int-const/100000", () => {
+    b.keep(eval_binary(@ir.BinOp::Gt, ints_a, const_int) catch { _ => bools_a })
   })
   b.bench(name="kernel/binary/and-bool/100000", () => {
     b.keep(eval_binary(@ir.BinOp::And, bools_a, bools_b) catch { _ => bools_a })

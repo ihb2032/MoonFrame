@@ -1385,7 +1385,8 @@ test "backend: all-valid numeric computed results converge to Numeric" {
     out.get_column("ratio").storage_kind(),
     @column.StorageKind::Numeric,
   )
-  assert_eq(out.get_column("agg").storage_kind(), @column.StorageKind::Numeric)
+  // …a whole-frame aggregation broadcast lands on the O(1) Constant backend…
+  assert_eq(out.get_column("agg").storage_kind(), @column.StorageKind::Constant)
   assert_eq(
     out.get_column("casted").storage_kind(),
     @column.StorageKind::Numeric,

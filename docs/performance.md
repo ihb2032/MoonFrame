@@ -42,7 +42,8 @@ the membership.
 |---|---|---|
 | Canonicalise | `from_ints` / `from_floats`; every row rebuild (`gather`, and the `filter` / `sort` / `unique` / `join` / `drop_nulls` that route through one); the expression engine's computed columns, `map_batches` results included | `Numeric` when the produced cells carry no null *and* the column's dtype is numeric (the registry's `numeric` flag — a `Date` column is also 64-bit-typed and null-free after pruning, yet stays `Builtin`: the fast path is dtype-less and cannot carry the date identity), `Builtin` otherwise — a function of the content and the dtype, never of the source |
 | Identity short-circuit | a verb above with no work to do, which returns `self` rather than rebuilding an equal frame: a `filter` keeping every row, a keyless `sort`, a `unique` dropping nothing, a `drop_nulls` over null-free gating columns, `with_columns([])` | the source's, verbatim — so an all-valid `Builtin` column stays `Builtin` |
-| Preserve | `slice` / `head` / `tail` (which share the parent's validity bitmap); `fill_null` (built on `Builtin`, then re-converged to its source's backend) | the source's |
+| Broadcast | a length-1 literal / aggregation stretched onto a column slot (`broadcast_series`, `broadcast_pair`, frame projection, sort / join / over keys) | `Constant` for every flat dtype; nested dtypes and a string repeat past the payload bound fall back to a dense gather |
+| Preserve | `slice` / `head` / `tail` (which share the parent's validity bitmap); `fill_null` (built on `Builtin`, then re-converged to its source's backend) | the source's — except an all-null column filled with a flat scalar, which collapses to `Constant` |
 | Always `Builtin` | the nullable constructors (`from_*_options`, even when every cell is `Some`); `cast` | `Builtin`, whatever the source held |
 
 So an all-valid numeric column is not necessarily a `Numeric` one, and reaching
@@ -54,6 +55,31 @@ None of that is observable through the supported API: the fast path is a
 representation optimization, never a correctness fork — values, dtypes and
 equality are identical either way. The moment a null enters, the column
 materializes back onto the general `Builtin` backend.
+
+## Constant columns
+
+A `Constant` column stores one cell and a length instead of a dense buffer and
+a validity bitmap: a broadcast literal or whole-frame aggregation, or an
+all-null fill that collapses to one scalar, costs `O(1)` storage whatever the
+row count.
+
+- **Metadata transforms.** `slice` / `head` / `tail` and `gather_selection`
+  (`All` / `Slice` / `Indices`) keep the constant backend and change only the
+  length; `take` validates its indices and returns the same constant at the
+  gathered length. A gather with a negative sentinel or out-of-range index
+  hardens to null cells and rebuilds through the dense path.
+- **Binary kernels.** Numeric arithmetic and comparison read the constant
+  scalar once and run one tight loop over the other operand's buffer and
+  validity bitmap, skipping the dense constant operand entirely. A whole-frame
+  reduction reads one presence bit instead of a bitmap; `fill_null` over an
+  all-null column stays a constant; `mask_true_indices` on a constant `Bool`
+  answers all rows or none without materialising a mask.
+- **Generic fallback.** Every unspecialised consumer reads `data()` /
+  `validity()`, which materialise a dense buffer and bitmap on demand, so the
+  representation is always equivalent to its `Builtin` twin. `cast` materialises
+  first, a `Decimal` constant comparison falls back to the dense compare, and
+  only flat dtypes (Int / Float / Bool / String / the I64 riders / Decimal) have
+  a constant form.
 
 ## Slicing
 

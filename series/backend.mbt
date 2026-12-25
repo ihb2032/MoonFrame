@@ -22,22 +22,22 @@
 ///|
 /// Best-effort, **total** move of one column onto the `Numeric` fast-path
 /// backend: an all-valid Int / Float `Builtin` column is wrapped on
-/// `NumericColumn`; every other column — already `Numeric`, carrying nulls,
-/// or non-numeric — is returned unchanged. This is the whole of how a column
-/// reaches that backend after construction: the canonicalisation in the row
-/// gathers (`gather_series` / `Series::gather` / `gather_series_opt`), in
-/// `preserve_backend`, and in the expression engine's computed-column
-/// convergence. Total by design, so a column that cannot move is simply kept
-/// rather than failing (and rather than leaving a dead error arm,
-/// `feedback_lib_no_abort`). The validity check reads the bitmap's all-valid
-/// marker in `O(1)` and the move shares the existing buffer view through the
-/// zero-copy `NumericColumn` ownership constructors, so a converged column is
-/// an `O(1)` wrapper rather than an array copy.
+/// `NumericColumn`; every other column — already `Numeric` or `Constant`,
+/// carrying nulls, or non-numeric — is returned unchanged. This is the whole
+/// of how a column reaches that backend after construction: the
+/// canonicalisation in the row gathers (`gather_series` / `Series::gather` /
+/// `gather_series_opt`), in `preserve_backend`, and in the expression
+/// engine's computed-column convergence. Total by design, so a column that
+/// cannot move is simply kept rather than failing (and rather than leaving a
+/// dead error arm, `feedback_lib_no_abort`). The validity check reads the
+/// bitmap's all-valid marker in `O(1)` and the move shares the existing
+/// buffer view through the zero-copy `NumericColumn` ownership constructors,
+/// so a converged column is an `O(1)` wrapper rather than an array copy.
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::try_column_to_numeric(self : Series) -> Series {
   match self.storage.kind() {
-    @column.StorageKind::Numeric => self
+    @column.StorageKind::Numeric | @column.StorageKind::Constant => self
     @column.StorageKind::Builtin =>
       match self.storage.data() {
         // The `Numeric` backend is dtype-less: only a *numeric* dtype (the
@@ -83,11 +83,12 @@ pub fn Series::try_column_to_numeric(self : Series) -> Series {
 ///|
 /// Re-converge a freshly rebuilt (`Builtin`-backed) column to `source`'s
 /// backend: a `Numeric` source's all-valid rebuild moves back onto the
-/// `Numeric` fast path, a `Builtin` source's stays `Builtin`. This is the
-/// *preserve* class — the transforms that must hold their source's backend
-/// rather than derive one
+/// `Numeric` fast path, a `Builtin` (or `Constant`) source's stays `Builtin`.
+/// This is the *preserve* class — the transforms that must hold their
+/// source's backend rather than derive one
 /// from content, `fill_null` being the one that needs it (its filled column is
-/// built straight on `Builtin`). A caller whose input already canonicalised —
+/// built straight on `Builtin`, except the all-null constant collapse that
+/// never reaches this call). A caller whose input already canonicalised —
 /// the join assembly, over a gathered result — gets a no-op passthrough; the
 /// slices preserve the backend by sharing the validity bitmap and never reach
 /// here.
@@ -96,31 +97,36 @@ pub fn Series::try_column_to_numeric(self : Series) -> Series {
 pub fn Series::preserve_backend(self : Series, rebuilt : Series) -> Series {
   match self.storage.kind() {
     @column.StorageKind::Numeric => rebuilt.try_column_to_numeric()
-    @column.StorageKind::Builtin => rebuilt
+    @column.StorageKind::Builtin | @column.StorageKind::Constant => rebuilt
   }
 }
 
 ///|
 /// Materialise a column's validity as a dense `Array[Bool]` (`true = valid`)
 /// for a bounded scan. The `Numeric` arm builds the all-`true` array
-/// directly, skipping the synthetic all-valid `Bitmap` that
-/// `ColumnStorage::validity()` would allocate for a backend that has none —
-/// a `Numeric` column is present in every slot by construction. Equivalent
-/// to `storage.validity().to_bools()` but without the intermediate bitmap on
-/// the fast path. The row-level scanners (`sort` and `drop_nulls`; `group_by`
-/// and `join` build keys from `key_cells` instead) and the elementwise
-/// expression kernels (the frame evaluator and the kernel layer,
+/// directly and the `Constant` arm fills one repeated bit, skipping the
+/// synthetic all-valid / all-null `Bitmap` that `ColumnStorage::validity()`
+/// would allocate — a `Numeric` column is present in every slot by
+/// construction, and a `Constant` is present in every slot or none.
+/// Equivalent to `storage.validity().to_bools()` but without the intermediate
+/// bitmap on the fast path. The row-level scanners (`sort` and `drop_nulls`;
+/// `group_by` and `join` build keys from `key_cells` instead) and the
+/// elementwise expression kernels (the frame evaluator and the kernel layer,
 /// whose operands are frequently `Numeric`) read the mask by plain index, so
 /// they share this instead of each repacking a throwaway bitmap for a
-/// `Numeric` column. Takes the `Series`, not its storage, so a caller reads a
-/// column's validity without naming the storage layer.
+/// `Numeric` or `Constant` column. Takes the `Series`, not its storage, so a
+/// caller reads a column's validity without naming the storage layer.
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::validity_bools(self : Series) -> Array[Bool] {
   let storage = self.storage
-  match storage.kind() {
-    @column.StorageKind::Numeric => Array::make(storage.len(), true)
-    @column.StorageKind::Builtin => storage.validity().to_bools()
+  match storage {
+    @column.ColumnStorage::Numeric(_) => Array::make(storage.len(), true)
+    @column.ColumnStorage::Builtin(_) => storage.validity().to_bools()
+    @column.ColumnStorage::Constant(c) => {
+      let valid = !c.value().is_null()
+      Array::make(storage.len(), valid)
+    }
   }
 }
 
@@ -184,7 +190,7 @@ pub fn Series::storage_kind(self : Series) -> @column.StorageKind {
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::is_canonical(self : Series) -> Bool {
   match self.storage.kind() {
-    @column.StorageKind::Numeric => true
+    @column.StorageKind::Numeric | @column.StorageKind::Constant => true
     @column.StorageKind::Builtin =>
       if !@buffer.Bitmap::is_all_valid(self.storage.validity()) {
         // A null forces the bitmap-backed `Builtin` backend — already canonical.
@@ -205,6 +211,27 @@ pub fn Series::is_canonical(self : Series) -> Bool {
           | @column.ColumnData::Struct(_) => true
         }
       }
+  }
+}
+
+///|
+/// Constant column construction seam: wrap one repeated scalar — or
+/// `Scalar::Null` for an all-null column — of `dtype` and length `len`.
+/// `None` when the dtype has no constant form (`Null` / nested `List` /
+/// `Struct`), when a non-null `value`'s dtype differs from `dtype`, or when
+/// repeating a long `String` would pass the string payload bound, so callers
+/// fall back to a dense gather that keeps its own refusal.
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn Series::from_constant(
+  name : String,
+  dtype : @types.DataType,
+  value : @types.Scalar,
+  len : Int32,
+) -> Series? {
+  match @column.ConstantColumn::new(dtype, value, len) {
+    Some(c) => Some(Series::new(name, @column.ColumnStorage::Constant(c)))
+    None => None
   }
 }
 

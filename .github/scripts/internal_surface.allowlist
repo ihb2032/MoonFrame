@@ -17,7 +17,6 @@
 # package's interface carries the full word-level combinator set.
 internal/buffer/Bitmap::or — validity-mask disjunction for the kernel rewrite
 internal/buffer/Bitmap::and_not — validity-mask difference for the kernel rewrite
-internal/buffer/Bitmap::not — validity-mask complement for the kernel rewrite
 internal/buffer/Bitmap::for_each_set_bit — per-set-bit visitor retained with the word-level combinator set for the kernel rewrite
 
 # Compact selection infrastructure introduced for the lazy pipeline fusion

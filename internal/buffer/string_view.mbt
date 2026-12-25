@@ -331,6 +331,29 @@ pub fn StringViewArray::cell_cmp(
 // ── Transforms ────────────────────────────────────────────────────────
 
 ///|
+/// An empty string-view array: no slots and no payload buffer. The total
+/// zero value of the layout.
+pub fn StringViewArray::empty() -> StringViewArray {
+  { views: b"", base: 0, buffers: [], len: 0, }
+}
+
+///|
+/// Whether `len` repeated copies of `value` fit a `StringViewArray`: cells
+/// of at most `STRING_VIEW_INLINE_MAX` bytes stay inline and take no payload,
+/// longer cells count their bytes against `UTF8_MAX_PAYLOAD`.
+pub fn StringViewArray::repeat_fits(value : String, len : Int32) -> Bool {
+  if len <= 0 {
+    return true
+  }
+  let bytes = encoded_len(value)
+  if bytes <= STRING_VIEW_INLINE_MAX.to_int64() {
+    true
+  } else {
+    bytes <= UTF8_MAX_PAYLOAD / len.to_int64()
+  }
+}
+
+///|
 /// Zero-copy view of `[start, start + length)`: the views and payload
 /// buffers are shared, and only the starting slot index shifts. The caller
 /// guarantees `0 <= start` and `start + length <= len`.

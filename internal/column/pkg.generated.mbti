@@ -66,6 +66,7 @@ pub fn ColumnData::to_repr(Self) -> @debug.Repr
 pub(all) enum ColumnStorage {
   Builtin(BuiltinColumn)
   Numeric(NumericColumn)
+  Constant(ConstantColumn)
 }
 pub fn ColumnStorage::cast(Self, @types.DataType) -> Self raise @types.DataError
 pub fn ColumnStorage::data(Self) -> ColumnData
@@ -84,6 +85,18 @@ pub fn ColumnStorage::take(Self, ArrayView[Int32]) -> Self raise @types.DataErro
 pub fn ColumnStorage::to_repr(Self) -> @debug.Repr
 pub fn ColumnStorage::validity(Self) -> @buffer.Bitmap
 pub impl Eq for ColumnStorage
+
+#derive(@debug.Debug)
+pub struct ConstantColumn {
+  // private fields
+}
+pub fn ConstantColumn::as_bool(Self) -> Bool?
+pub fn ConstantColumn::as_f64(Self) -> Double?
+pub fn ConstantColumn::as_i64(Self) -> Int64?
+pub fn ConstantColumn::as_string(Self) -> String?
+pub fn ConstantColumn::new(@types.DataType, @types.Scalar, Int32) -> Self?
+pub fn ConstantColumn::to_repr(Self) -> @debug.Repr
+pub fn ConstantColumn::value(Self) -> @types.Scalar
 
 #derive(@debug.Debug)
 pub struct ListArray {
@@ -126,6 +139,7 @@ pub fn SelectionVector::to_indices(Self) -> ArrayView[Int32]
 pub(all) enum StorageKind {
   Builtin
   Numeric
+  Constant
 }
 pub fn StorageKind::equal(Self, Self) -> Bool
 pub fn StorageKind::not_equal(Self, Self) -> Bool

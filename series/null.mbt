@@ -31,7 +31,8 @@ fn fill_mismatch(fill : String, actual : @types.DataType) -> @types.DataError {
 /// if its dtype differs from the series'. The returned series has a
 /// fully-valid bitmap and keeps the source storage backend
 /// (`preserve_backend`) — a no-op fill on an all-valid `Numeric` column
-/// stays `Numeric`.
+/// stays `Numeric`. An all-null column fills to a `Constant` column of the
+/// fill value (`O(1)` storage) when the dtype has a constant form.
 ///
 /// Raises `InvalidOperation` past the string layout's payload bound (via
 /// the underlying `from_strings`): a string fill whose rebuilt column
@@ -49,6 +50,16 @@ pub fn Series::fill_null(
   // its full message even when there is nothing to fill.
   if self.storage.null_count() == 0 && value.dtype() == self.dtype() {
     return self
+  }
+  // Every slot is null: the fill value is the whole column, so keep it a
+  // `Constant` instead of materialising n identical cells. A nested column
+  // (or a string repeat past the payload bound) has no constant form and
+  // takes the dense rebuild below, whose own refusal applies.
+  if self.storage.null_count() == self.len() && value.dtype() == self.dtype() {
+    match Series::from_constant(self.name, self.dtype(), value, self.len()) {
+      Some(c) => return c
+      None => ()
+    }
   }
   let valid = self.validity_bools()
   let filled = match value {

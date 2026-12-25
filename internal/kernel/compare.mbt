@@ -165,7 +165,13 @@ fn eval_compare(
         }
       }
     (@column.ColumnStorage::Builtin(_), _)
-    | (_, @column.ColumnStorage::Builtin(_)) => ()
+    | (_, @column.ColumnStorage::Builtin(_))
+    | (@column.ColumnStorage::Constant(_), _)
+    | (_, @column.ColumnStorage::Constant(_)) => ()
+  }
+  match constant_compare(left, right, verb) {
+    Some(s) => return s
+    None => ()
   }
   let valid = combined_validity(left, right, min_len(left.len(), right.len()))
   match (left.storage().data(), right.storage().data()) {

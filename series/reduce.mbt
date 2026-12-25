@@ -41,18 +41,37 @@
 // which is most of what the fast path buys.
 
 ///|
+/// The always-present and never-present row predicates `reduce_present`
+/// hands back for a `Numeric` / all-valid `Constant` and an all-null
+/// `Constant` column.
+fn present_always(_i : Int32) -> Bool {
+  true
+}
+
+///|
+fn present_never(_i : Int32) -> Bool {
+  false
+}
+
+///|
 /// Per-row presence predicate, hoisted once per reduction. A `Builtin` column
 /// materialises its validity mask; an all-valid `Numeric` column needs none
-/// (every slot is present), so the predicate is constant `true` and no bitmap
-/// is allocated. Read at a *source* row index, which the reducers reach through
-/// their `at` mapping.
+/// (every slot is present) and a `Constant` column answers one repeated bit
+/// (all present or all null), so neither allocates a bitmap. Read at a
+/// *source* row index, which the reducers reach through their `at` mapping.
 fn reduce_present(storage : @column.ColumnStorage) -> (Int32) -> Bool {
-  match storage.kind() {
-    @column.StorageKind::Numeric => _ => true
-    @column.StorageKind::Builtin => {
+  match storage {
+    @column.ColumnStorage::Numeric(_) => present_always
+    @column.ColumnStorage::Builtin(_) => {
       let valid = storage.validity().to_bools()
       i => valid[i]
     }
+    @column.ColumnStorage::Constant(c) =>
+      if c.value().is_null() {
+        present_never
+      } else {
+        present_always
+      }
   }
 }
 

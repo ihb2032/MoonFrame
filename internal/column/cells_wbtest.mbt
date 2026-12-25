@@ -150,6 +150,7 @@ fn child_normalized(child : ColumnStorage) -> Bool {
   match child {
     Builtin(c) => placeholders_normalized(c)
     Numeric(_) => true
+    Constant(_) => true
   }
 }
 

@@ -81,7 +81,9 @@ fn numeric_fast_pair(
         },
       )
     (@column.ColumnStorage::Builtin(_), _)
-    | (_, @column.ColumnStorage::Builtin(_)) => None
+    | (_, @column.ColumnStorage::Builtin(_))
+    | (@column.ColumnStorage::Constant(_), _)
+    | (_, @column.ColumnStorage::Constant(_)) => None
   }
 }
 
@@ -208,7 +210,9 @@ fn numeric_fast_arith(
         },
       )
     (@column.ColumnStorage::Builtin(_), _)
-    | (_, @column.ColumnStorage::Builtin(_)) => None
+    | (_, @column.ColumnStorage::Builtin(_))
+    | (@column.ColumnStorage::Constant(_), _)
+    | (_, @column.ColumnStorage::Constant(_)) => None
   }
 }
 
@@ -254,7 +258,9 @@ fn numeric_fast_div(left : Series, right : Series) -> Series? {
         },
       )
     (@column.ColumnStorage::Builtin(_), _)
-    | (_, @column.ColumnStorage::Builtin(_)) => None
+    | (_, @column.ColumnStorage::Builtin(_))
+    | (@column.ColumnStorage::Constant(_), _)
+    | (_, @column.ColumnStorage::Constant(_)) => None
   }
 }
 
@@ -487,36 +493,65 @@ fn eval_arith(
               match numeric_fast_arith(left, right, dec) {
                 Some(fast) => fast
                 None =>
-                  numeric_general_pair(
-                    left,
-                    right,
-                    verb,
-                    (
-                      a : ArrayView[Int64],
-                      b : ArrayView[Int64],
-                      valid : @buffer.Bitmap,
-                    ) => {
-                      let n = a.length()
-                      let builder = @column.ColumnBuilder::new_i64(
-                        @types.DataType::Int,
-                        n,
-                      )
-                      for i in 0..<n {
-                        let present = @buffer.Bitmap::is_valid_total(valid, i)
-                        if present {
-                          @column.ColumnBuilder::push_i64(
-                            builder,
-                            int_op(a.unsafe_get(i), b.unsafe_get(i)),
-                            true,
+                  match
+                    constant_numeric_pair(
+                      left,
+                      right,
+                      Some(int_op),
+                      float_op,
+                      false,
+                      Some(
+                        match dec {
+                          DecimalArith::Add => FastIntOp::Add
+                          DecimalArith::Sub => FastIntOp::Sub
+                          DecimalArith::Mul => FastIntOp::Mul
+                        },
+                      ),
+                      Some(
+                        match dec {
+                          DecimalArith::Add => FastFloatOp::Add
+                          DecimalArith::Sub => FastFloatOp::Sub
+                          DecimalArith::Mul => FastFloatOp::Mul
+                        },
+                      ),
+                    ) {
+                    Some(s) => s
+                    None =>
+                      numeric_general_pair(
+                        left,
+                        right,
+                        verb,
+                        (
+                          a : ArrayView[Int64],
+                          b : ArrayView[Int64],
+                          valid : @buffer.Bitmap,
+                        ) => {
+                          let n = a.length()
+                          let builder = @column.ColumnBuilder::new_i64(
+                            @types.DataType::Int,
+                            n,
                           )
-                        } else {
-                          @column.ColumnBuilder::push_i64(builder, 0L, false)
-                        }
-                      }
-                      Series::from_builder(left.name(), builder)
-                    },
-                    float_op,
-                  ).try_column_to_numeric()
+                          for i in 0..<n {
+                            let present = @buffer.Bitmap::is_valid_total(
+                              valid, i,
+                            )
+                            if present {
+                              @column.ColumnBuilder::push_i64(
+                                builder,
+                                int_op(a.unsafe_get(i), b.unsafe_get(i)),
+                                true,
+                              )
+                            } else {
+                              @column.ColumnBuilder::push_i64(
+                                builder, 0L, false,
+                              )
+                            }
+                          }
+                          Series::from_builder(left.name(), builder)
+                        },
+                        float_op,
+                      ).try_column_to_numeric()
+                  }
               }
           }
       }
@@ -553,6 +588,7 @@ fn eval_binary_float(
   right : Series,
   verb : String,
   float_op : (Double, Double) -> Double,
+  fast_float : FastFloatOp?,
 ) -> Series raise @types.DataError {
   match
     numeric_fast_pair(
@@ -573,32 +609,45 @@ fn eval_binary_float(
     ) {
     Some(fast) => fast
     None =>
-      numeric_general_pair(
-        left,
-        right,
-        verb,
-        (a : ArrayView[Int64], b : ArrayView[Int64], valid : @buffer.Bitmap) => {
-          let n = a.length()
-          let builder = @column.ColumnBuilder::new_f64(n)
-          for i in 0..<n {
-            let present = @buffer.Bitmap::is_valid_total(valid, i)
-            if present {
-              @column.ColumnBuilder::push_f64(
-                builder,
-                float_op(
-                  a.unsafe_get(i).to_double(),
-                  b.unsafe_get(i).to_double(),
-                ),
-                true,
-              )
-            } else {
-              @column.ColumnBuilder::push_f64(builder, 0.0, false)
-            }
-          }
-          Series::from_builder(left.name(), builder)
-        },
-        float_op,
-      ).try_column_to_numeric()
+      match
+        constant_numeric_pair(
+          left,
+          right,
+          None,
+          float_op,
+          false,
+          None,
+          fast_float,
+        ) {
+        Some(s) => s
+        None =>
+          numeric_general_pair(
+            left,
+            right,
+            verb,
+            (a : ArrayView[Int64], b : ArrayView[Int64], valid : @buffer.Bitmap) => {
+              let n = a.length()
+              let builder = @column.ColumnBuilder::new_f64(n)
+              for i in 0..<n {
+                let present = @buffer.Bitmap::is_valid_total(valid, i)
+                if present {
+                  @column.ColumnBuilder::push_f64(
+                    builder,
+                    float_op(
+                      a.unsafe_get(i).to_double(),
+                      b.unsafe_get(i).to_double(),
+                    ),
+                    true,
+                  )
+                } else {
+                  @column.ColumnBuilder::push_f64(builder, 0.0, false)
+                }
+              }
+              Series::from_builder(left.name(), builder)
+            },
+            float_op,
+          ).try_column_to_numeric()
+      }
   }
 }
 
@@ -616,29 +665,34 @@ fn eval_binary_nullzero(
   int_op : (Int64, Int64) -> Int64,
   float_op : (Double, Double) -> Double,
 ) -> Series raise @types.DataError {
-  numeric_general_pair(
-    left,
-    right,
-    verb,
-    (a : ArrayView[Int64], b : ArrayView[Int64], valid : @buffer.Bitmap) => {
-      let n = a.length()
-      let builder = @column.ColumnBuilder::new_i64(@types.DataType::Int, n)
-      for i in 0..<n {
-        let present = @buffer.Bitmap::is_valid_total(valid, i)
-        if present && b.unsafe_get(i) != 0L {
-          @column.ColumnBuilder::push_i64(
-            builder,
-            int_op(a.unsafe_get(i), b.unsafe_get(i)),
-            true,
-          )
-        } else {
-          @column.ColumnBuilder::push_i64(builder, 0L, false)
-        }
-      }
-      Series::from_builder(left.name(), builder)
-    },
-    float_op,
-  ).try_column_to_numeric()
+  match
+    constant_numeric_pair(left, right, Some(int_op), float_op, true, None, None) {
+    Some(s) => s
+    None =>
+      numeric_general_pair(
+        left,
+        right,
+        verb,
+        (a : ArrayView[Int64], b : ArrayView[Int64], valid : @buffer.Bitmap) => {
+          let n = a.length()
+          let builder = @column.ColumnBuilder::new_i64(@types.DataType::Int, n)
+          for i in 0..<n {
+            let present = @buffer.Bitmap::is_valid_total(valid, i)
+            if present && b.unsafe_get(i) != 0L {
+              @column.ColumnBuilder::push_i64(
+                builder,
+                int_op(a.unsafe_get(i), b.unsafe_get(i)),
+                true,
+              )
+            } else {
+              @column.ColumnBuilder::push_i64(builder, 0L, false)
+            }
+          }
+          Series::from_builder(left.name(), builder)
+        },
+        float_op,
+      ).try_column_to_numeric()
+  }
 }
 
 ///|
@@ -660,7 +714,14 @@ fn eval_div(left : Series, right : Series) -> Series raise @types.DataError {
         None =>
           match numeric_fast_div(left, right) {
             Some(s) => s
-            None => eval_binary_float(left, right, "divide", (a, b) => a / b)
+            None =>
+              eval_binary_float(
+                left,
+                right,
+                "divide",
+                (a, b) => a / b,
+                Some(FastFloatOp::Div),
+              )
           }
       }
   }
@@ -793,14 +854,26 @@ fn eval_mod(left : Series, right : Series) -> Series raise @types.DataError {
 /// Every numeric pair raises in `Double` (the `pow` primitive), total under
 /// IEEE 754.
 fn eval_pow(left : Series, right : Series) -> Series raise @types.DataError {
-  eval_binary_float(left, right, "exponentiate", (a, b) => @math.pow(a, b))
+  eval_binary_float(
+    left,
+    right,
+    "exponentiate",
+    (a, b) => @math.pow(a, b),
+    None,
+  )
 }
 
 ///|
 /// `Atan2` — the two-argument arctangent, **always `Float`**, the kernel
 /// behind `Expr::atan2`; total under IEEE 754.
 fn eval_atan2(left : Series, right : Series) -> Series raise @types.DataError {
-  eval_binary_float(left, right, "take atan2 of", (a, b) => @math.atan2(a, b))
+  eval_binary_float(
+    left,
+    right,
+    "take atan2 of",
+    (a, b) => @math.atan2(a, b),
+    None,
+  )
 }
 
 ///|
@@ -808,9 +881,13 @@ fn eval_atan2(left : Series, right : Series) -> Series raise @types.DataError {
 /// `Expr::hypot`; computed without intermediate overflow, total under
 /// IEEE 754.
 fn eval_hypot(left : Series, right : Series) -> Series raise @types.DataError {
-  eval_binary_float(left, right, "take the hypotenuse with", (a, b) => {
-    @math.hypot(a, b)
-  })
+  eval_binary_float(
+    left,
+    right,
+    "take the hypotenuse with",
+    (a, b) => @math.hypot(a, b),
+    None,
+  )
 }
 
 ///|
@@ -1148,7 +1225,7 @@ fn eval_unary_num(
           Series::from_raw_numeric_floats(operand.name(), out.exact_view())
         }
       }
-    @column.ColumnStorage::Builtin(_) => ()
+    @column.ColumnStorage::Builtin(_) | @column.ColumnStorage::Constant(_) => ()
   }
   let n = operand.len()
   let valid = operand.storage().validity()
@@ -1234,7 +1311,7 @@ fn eval_unary_float(
           Series::from_raw_numeric_floats(operand.name(), out.exact_view())
         }
       }
-    @column.ColumnStorage::Builtin(_) => ()
+    @column.ColumnStorage::Builtin(_) | @column.ColumnStorage::Constant(_) => ()
   }
   let n = operand.len()
   let valid = operand.storage().validity()
@@ -1450,7 +1527,7 @@ fn num_probe(
           Series::from_raw_all_valid_bools(operand.name(), out.exact_view())
         }
       }
-    @column.ColumnStorage::Builtin(_) => ()
+    @column.ColumnStorage::Builtin(_) | @column.ColumnStorage::Constant(_) => ()
   }
   let n = operand.len()
   let valid = operand.storage().validity()

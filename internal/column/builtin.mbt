@@ -702,6 +702,12 @@ pub fn storage_get_total(
       } else {
         scalar_of(c.dtype(), c.data(), index)
       }
+    Constant(c) =>
+      if index < 0 || index >= c.len() {
+        @types.Scalar::Null
+      } else {
+        c.value()
+      }
   }
 }
 

@@ -48,12 +48,14 @@ pub fn StringViewArray::byte_len(Self, Int32) -> Int32
 pub fn StringViewArray::cell_bytes(Self, Int32) -> BytesView
 pub fn StringViewArray::cell_cmp(Self, Int32, Self, Int32) -> Int32
 pub fn StringViewArray::cell_eq(Self, Int32, Self, Int32) -> Bool
+pub fn StringViewArray::empty() -> Self
 pub fn StringViewArray::from_string_options(Array[String?]) -> Self raise @types.DataError
 pub fn StringViewArray::from_strings(Array[String]) -> Self raise @types.DataError
 pub fn StringViewArray::get(Self, Int32) -> String
 pub fn StringViewArray::is_ascii_range(Self, Int32) -> Bool
 pub fn StringViewArray::len(Self) -> Int32
 pub fn StringViewArray::prefix_be(Self, Int32) -> UInt32
+pub fn StringViewArray::repeat_fits(String, Int32) -> Bool
 pub fn StringViewArray::slice_view(Self, Int32, Int32) -> Self
 pub fn StringViewArray::take_view(Self, ArrayView[Int32]) -> Self raise @types.DataError
 pub fn StringViewArray::to_repr(Self) -> @debug.Repr

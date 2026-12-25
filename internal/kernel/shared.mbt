@@ -121,11 +121,24 @@ pub fn singleton_series(value : @types.Scalar) -> Series raise @types.DataError 
 }
 
 ///|
+/// Broadcast a length-1 series to `target` rows: a flat dtype becomes a
+/// `Constant` column (`O(1)` storage, no per-row copy), while a nested dtype
+/// or a string repeat past the payload bound takes the dense gather. The
+/// length-1 caller keeps its own name and dtype.
+fn broadcast_one(s : Series, target : Int32) -> Series raise @types.DataError {
+  match Series::from_constant(s.name(), s.dtype(), s.storage().get(0), target) {
+    Some(c) => c
+    None => s.gather_series(Array::make(target, 0))
+  }
+}
+
+///|
 /// Align two evaluation results for an elementwise kernel: equal lengths pass
-/// through, a length-1 side is broadcast (gathered at index 0) to the other
-/// side's length — including to zero rows, where the empty gather never touches
-/// the value. Two `lit_series` of differing length reach the mismatch arm and
-/// raise `LengthMismatch` (keeping the helper total). Covered by
+/// through, a length-1 side is broadcast (as a `Constant` when the dtype has
+/// a constant form, otherwise gathered at index 0) to the other side's length
+/// — including to zero rows, where the empty result never reads the value.
+/// Two `lit_series` of differing length reach the mismatch arm and raise
+/// `LengthMismatch` (keeping the helper total). Covered by
 /// the frame layer's literal-series tests (public path) and its evaluator
 /// whitebox tests (through the binary tag entry).
 fn broadcast_pair(
@@ -137,9 +150,9 @@ fn broadcast_pair(
   if m == n {
     (left, right)
   } else if m == 1 {
-    (left.gather_series(Array::make(n, 0)), right)
+    (broadcast_one(left, n), right)
   } else if n == 1 {
-    (left, right.gather_series(Array::make(m, 0)))
+    (left, broadcast_one(right, m))
   } else {
     // No side is a natural baseline, so the pair answers in declaration
     // order — the lengths themselves are the diagnosis.
@@ -150,9 +163,11 @@ fn broadcast_pair(
 ///|
 /// Stretch one evaluation result onto a column slot of `target` rows: a
 /// matching length passes through, a length-1 result (a literal or aggregation)
-/// is gathered at index 0 over every row (including to zero rows). Any other
-/// length raises `LengthMismatch`. Covered by the frame layer's literal-series
-/// tests (public path) and its evaluator whitebox tests (directly).
+/// becomes a `Constant` column of that length when its dtype has a constant
+/// form, otherwise it is gathered at index 0 over every row (including to zero
+/// rows). Any other length raises `LengthMismatch`. Covered by the frame
+/// layer's literal-series tests (public path) and its evaluator whitebox tests
+/// (directly).
 pub fn broadcast_series(
   s : Series,
   target : Int32,
@@ -160,7 +175,7 @@ pub fn broadcast_series(
   if s.len() == target {
     s
   } else if s.len() == 1 {
-    s.gather_series(Array::make(target, 0))
+    broadcast_one(s, target)
   } else {
     raise @types.DataError::LengthMismatch(target, s.len())
   }

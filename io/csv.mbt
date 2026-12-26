@@ -288,6 +288,9 @@ fn parse_csv_str_projected(
       has_header=options.has_header,
     )
   }
+  if parse_csv_quotefree(content, options, projection, pruner) is Some(frame) {
+    return frame
+  }
   let csv_options = @nyacsv.CSVOptions::{
     delimiter: options.delimiter,
     allow_newlines_in_quotes: true,
@@ -423,10 +426,8 @@ fn split_csv_records(
 /// (short row) or truncating (long row) in the lenient `cell_value` path.
 /// Checked after the header settles, so a malformed header surfaces first;
 /// the 1-based index is over the data rows (the header is not counted).
-fn validate_csv_shape(
+fn validate_duplicate_headers(
   headers : Array[String],
-  rows : Array[Array[String]],
-  options : CsvReadOptions,
 ) -> Unit raise @types.DataError {
   let seen : Map[String, Unit] = Map([])
   for name in headers {
@@ -435,17 +436,40 @@ fn validate_csv_shape(
     }
     seen[name] = ()
   }
-  if options.strict_column_count {
-    let ncols = headers.length()
-    for i, row in rows {
-      if row.length() != ncols {
-        raise @types.DataError::ParseError(
-          @types.ParseErrorDetail::Message(
-            "\{locator_text(@types.CellParseLocation::Row, i + 1)}: expected \{ncols} columns, got \{row.length()}",
-          ),
-        )
-      }
+}
+
+///|
+/// Enforce `strict_column_count` over `nrows` records whose field count is
+/// `row_len(i)`: the first ragged row `raise ParseError` naming the 1-based
+/// data row, exactly as the lenient path would null-pad / truncate without
+/// this guard. Shared by the NyaCSV matrix and the quote-free field table.
+fn validate_row_counts(
+  headers : Array[String],
+  nrows : Int32,
+  row_len : (Int32) -> Int32,
+) -> Unit raise @types.DataError {
+  let ncols = headers.length()
+  for i in 0..<nrows {
+    let got = row_len(i)
+    if got != ncols {
+      raise @types.DataError::ParseError(
+        @types.ParseErrorDetail::Message(
+          "\{locator_text(@types.CellParseLocation::Row, i + 1)}: expected \{ncols} columns, got \{got}",
+        ),
+      )
     }
+  }
+}
+
+///|
+fn validate_csv_shape(
+  headers : Array[String],
+  rows : Array[Array[String]],
+  options : CsvReadOptions,
+) -> Unit raise @types.DataError {
+  validate_duplicate_headers(headers)
+  if options.strict_column_count {
+    validate_row_counts(headers, rows.length(), i => rows[i].length())
   }
 }
 
@@ -786,4 +810,576 @@ fn build_column(
     },
     on_parse_error~,
   )
+}
+
+// ── Quote-free ASCII fast path ────────────────────────────────────────
+//
+// A CSV block whose content is pure ASCII, contains no `"`, and uses a
+// single-byte ASCII delimiter (and no bare `\r`) needs no quote state
+// machine: @memscan.SearchValues finds the delimiters and line breaks, and
+// each field stays a `BytesView` slice of the UTF-8 bytes. Inference probes
+// and typed columns parse those slices directly (SWAR byte scanners in
+// `internal/text`), writing integers / floats / bools / riders into a
+// `ColumnBuilder` without constructing a per-cell `String` or the
+// `Array[Array[String]]` matrix. Any quote, CR, non-ASCII byte / char or
+// non-ASCII delimiter declines the fast path (`None`) and the full NyaCSV
+// pipeline runs unchanged, so quoting, repair and strictness semantics
+// stay NyaCSV's.
+
+///|
+/// The quote-free records of one ASCII block: every field is the
+/// `[starts[i], ends[i])` byte range inside `bytes`, and record `r` holds
+/// fields `row_offsets[r] ..< row_offsets[r + 1]`.
+priv struct CsvFields {
+  bytes : Bytes
+  starts : Array[Int32]
+  ends : Array[Int32]
+  row_offsets : Array[Int32]
+}
+
+///|
+fn CsvFields::row_count(self : CsvFields) -> Int32 {
+  self.row_offsets.length() - 1
+}
+
+///|
+fn CsvFields::row_len(self : CsvFields, row : Int32) -> Int32 {
+  self.row_offsets.unsafe_get(row + 1) - self.row_offsets.unsafe_get(row)
+}
+
+///|
+fn CsvFields::field(self : CsvFields, row : Int32, col : Int32) -> BytesView? {
+  let width = self.row_len(row)
+  if col < 0 || col >= width {
+    None
+  } else {
+    let idx = self.row_offsets.unsafe_get(row) + col
+    Some(
+      self.bytes.exact_view(
+        start=self.starts.unsafe_get(idx),
+        end=self.ends.unsafe_get(idx),
+      ),
+    )
+  }
+}
+
+///|
+/// ASCII code units encode to identical UTF-8 bytes with no surrogate to
+/// abort on; any non-ASCII code unit declines the byte fast path.
+fn ascii_utf8_bytes(s : String) -> Bytes? {
+  for ch in s {
+    if ch.to_int() >= 0x80 {
+      return None
+    }
+  }
+  Some(@utf8.encode(s))
+}
+
+///|
+/// Scan one quote-free ASCII CSV block into field ranges. `None` on a
+/// quote, a bare `\r`, a non-ASCII delimiter, non-ASCII content, or an
+/// all-blank input — the caller runs the full NyaCSV path for every case.
+fn parse_quotefree_fields(content : String, delimiter : Char) -> CsvFields? {
+  if delimiter.to_int() >= 0x80 {
+    return None
+  }
+  let bytes = match ascii_utf8_bytes(content) {
+    Some(b) => b
+    None => return None
+  }
+  let delim = delimiter.to_int()
+  let needles = Bytes::from_array([delim.to_byte(), b'"', b'\r', b'\n'])
+  let sv = @memscan.SearchValues(needles.exact_view())
+  let n = bytes.length()
+  let starts : Array[Int32] = []
+  let ends : Array[Int32] = []
+  let row_offsets : Array[Int32] = [0]
+  let mut pos = 0
+  let mut field_start = 0
+  let mut row_start = 0
+  while pos < n {
+    let at = match sv.find_any(bytes.exact_view(start=pos, end=n)) {
+      Some(rel) => pos + rel
+      None => n
+    }
+    if at == n {
+      break
+    }
+    let b = bytes.unsafe_get(at).to_int()
+    if b == 34 || b == 13 {
+      // A quote or CR anywhere declines the fast path; NyaCSV handles both.
+      return None
+    }
+    if b == delim {
+      starts.push(field_start)
+      ends.push(at)
+      field_start = at + 1
+      pos = at + 1
+    } else if at == row_start && field_start == row_start {
+      // An empty line (`skip_empty_lines` drops it).
+      pos = at + 1
+      field_start = pos
+      row_start = pos
+    } else {
+      starts.push(field_start)
+      ends.push(at)
+      row_offsets.push(starts.length())
+      pos = at + 1
+      field_start = pos
+      row_start = pos
+    }
+  }
+  if n > row_start {
+    starts.push(field_start)
+    ends.push(n)
+    row_offsets.push(starts.length())
+  }
+  if row_offsets.length() <= 1 {
+    return None
+  }
+  Some({ bytes, starts, ends, row_offsets, })
+}
+
+///|
+/// The ASCII null-token byte views. A non-ASCII null string can never equal
+/// an ASCII field, so it is skipped (the String comparison agrees: no
+/// equality is possible).
+fn null_field_tokens(options : CsvReadOptions) -> Array[Bytes] {
+  let tokens : Array[Bytes] = []
+  for value in options.null_values {
+    let mut ascii = true
+    for ch in value {
+      if ch.to_int() >= 0x80 {
+        ascii = false
+        break
+      }
+    }
+    if ascii {
+      tokens.push(@utf8.encode(value))
+    }
+  }
+  tokens
+}
+
+///|
+fn field_is_null(view : BytesView, tokens : Array[Bytes]) -> Bool {
+  let len = view.length()
+  for token in tokens {
+    if token.length() == len {
+      let mut same = true
+      for i in 0..<len {
+        if view.unsafe_get(i) != token.unsafe_get(i) {
+          same = false
+          break
+        }
+      }
+      if same {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
+/// Raise the CSV cell parse failure for a present non-null field under the
+/// selected policy: `Raise` reports the located `ParseError(Cell(...))`
+/// with the decoded field text, `Null` lets the caller write a null cell.
+fn fast_parse_error(
+  name : String,
+  file_row : Int32,
+  dtype : @types.DataType,
+  field : BytesView,
+  on_parse_error : OnParseError,
+) -> Unit raise @types.DataError {
+  match on_parse_error {
+    OnParseError::Raise =>
+      raise @types.DataError::ParseError(
+        @types.ParseErrorDetail::Cell(
+          @types.CellParseLocation::Row,
+          name,
+          file_row,
+          dtype,
+          @utf8.decode_lossy(field),
+        ),
+      )
+    OnParseError::Null => ()
+  }
+}
+
+///|
+#coverage.skip
+/// The view of an optional field for an inference probe — a missing cell
+/// never reaches a probe (null is checked first), so the empty view only
+/// completes the helper.
+fn csv_probe_view(cell : BytesView?) -> BytesView {
+  match cell {
+    Some(view) => view
+    None => b""
+  }
+}
+
+///|
+/// The `InferredDtype` probe over quote-free byte fields: the same
+/// `Int → Float → Bool → String` ladder and the same null / non-finite
+/// gates as the NyaCSV string matrix, reading `BytesView` fields.
+fn fast_infer_column(
+  fields : CsvFields,
+  base : Int32,
+  col : Int32,
+  nrows : Int32,
+  options : CsvReadOptions,
+  null_tokens : Array[Bytes],
+) -> InferredDtype {
+  let limit = options.infer_schema_rows
+  infer_dtype(
+    nrows,
+    limit~,
+    cell=i => fields.field(base + i, col),
+    is_null=c => {
+      match c {
+        None => true
+        Some(view) => field_is_null(view, null_tokens)
+      }
+    },
+    is_int=c => @text.parse_decimal_int_bytes_opt(csv_probe_view(c)) is Some(_),
+    is_float=c => {
+      match @text.parse_plain_double_bytes_opt(csv_probe_view(c)) {
+        Some(x) =>
+          if options.allow_nonfinite_floats {
+            true
+          } else {
+            !x.is_nan() && !x.is_inf()
+          }
+        None => false
+      }
+    },
+    is_bool=c => @text.parse_bool_bytes_opt(csv_probe_view(c)) is Some(_),
+  )
+}
+
+///|
+/// Materialise one typed column over the quote-free byte fields, writing
+/// the result through `ColumnBuilder` / the Series option constructors so
+/// every backend, dtype, null placeholder and parse-error policy matches
+/// the NyaCSV matrix build.
+fn fast_build_column(
+  name : String,
+  dtype : InferredDtype,
+  fields : CsvFields,
+  base : Int32,
+  col : Int32,
+  nrows : Int32,
+  keep : Array[Int32]?,
+  null_tokens : Array[Bytes],
+  on_parse_error : OnParseError,
+  allow_nonfinite_floats : Bool,
+) -> @series.Series raise @types.DataError {
+  let n = match keep {
+    None => nrows
+    Some(rows) => rows.length()
+  }
+  match dtype {
+    InferInt => {
+      let builder = @column.ColumnBuilder::new_i64(@types.DataType::Int, n)
+      for pos in 0..<n {
+        let data_idx = match keep {
+          None => pos
+          Some(rows) => rows.unsafe_get(pos)
+        }
+        match fields.field(base + data_idx, col) {
+          None => @column.ColumnBuilder::push_i64(builder, 0L, false)
+          Some(view) =>
+            if field_is_null(view, null_tokens) {
+              @column.ColumnBuilder::push_i64(builder, 0L, false)
+            } else {
+              match @text.parse_decimal_int_bytes_opt(view) {
+                Some(v) => @column.ColumnBuilder::push_i64(builder, v, true)
+                None => {
+                  fast_parse_error(
+                    name,
+                    data_idx + 1,
+                    @types.DataType::Int,
+                    view,
+                    on_parse_error,
+                  )
+                  @column.ColumnBuilder::push_i64(builder, 0L, false)
+                }
+              }
+            }
+        }
+      }
+      @series.Series::from_builder(name, builder)
+    }
+    InferFloat => {
+      let builder = @column.ColumnBuilder::new_f64(n)
+      for pos in 0..<n {
+        let data_idx = match keep {
+          None => pos
+          Some(rows) => rows.unsafe_get(pos)
+        }
+        match fields.field(base + data_idx, col) {
+          None => @column.ColumnBuilder::push_f64(builder, 0.0, false)
+          Some(view) =>
+            if field_is_null(view, null_tokens) {
+              @column.ColumnBuilder::push_f64(builder, 0.0, false)
+            } else {
+              let parsed = match @text.parse_plain_double_bytes_opt(view) {
+                Some(x) =>
+                  if !allow_nonfinite_floats && (x.is_nan() || x.is_inf()) {
+                    None
+                  } else {
+                    Some(x)
+                  }
+                None => None
+              }
+              match parsed {
+                Some(v) => @column.ColumnBuilder::push_f64(builder, v, true)
+                None => {
+                  fast_parse_error(
+                    name,
+                    data_idx + 1,
+                    @types.DataType::Float,
+                    view,
+                    on_parse_error,
+                  )
+                  @column.ColumnBuilder::push_f64(builder, 0.0, false)
+                }
+              }
+            }
+        }
+      }
+      @series.Series::from_builder(name, builder)
+    }
+    InferBool => {
+      let builder = @column.ColumnBuilder::new_bool(n)
+      for pos in 0..<n {
+        let data_idx = match keep {
+          None => pos
+          Some(rows) => rows.unsafe_get(pos)
+        }
+        match fields.field(base + data_idx, col) {
+          None => @column.ColumnBuilder::push_bool(builder, false, false)
+          Some(view) =>
+            if field_is_null(view, null_tokens) {
+              @column.ColumnBuilder::push_bool(builder, false, false)
+            } else {
+              match @text.parse_bool_bytes_opt(view) {
+                Some(v) => @column.ColumnBuilder::push_bool(builder, v, true)
+                None => {
+                  fast_parse_error(
+                    name,
+                    data_idx + 1,
+                    @types.DataType::Bool,
+                    view,
+                    on_parse_error,
+                  )
+                  @column.ColumnBuilder::push_bool(builder, false, false)
+                }
+              }
+            }
+        }
+      }
+      @series.Series::from_builder(name, builder)
+    }
+    InferString => {
+      let cells : Array[String?] = Array::make(n, None)
+      for pos in 0..<n {
+        let data_idx = match keep {
+          None => pos
+          Some(rows) => rows.unsafe_get(pos)
+        }
+        match fields.field(base + data_idx, col) {
+          None => ()
+          Some(view) =>
+            if !field_is_null(view, null_tokens) {
+              cells.unsafe_set(pos, Some(@utf8.decode_lossy(view)))
+            }
+        }
+      }
+      @series.Series::from_string_options(name, cells)
+    }
+    RiderDate => {
+      let builder = @column.ColumnBuilder::new_i64(@types.DataType::Date, n)
+      for pos in 0..<n {
+        let data_idx = match keep {
+          None => pos
+          Some(rows) => rows.unsafe_get(pos)
+        }
+        match fields.field(base + data_idx, col) {
+          None => @column.ColumnBuilder::push_i64(builder, 0L, false)
+          Some(view) =>
+            if field_is_null(view, null_tokens) {
+              @column.ColumnBuilder::push_i64(builder, 0L, false)
+            } else {
+              let parsed = @types.parse_date_days_opt(@utf8.decode_lossy(view))
+              match parsed {
+                Some(v) => @column.ColumnBuilder::push_i64(builder, v, true)
+                None => {
+                  fast_parse_error(
+                    name,
+                    data_idx + 1,
+                    @types.DataType::Date,
+                    view,
+                    on_parse_error,
+                  )
+                  @column.ColumnBuilder::push_i64(builder, 0L, false)
+                }
+              }
+            }
+        }
+      }
+      @series.Series::from_builder(name, builder)
+    }
+    RiderTimestamp => {
+      let builder = @column.ColumnBuilder::new_i64(
+        @types.DataType::Timestamp,
+        n,
+      )
+      for pos in 0..<n {
+        let data_idx = match keep {
+          None => pos
+          Some(rows) => rows.unsafe_get(pos)
+        }
+        match fields.field(base + data_idx, col) {
+          None => @column.ColumnBuilder::push_i64(builder, 0L, false)
+          Some(view) =>
+            if field_is_null(view, null_tokens) {
+              @column.ColumnBuilder::push_i64(builder, 0L, false)
+            } else {
+              let parsed = @types.parse_timestamp_micros_opt(
+                @utf8.decode_lossy(view),
+              )
+              match parsed {
+                Some(v) => @column.ColumnBuilder::push_i64(builder, v, true)
+                None => {
+                  fast_parse_error(
+                    name,
+                    data_idx + 1,
+                    @types.DataType::Timestamp,
+                    view,
+                    on_parse_error,
+                  )
+                  @column.ColumnBuilder::push_i64(builder, 0L, false)
+                }
+              }
+            }
+        }
+      }
+      @series.Series::from_builder(name, builder)
+    }
+    RiderDecimal => {
+      let builder = @column.ColumnBuilder::new_decimal(n)
+      for pos in 0..<n {
+        let data_idx = match keep {
+          None => pos
+          Some(rows) => rows.unsafe_get(pos)
+        }
+        match fields.field(base + data_idx, col) {
+          None =>
+            @column.ColumnBuilder::push_decimal(
+              builder,
+              @types.Dec128::nan(),
+              false,
+            )
+          Some(view) =>
+            if field_is_null(view, null_tokens) {
+              @column.ColumnBuilder::push_decimal(
+                builder,
+                @types.Dec128::nan(),
+                false,
+              )
+            } else {
+              let parsed = @types.Dec128::parse_opt(@utf8.decode_lossy(view))
+              match parsed {
+                Some(v) => @column.ColumnBuilder::push_decimal(builder, v, true)
+                None => {
+                  fast_parse_error(
+                    name,
+                    data_idx + 1,
+                    @types.DataType::Decimal,
+                    view,
+                    on_parse_error,
+                  )
+                  @column.ColumnBuilder::push_decimal(
+                    builder,
+                    @types.Dec128::nan(),
+                    false,
+                  )
+                }
+              }
+            }
+        }
+      }
+      @series.Series::from_builder(name, builder)
+    }
+  }
+}
+
+///|
+/// Parse a quote-free ASCII block into a frame without the NyaCSV
+/// `Array[Array[String]]` matrix; `None` declines to the full NyaCSV path.
+/// Dtype inference, null mapping, projections, pruners, strict column
+/// counts, pins and parse-error policies match `parse_csv_str_projected`
+/// through the same shared helpers (`infer_dtype`, `assemble_pruned_frame`,
+/// `validate_row_counts`, `check_override_columns`).
+fn parse_csv_quotefree(
+  content : String,
+  options : CsvReadOptions,
+  projection : Array[String]?,
+  pruner : RowPruner?,
+) -> @frame.DataFrame? raise @types.DataError {
+  let fields = match parse_quotefree_fields(content, options.delimiter) {
+    Some(f) => f
+    None => return None
+  }
+  let record_count = fields.row_count()
+  let first_width = fields.row_len(0)
+  let base = if options.has_header { 1 } else { 0 }
+  let nrows = record_count - base
+  let headers : Array[String] = if options.has_header {
+    Array::makei(first_width, j => {
+      let idx = fields.row_offsets.unsafe_get(0) + j
+      @utf8.decode_lossy(
+        fields.bytes.exact_view(
+          start=fields.starts.unsafe_get(idx),
+          end=fields.ends.unsafe_get(idx),
+        ),
+      )
+    })
+  } else {
+    Array::makei(first_width, j => "column\{j + 1}")
+  }
+  validate_duplicate_headers(headers)
+  if options.strict_column_count {
+    validate_row_counts(headers, nrows, i => fields.row_len(base + i))
+  }
+  check_override_columns(options.dtypes, headers)
+  let null_tokens = null_field_tokens(options)
+  let dtype_of = fn(col : Int32) -> InferredDtype raise @types.DataError {
+    let name = headers[col]
+    match options.dtypes.get(name) {
+      Some(dt) => inferred_from_override(name, dt)
+      None => fast_infer_column(fields, base, col, nrows, options, null_tokens)
+    }
+  }
+  let build_over = fn(
+    name : String,
+    col : Int32,
+    keep : Array[Int32]?,
+  ) -> @series.Series raise @types.DataError {
+    fast_build_column(
+      name,
+      dtype_of(col),
+      fields,
+      base,
+      col,
+      nrows,
+      keep,
+      null_tokens,
+      options.on_parse_error,
+      options.allow_nonfinite_floats,
+    )
+  }
+  Some(assemble_pruned_frame(headers, nrows, projection, pruner, build_over))
 }

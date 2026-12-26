@@ -12,7 +12,8 @@
 #   internal/kernel   how a column is computed: one vectorized pass per operator
 #   frame and above   what a verb means: row sets, scheduling, schema, errors
 #
-# `series`, `internal/kernel` and `internal/rowhash` import `internal/column`; nothing else does.
+# `series`, `internal/kernel`, `internal/rowhash`, `internal/parquet` and `io` (the
+# quote-free CSV column build) import `internal/column`; nothing else does.
 # Note the two relations that the four-line stack above blurs together:
 # `internal/kernel` *depends on* `series` — it takes and returns columns — but
 # is its *peer in storage access*, because a vectorized pass needs the
@@ -20,7 +21,7 @@
 # a layer diagram loses and an import list does not.
 #
 # The checks:
-#   1. `internal/column` is imported only by `series` and `internal/kernel`.
+#   1. `internal/column` is imported only by the packages in `column_importers`.
 #   2. `internal/kernel` is imported only by `frame`. It is the execution
 #      engine's private machinery; `io` reaching past `frame` for it
 #      would route computation around the layer that owns what a verb means.
@@ -74,7 +75,7 @@ cd "$root"
 
 snapshot=".github/scripts/layering.snapshot"
 module="ihb2032/MoonFrame"
-column_importers="series internal/kernel internal/rowhash internal/parquet"
+column_importers="series internal/kernel internal/rowhash internal/parquet io"
 kernel_importers="frame"
 public_packages="chart expr frame io series types"
 
@@ -90,7 +91,7 @@ allowed_series="types internal/buffer internal/column internal/text internal/num
 allowed_expr="types series internal/ir internal/text"
 allowed_frame="types series expr internal/ir internal/kernel internal/order internal/rowhash internal/scan internal/text"
 allowed_chart="types frame io"
-allowed_io="types series frame internal/avro internal/ipc internal/fwf internal/parquet internal/sas7bdat internal/spss internal/orc internal/xport internal/scan internal/stata internal/text internal/numeric internal/ods internal/xls internal/iceberg internal/delta internal/hdf5 internal/lance"
+allowed_io="types series frame internal/column internal/avro internal/ipc internal/fwf internal/parquet internal/sas7bdat internal/spss internal/orc internal/xport internal/scan internal/stata internal/text internal/numeric internal/ods internal/xls internal/iceberg internal/delta internal/hdf5 internal/lance"
 allowed_internal_column="types internal/buffer internal/text internal/numeric"
 allowed_internal_kernel="types series internal/column internal/buffer internal/ir internal/text internal/numeric"
 allowed_internal_ir="types series"

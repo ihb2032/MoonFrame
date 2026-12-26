@@ -16,7 +16,13 @@ pub fn json_depth_within(StringView, Int32) -> Bool
 
 pub fn map_case(String, upper~ : Bool) -> String
 
+pub fn parse_bool_bytes_opt(BytesView) -> Bool?
+
+pub fn parse_decimal_int_bytes_opt(BytesView) -> Int64?
+
 pub fn parse_decimal_int_opt(String) -> Int64?
+
+pub fn parse_plain_double_bytes_opt(BytesView) -> Double?
 
 pub fn parse_plain_double_opt(String) -> Double?
 

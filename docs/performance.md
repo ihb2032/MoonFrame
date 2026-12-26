@@ -258,6 +258,19 @@ See the operator docstrings (collected in the generated reference) for the
 per-operation semantics and
 [`comparison.md`](comparison.md) for how the semantics line up with Polars.
 
+## CSV text reading
+
+`parse_csv_str` / `read_csv` / `scan_csv` route a pure-ASCII block with no
+quote byte, no `\r`, and an ASCII delimiter through the quote-free fast path:
+one `@memscan.SearchValues` scan locates delimiters and line breaks, every
+field stays a `BytesView` slice of the UTF-8 bytes, and inference / typed
+columns parse integer, plain-float and bool bytes directly into a
+`ColumnBuilder` — no per-cell `String` and no NyaCSV `Array[Array[String]]`
+token matrix for numeric columns; string and rider cells decode from their
+slices. Any quote, CR, non-ASCII code unit or delimiter declines to the full
+NyaCSV quote-aware parser, and strict quoting, dtypes pins, inference windows,
+projection and pushed-down pruning keep the same semantics on both paths.
+
 ## Fixed-width files
 
 `read_fwf` holds the text in memory and cuts each line by the layout

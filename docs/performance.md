@@ -271,6 +271,21 @@ slices. Any quote, CR, non-ASCII code unit or delimiter declines to the full
 NyaCSV quote-aware parser, and strict quoting, dtypes pins, inference windows,
 projection and pushed-down pruning keep the same semantics on both paths.
 
+## JSON / CSV quote scanning
+
+The JSON nesting pre-scan (`json_nesting_violation`, `json_depth_within`) and
+the strict CSV quote validator (`csv_quote_check`) share the block word
+helpers in `internal/text`: a block is 64 UTF-16 code units on `wasm` /
+`wasm-gc` / `native` and 32 on `js`, keeping bit arithmetic off `UInt64`
+BigInt. The JSON scan builds quote and backslash masks in one pass, derives
+the escaped mask from odd-length backslash runs, and turns the unescaped
+quotes into every position's in-string state with one prefix XOR per word;
+brackets and line breaks are visited only outside strings. A backslash
+outside a string (malformed JSON) falls back to the scalar reference scan so
+diagnostics stay exact. The CSV scan builds quote, delimiter, CR and LF
+masks and skips ordinary character runs between special positions in O(1),
+walking the record state machine only at those positions.
+
 ## Fixed-width files
 
 `read_fwf` holds the text in memory and cuts each line by the layout

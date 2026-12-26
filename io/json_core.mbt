@@ -231,45 +231,10 @@ const JSON_MAX_NESTING_DEPTH : Int32 = 512
 /// Shared by both readers: the whole-file reader scans the document once,
 /// the NDJSON reader each record line (whose scan-line is therefore always
 /// 1 — the caller's physical-line locator is the one worth naming, the
-/// same trade `duplicate_key_detail` makes).
+/// same trade `duplicate_key_detail` makes). The block quote-mask scan
+/// lives in `internal/text` so the depth probe there shares it.
 fn json_nesting_violation(text : StringView, cap : Int32) -> (Int32, Int32)? {
-  // The scan walks raw UTF-16 code units and compares the ASCII delimiter
-  // codes numerically — no `Char` wrap per unit, and a lone surrogate half
-  // in a malformed payload is just another code unit.
-  let n = text.length()
-  let mut depth = 0
-  let mut in_string = false
-  let mut line = 1
-  let mut line_start = 0
-  let mut i = 0
-  while i < n {
-    let u = text.unsafe_get(i)
-    if in_string {
-      if u == 0x5C {
-        // The escaped unit never closes the string — `\"` stays inside,
-        // and `\\"` closes, because the first backslash escapes the second.
-        i = i + 2
-        continue
-      }
-      if u == 0x22 {
-        in_string = false
-      }
-    } else if u == 0x22 {
-      in_string = true
-    } else if u == 0x5B || u == 0x7B {
-      depth = depth + 1
-      if depth > cap {
-        return Some((line, i - line_start + 1))
-      }
-    } else if u == 0x5D || u == 0x7D {
-      depth = depth - 1
-    } else if u == 0x0A {
-      line = line + 1
-      line_start = i + 1
-    }
-    i = i + 1
-  }
-  None
+  @text.json_nesting_violation(text, cap)
 }
 
 ///|

@@ -370,3 +370,21 @@ test "quoted CSV fallback keeps the NyaCSV paths and original row numbers" {
     qf_cell_error(dec_err, "x", 1, @types.DataType::Decimal, "not-a-number"),
   )
 }
+
+///|
+test "strict quote validation skips long ordinary runs across mask blocks" {
+  // A run longer than two mask words exercises the ordinary-gap state
+  // transitions in both the mid-block and tail paths.
+  let long = String::make(150, 'a')
+  let one = parse_csv_str(
+    long + "\n" + long,
+    options=CsvReadOptions::CsvReadOptions(strict_quotes=true),
+  )
+  assert_eq(one.shape(), (1, 1))
+  let two = parse_csv_str(
+    long + ",b\n" + long + ",c",
+    options=CsvReadOptions::CsvReadOptions(strict_quotes=true),
+  )
+  assert_eq(two.shape(), (1, 2))
+  assert_eq(two.item(0, "b"), @types.Scalar::String("c"))
+}

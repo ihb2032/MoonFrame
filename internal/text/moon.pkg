@@ -3,3 +3,10 @@ import {
   "moonbitlang/core/string",
   "moonbitlang/core/encoding/utf8",
 }
+
+options(
+  targets: {
+    "quote_mask_64.mbt": [ "not", "js" ],
+    "quote_mask_js.mbt": [ "js" ],
+  },
+)

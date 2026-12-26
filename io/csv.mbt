@@ -488,21 +488,6 @@ pub fn read_csv(
 }
 
 ///|
-/// State of the strict CSV quote validator. The validator mirrors the
-/// quote shapes of RFC-4180's field grammar — which characters may open,
-/// close, and appear inside a quoted field, the doubled-quote escape —
-/// without tokenising or allocating cells; NyaCSV remains the parser
-/// after this pass succeeds. (The grammar's printable-ASCII-only
-/// `TEXTDATA` restriction on unquoted fields is deliberately not
-/// enforced: real CSV files carry UTF-8 there.)
-priv enum CsvQuoteState {
-  CsvFieldStart
-  CsvUnquoted
-  CsvQuoted
-  CsvAfterQuote
-}
-
-///|
 /// Reject the three malformed quote shapes NyaCSV otherwise accepts:
 /// an opening quote without a close, non-separator text after a close, and a
 /// quote inside an unquoted field. A doubled quote while quoted is an escape;
@@ -515,102 +500,33 @@ priv enum CsvQuoteState {
 /// blanks; `build_column` reports `file_row` on that basis too). A malformed
 /// quote in the header record itself reports row 1: no data row exists to
 /// name, and the header is the first record the reader would have tokenised.
+/// The scan itself is the shared block quote-mask validator in
+/// `internal/text`.
 fn validate_csv_quotes(
   content : String,
   delimiter : Char,
   has_header~ : Bool,
 ) -> Unit raise @types.DataError {
-  let mut state = CsvFieldStart
-  // Record tracking for the diagnostics, on the data-row basis: the count
-  // of completed non-blank data records, whether the header record has
-  // been crossed yet, and whether the record under way holds anything at
-  // all (a blank record — no cell, not even a lone delimiter — is dropped
-  // by NyaCSV's `skip_empty_lines`, so it must not consume a row number
-  // here either).
-  let mut data_row = 0
-  let mut header_pending = has_header
-  let mut record_started = false
-  let mut prev_cr = false
-  // The row an error names: the data row in progress (`data_row` counts
-  // only completed records), or row 1 while the record under way is the
-  // header.
-  fn err_row() -> Int32 {
-    if header_pending {
-      1
-    } else {
-      data_row + 1
-    }
-  }
-  for ch in content {
-    let quoted = state is CsvQuoted
-    state = match state {
-      CsvFieldStart =>
-        if ch == '"' {
-          CsvQuoted
-        } else if ch == delimiter || ch == '\r' || ch == '\n' {
-          CsvFieldStart
-        } else {
-          CsvUnquoted
-        }
-      CsvUnquoted =>
-        if ch == '"' {
-          raise @types.DataError::ParseError(
-            @types.ParseErrorDetail::Message(
-              "\{locator_text(@types.CellParseLocation::Row, err_row())}: quote inside an unquoted field",
-            ),
-          )
-        } else if ch == delimiter || ch == '\r' || ch == '\n' {
-          CsvFieldStart
-        } else {
-          CsvUnquoted
-        }
-      CsvQuoted => if ch == '"' { CsvAfterQuote } else { CsvQuoted }
-      CsvAfterQuote =>
-        if ch == '"' {
-          CsvQuoted
-        } else if ch == delimiter || ch == '\r' || ch == '\n' {
-          CsvFieldStart
-        } else {
-          raise @types.DataError::ParseError(
-            @types.ParseErrorDetail::Message(
-              "\{locator_text(@types.CellParseLocation::Row, err_row())}: unexpected character after a closing quote",
-            ),
-          )
-        }
-    }
-    if !quoted {
-      // The LF half of a CRLF is not a second separator; everything else
-      // outside quotes either ends the record under way (CR / LF) or is
-      // content of it (a delimiter included — `,,` is a three-cell record,
-      // not a blank).
-      let ends_record = if ch == '\r' {
-        true
-      } else if ch == '\n' {
-        !prev_cr
-      } else {
-        false
+  match
+    @text.csv_quote_check(
+      content.clamped_view(),
+      delimiter.to_int(),
+      has_header,
+    ) {
+    None => ()
+    Some((fault, row)) => {
+      let what = match fault {
+        @text.CsvQuoteFault::QuoteInUnquoted => "quote inside an unquoted field"
+        @text.CsvQuoteFault::AfterQuote =>
+          "unexpected character after a closing quote"
+        @text.CsvQuoteFault::Unterminated => "unterminated quoted field"
       }
-      if ends_record {
-        if record_started {
-          if header_pending {
-            header_pending = false
-          } else {
-            data_row = data_row + 1
-          }
-        }
-        record_started = false
-      } else if !(ch == '\n' && prev_cr) {
-        record_started = true
-      }
-      prev_cr = ch == '\r'
+      raise @types.DataError::ParseError(
+        @types.ParseErrorDetail::Message(
+          "\{locator_text(@types.CellParseLocation::Row, row)}: \{what}",
+        ),
+      )
     }
-  }
-  if state is CsvQuoted {
-    raise @types.DataError::ParseError(
-      @types.ParseErrorDetail::Message(
-        "\{locator_text(@types.CellParseLocation::Row, err_row())}: unterminated quoted field",
-      ),
-    )
   }
 }
 

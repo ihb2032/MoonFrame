@@ -1,10 +1,16 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "ihb2032/MoonFrame/internal/text"
 
+import {
+  "moonbitlang/core/debug",
+}
+
 // Values
 pub fn char_count_wtf8(String) -> Int32
 
 pub fn compare_string_lex(String, String) -> Int32
+
+pub fn csv_quote_check(StringView, Int32, Bool) -> (CsvQuoteFault, Int32)?
 
 pub fn escape_debug(String) -> String
 
@@ -13,6 +19,8 @@ pub fn find_unpaired_surrogate(String) -> Int32?
 pub fn i64_string(Int64) -> String
 
 pub fn json_depth_within(StringView, Int32) -> Bool
+
+pub fn json_nesting_violation(StringView, Int32) -> (Int32, Int32)?
 
 pub fn map_case(String, upper~ : Bool) -> String
 
@@ -39,6 +47,12 @@ pub fn write_i64(StringBuilder, Int64) -> Unit
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum CsvQuoteFault {
+  QuoteInUnquoted
+  AfterQuote
+  Unterminated
+}
 
 // Type aliases
 

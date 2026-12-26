@@ -64,6 +64,61 @@ pub fn eval_is_in(
 }
 
 ///|
+#coverage.skip
+/// Dictionary-domain `is_in`: evaluate membership on the small value set
+/// once (through the dense fast path over a temporary value series), then
+/// map each row's code to its verdict. `None` defers to the existing dense
+/// path (cross-type members stay on the exact general kernel).
+fn try_fast_is_in_dictionary(
+  operand : Series,
+  d : @column.DictionaryColumn,
+  members : ArrayView[@types.Scalar],
+) -> Series? {
+  let k = d.dictionary_len()
+  let dtype = operand.dtype()
+  let data = d.dictionary_data()
+  let vals = Array::make(k, @types.Scalar::Null)
+  for i in 0..<k {
+    vals.unsafe_set(i, @column.scalar_of(dtype, data, i))
+  }
+  let vals_result : Result[Series, @types.DataError] = Ok(
+    Series::from_scalars(operand.name(), vals, dtype~),
+  ) catch {
+    e => Err(e)
+  }
+  let vals_series = match vals_result {
+    Ok(s) => s
+    Err(_) => return None
+  }
+  let small = match try_fast_is_in(vals_series, members) {
+    Some(s) => s
+    None => return None
+  }
+  let small_data = match small.storage().data() {
+    @column.ColumnData::Bool(a) => a
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::F64(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => return None
+  }
+  let codes = d.codes()
+  let valid = operand.storage().validity()
+  let n = operand.len()
+  let builder = @column.ColumnBuilder::new_bool(n)
+  for i in 0..<n {
+    if @buffer.Bitmap::is_valid_total(valid, i) {
+      let verdict = small_data.unsafe_get(codes[i])
+      @column.ColumnBuilder::push_bool(builder, verdict, true)
+    } else {
+      @column.ColumnBuilder::push_bool(builder, false, false)
+    }
+  }
+  Some(Series::from_builder(operand.name(), builder))
+}
+
+///|
 /// Fast `is_in` for the dtypes where membership is plain equality:
 /// a `String`, `Bool`, `Int`, `Float`, `Date`, `Timestamp`, or `Decimal`
 /// column whose members are **all** of that same dtype. Builds an exact
@@ -83,6 +138,9 @@ fn try_fast_is_in(
   operand : Series,
   members : ArrayView[@types.Scalar],
 ) -> Series? {
+  if operand.storage() is @column.ColumnStorage::Dictionary(d) {
+    return try_fast_is_in_dictionary(operand, d, members)
+  }
   let valid = operand.storage().validity()
   let name = operand.name()
   match operand.storage().data() {

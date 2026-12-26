@@ -433,13 +433,12 @@ pub fn ColumnStorage::cast(
   self : ColumnStorage,
   target : @types.DataType,
 ) -> ColumnStorage raise @types.DataError {
-  let widened : BuiltinColumn = match self {
-    Builtin(c) => c
-    Numeric(c) => c.to_builtin()
-    Constant(c) => c.to_builtin()
-    Dictionary(c) => c.to_builtin()
+  match self {
+    Builtin(c) => ColumnStorage::Builtin(c.cast(target))
+    Numeric(c) => ColumnStorage::Builtin(c.to_builtin().cast(target))
+    Constant(c) => ColumnStorage::Builtin(c.to_builtin().cast(target))
+    Dictionary(c) => c.cast(target)
   }
-  ColumnStorage::Builtin(widened.cast(target))
 }
 
 ///|

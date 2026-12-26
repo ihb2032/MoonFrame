@@ -102,10 +102,18 @@ dictionary instead of `n` copied values.
   sorts the small value set once into a dense ascending rank per code, then
   radix-sorts row ranks (stable ties, descending and null placement match the
   dense key). Hash joins still use the dictionary-aware SwissTable.
+- **Kernel dictionary-domain pushdown.** Comparisons against a broadcast
+  constant (`col == lit`, all comparison verbs), `is_in` membership, `str.*`
+  operations and `cast` evaluate the small value set once and map each row's
+  verdict or transformed value by its code: string transforms and successful
+  casts stay `Dictionary` columns over the new value set, predicate/int outputs
+  fold codes into dense results, and a cast that an unused dictionary entry
+  would refuse falls back to the dense column so error behaviour is unchanged.
 - **Generic fallback.** Every unspecialised consumer reads `data()` (a dense
-  canonical buffer with placeholders at null slots) and `validity()`; `cast`
-  materialises first, `Series::to_scalars` / reductions / row gathers agree with
-  the dense twin, and `Series::dtype()` plus equality are representation-blind.
+  canonical buffer with placeholders at null slots) and `validity()`; an
+  unsupported cast falls back to dense materialisation, while
+  `Series::to_scalars` / reductions / row gathers agree with the dense twin,
+  and `Series::dtype()` plus equality are representation-blind.
 - **Parquet direct load.** A single-row-group dictionary-encoded column chunk
   decodes the dictionary page once and reads every RLE_DICTIONARY index page
   straight into codes + validity, returning a `Dictionary`-backed series with

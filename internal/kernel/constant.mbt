@@ -461,6 +461,82 @@ fn cmp_order(verb : CmpVerb, d : Int32) -> Bool {
 }
 
 ///|
+#coverage.skip
+/// Dictionary-domain comparison pushdown: evaluate the constant-against-value
+/// comparison once over the small value set (through the dense constant
+/// kernel on a temporary value series), then map each row's rank verdict by
+/// its code. Null rows stay null; a temporary-series construction that does
+/// not fit (an amplified string bound) returns `None` so the caller's dense
+/// path keeps its own refusal.
+fn dictionary_constant_compare(
+  left : Series,
+  right : Series,
+  const_on_left : Bool,
+  c : @column.ConstantColumn,
+  other : Series,
+  d : @column.DictionaryColumn,
+  verb : CmpVerb,
+  n : Int32,
+) -> Series? raise @types.DataError {
+  let k = d.dictionary_len()
+  let odtype = other.dtype()
+  let cdtype = if const_on_left { left.dtype() } else { right.dtype() }
+  let vals = Array::make(k, @types.Scalar::Null)
+  let ddata = d.dictionary_data()
+  for i in 0..<k {
+    vals.unsafe_set(i, @column.scalar_of(odtype, ddata, i))
+  }
+  let vals_result : Result[Series, @types.DataError] = Ok(
+    Series::from_scalars(other.name(), vals, dtype=odtype),
+  ) catch {
+    e => Err(e)
+  }
+  let vals_series = match vals_result {
+    Ok(s) => s
+    Err(_) => return None
+  }
+  let const_series = match
+    Series::from_constant(
+      if const_on_left {
+        left.name()
+      } else {
+        right.name()
+      },
+      cdtype,
+      c.value(),
+      k,
+    ) {
+    Some(s) => s
+    None => return None
+  }
+  let small = match
+    (if const_on_left {
+      constant_compare(const_series, vals_series, verb)
+    } else {
+      constant_compare(vals_series, const_series, verb)
+    }) {
+    Some(s) => s
+    None => return None
+  }
+  let valid = other.storage().validity()
+  let codes = d.codes()
+  let builder = @column.ColumnBuilder::new_bool(n)
+  for i in 0..<n {
+    if @buffer.Bitmap::is_valid_total(valid, i) {
+      let verdict = if small.get(codes[i]) is @types.Scalar::Bool(b) {
+        b
+      } else {
+        false
+      }
+      @column.ColumnBuilder::push_bool(builder, verdict, true)
+    } else {
+      @column.ColumnBuilder::push_bool(builder, false, false)
+    }
+  }
+  Some(Series::from_builder(left.name(), builder))
+}
+
+///|
 /// Comparison when exactly one operand is a constant: the constant scalar is
 /// compared against every cell of the other operand's buffer, keeping the
 /// general matrix's exact verdicts (exact `Int`↔`Float`, UTF-8 order for
@@ -491,6 +567,14 @@ fn constant_compare(
       @column.ColumnBuilder::push_bool(builder, false, false)
     }
     return Some(Series::from_builder(left.name(), builder))
+  }
+  if other.storage() is @column.ColumnStorage::Dictionary(d) {
+    if dictionary_constant_compare(
+        left, right, const_on_left, c, other, d, verb, n,
+      )
+      is Some(result) {
+      return Some(result)
+    }
   }
   let out = Array::make(n, false)
   if ld is @types.DataType::Int && rd is @types.DataType::Int {

@@ -50,6 +50,21 @@ pub struct DictionaryBuilder {
 }
 
 ///|
+/// The flat physical kind a dtype maps to, or `None` for a nested / valueless dtype.
+fn dictionary_physical(dtype : @types.DataType) -> DictionaryPhysical? {
+  match dtype.physical() {
+    Some(@types.PhysicalType::I64) => Some(DictionaryPhysical::I64)
+    Some(@types.PhysicalType::F64) => Some(DictionaryPhysical::F64)
+    Some(@types.PhysicalType::Bool) => Some(DictionaryPhysical::Bool)
+    Some(@types.PhysicalType::Utf8) => Some(DictionaryPhysical::Utf8)
+    Some(@types.PhysicalType::Dec) => Some(DictionaryPhysical::Dec)
+    None => None
+  }
+}
+
+///|
+
+///|
 /// Start a dictionary column of `len` slots over `dictionary` (an all-valid
 /// flat value set). Raises `Unsupported` when the value set is nullable or
 /// not flat; a negative length clamps to zero.
@@ -58,12 +73,8 @@ pub fn DictionaryBuilder::new(
   len : Int32,
 ) -> DictionaryBuilder raise @types.DataError {
   let dtype = dictionary.dtype()
-  let physical = match dtype.physical() {
-    Some(@types.PhysicalType::I64) => DictionaryPhysical::I64
-    Some(@types.PhysicalType::F64) => DictionaryPhysical::F64
-    Some(@types.PhysicalType::Bool) => DictionaryPhysical::Bool
-    Some(@types.PhysicalType::Utf8) => DictionaryPhysical::Utf8
-    Some(@types.PhysicalType::Dec) => DictionaryPhysical::Dec
+  let physical = match dictionary_physical(dtype) {
+    Some(p) => p
     None =>
       raise @types.DataError::Unsupported(
         "a dictionary column needs a flat value set",
@@ -442,6 +453,38 @@ fn DictionaryColumn::data(self : DictionaryColumn) -> ColumnData {
 ///|
 fn DictionaryColumn::to_builtin(self : DictionaryColumn) -> BuiltinColumn {
   { dtype: self.dtype, data: self.data(), validity: self.validity, }
+}
+
+///|
+/// Cast the small value set once and keep every row's code and validity when
+/// the cast succeeds over all entries. A cast that refuses an entry the dense
+/// column would not reach (an unused or null-only dictionary entry) falls back
+/// to materialising the dense column and casting that, so error behaviour
+/// stays the dense twin's.
+fn DictionaryColumn::cast(
+  self : DictionaryColumn,
+  target : @types.DataType,
+) -> ColumnStorage raise @types.DataError {
+  let casted : Result[BuiltinColumn, @types.DataError] = Ok(
+    self.dictionary.cast(target),
+  ) catch {
+    e => Err(e)
+  }
+  match casted {
+    Ok(d) => {
+      let physical = dictionary_physical(target).unwrap_or(
+        DictionaryPhysical::I64,
+      )
+      ColumnStorage::Dictionary({
+        dtype: target,
+        physical,
+        dictionary: d,
+        codes: self.codes,
+        validity: self.validity,
+      })
+    }
+    Err(_) => ColumnStorage::Builtin(self.to_builtin().cast(target))
+  }
 }
 
 ///|

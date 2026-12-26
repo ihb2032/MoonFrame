@@ -297,10 +297,13 @@ test "Dictionary storage forwards inspection, sub-views, cast and equality" {
   assert_eq(window.len(), 2)
   assert_eq(window.get(0), @types.Scalar::Null)
 
-  // Cast materialises dense first; equality is content-based.
+  // Cast evaluates the small value set once and keeps every row's code.
   let cast = st.cast(@types.DataType::Float)
-  assert_eq(cast.kind(), StorageKind::Builtin)
+  assert_eq(cast.kind(), StorageKind::Dictionary)
+  assert_eq(cast.dtype(), @types.DataType::Float)
   assert_eq(storage_get_total(cast, 0), @types.Scalar::Float(10.0))
+  assert_eq(storage_get_total(cast, 1), @types.Scalar::Null)
+  assert_eq(storage_get_total(cast, 4), @types.Scalar::Float(20.0))
   let dense = ColumnStorage::Builtin(
     BuiltinColumn::from_int_options([
       Some(10),
@@ -333,5 +336,46 @@ test "a nested child normalisation accepts a Dictionary child" {
     child_normalized(
       dict_storage(@types.DataType::Int, [@types.Scalar::Int(0)], [(0, true)]),
     ),
+  )
+}
+
+///|
+test "dictionary cast maps values once and falls back dense on refused entries" {
+  // Every entry parses: the casted value set stays a Dictionary column.
+  let ok = dict_storage(
+    @types.DataType::String,
+    [@types.Scalar::String("2"), @types.Scalar::String("3")],
+    [(1, true), (0, false), (0, true)],
+  )
+  let cast = ok.cast(@types.DataType::Int)
+  assert_eq(cast.kind(), StorageKind::Dictionary)
+  assert_eq(cast.dtype(), @types.DataType::Int)
+  assert_eq(storage_get_total(cast, 0), @types.Scalar::Int(3))
+  assert_eq(storage_get_total(cast, 1), @types.Scalar::Null)
+  assert_eq(storage_get_total(cast, 2), @types.Scalar::Int(2))
+
+  // An unused dictionary entry that refuses to parse falls back to the dense
+  // cast, which only sees live rows and succeeds.
+  let unused = dict_storage(
+    @types.DataType::String,
+    [@types.Scalar::String("10"), @types.Scalar::String("oops")],
+    [(0, true), (0, false)],
+  )
+  let dense_cast = unused.cast(@types.DataType::Int)
+  assert_eq(dense_cast.kind(), StorageKind::Builtin)
+  assert_eq(storage_get_total(dense_cast, 0), @types.Scalar::Int(10))
+  assert_eq(storage_get_total(dense_cast, 1), @types.Scalar::Null)
+
+  // A live entry that refuses raises from the dense fallback the same way.
+  let bad = dict_storage(
+    @types.DataType::String,
+    [@types.Scalar::String("oops")],
+    [(0, true)],
+  )
+  assert_true(
+    (Ok(bad.cast(@types.DataType::Int)) catch {
+      _ => Err(@types.DataError::IndexOutOfBounds(0))
+    })
+    is Err(_),
   )
 }

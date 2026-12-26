@@ -29,7 +29,6 @@ internal/column/SelectionVector::to_indices — selection-to-row-map materialisa
 # next points consume these symbols.
 internal/rowhash/RowTable::probe_with_hash — looks up a probe row with a batched row hash
 internal/rowhash/GroupIndex::build — builds member chains from group ids
-internal/rowhash/row_hashes — batched columnar row hashes
 internal/rowhash/row_hash — single-row combined hash
 internal/rowhash/rows_equal — direct columnar row equality
 

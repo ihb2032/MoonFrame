@@ -146,6 +146,9 @@ pub fn eval_str(
       }
     _ => ()
   }
+  if operand.storage() is @column.ColumnStorage::Dictionary(d) {
+    return eval_str_dictionary(op, operand, d)
+  }
   let utf8 = match operand.storage().data() {
     @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
       raise @types.DataError::TypeMismatch(
@@ -394,6 +397,110 @@ pub fn eval_str(
     }
   }
   out.try_column_to_numeric()
+}
+
+///|
+#coverage.skip
+/// Dictionary-domain string kernel pushdown: evaluate the op once over the
+/// small value set and map row codes to the verdicts (Bool / Int outputs) or
+/// to a new Dictionary column over the transformed value set (String
+/// outputs), so a low-cardinality dictionary string column never expands its
+/// payload per row. A dictionary of a non-String dtype raises the same
+/// `TypeMismatch` as the dense arm; a temporary-series construction that
+/// fails returns the dense evaluation's own error path (unreachable for flat
+/// value sets).
+fn eval_str_dictionary(
+  op : @ir.StrOp,
+  operand : Series,
+  d : @column.DictionaryColumn,
+) -> Series raise @types.DataError {
+  if !(operand.dtype() is @types.DataType::String) {
+    raise @types.DataError::TypeMismatch(
+      @types.TypeMismatchDetail::Message(
+        "string operation requires a String operand, got \{operand.dtype()}",
+      ),
+    )
+  }
+  let k = d.dictionary_len()
+  let data = d.dictionary_data()
+  let vals = Array::make(k, @types.Scalar::String(""))
+  for i in 0..<k {
+    vals.unsafe_set(i, @column.scalar_of(@types.DataType::String, data, i))
+  }
+  let vals_series = Series::from_scalars(
+    operand.name(),
+    vals,
+    dtype=@types.DataType::String,
+  )
+  let small = eval_str(op, vals_series)
+  let valid = operand.storage().validity()
+  let codes = d.codes()
+  let n = operand.len()
+  if small.dtype() is @types.DataType::Bool {
+    let builder = @column.ColumnBuilder::new_bool(n)
+    for i in 0..<n {
+      if @buffer.Bitmap::is_valid_total(valid, i) {
+        let verdict = if small.get(codes[i]) is @types.Scalar::Bool(b) {
+          b
+        } else {
+          false
+        }
+        @column.ColumnBuilder::push_bool(builder, verdict, true)
+      } else {
+        @column.ColumnBuilder::push_bool(builder, false, false)
+      }
+    }
+    Series::from_builder(operand.name(), builder)
+  } else if small.dtype() is @types.DataType::Int {
+    let builder = @column.ColumnBuilder::new_i64(@types.DataType::Int, n)
+    for i in 0..<n {
+      if @buffer.Bitmap::is_valid_total(valid, i) {
+        let value = if small.get(codes[i]) is @types.Scalar::Int(v) {
+          v
+        } else {
+          0L
+        }
+        @column.ColumnBuilder::push_i64(builder, value, true)
+      } else {
+        @column.ColumnBuilder::push_i64(builder, 0L, false)
+      }
+    }
+    Series::from_builder(operand.name(), builder).try_column_to_numeric()
+  } else {
+    let out_cells = Array::make(k, @types.Scalar::String(""))
+    for i in 0..<k {
+      out_cells.unsafe_set(
+        i,
+        @types.Scalar::String(
+          if small.get(i) is @types.Scalar::String(s) {
+            s
+          } else {
+            ""
+          },
+        ),
+      )
+    }
+    let out_dict = @column.BuiltinColumn::from_scalars(
+      @types.DataType::String,
+      out_cells,
+      name=operand.name(),
+    )
+    let builder = @column.DictionaryBuilder::new(out_dict, n)
+    for i in 0..<n {
+      if @buffer.Bitmap::is_valid_total(valid, i) {
+        let code = codes[i]
+        let present = small.get(code) is @types.Scalar::String(_)
+        if present {
+          builder.push(code, true)
+        } else {
+          builder.push(0, false)
+        }
+      } else {
+        builder.push(0, false)
+      }
+    }
+    Series::from_dictionary(operand.name(), builder.finish())
+  }
 }
 
 ///|

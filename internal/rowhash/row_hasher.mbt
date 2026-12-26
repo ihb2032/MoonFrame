@@ -186,26 +186,56 @@ fn scalar_key_equal(a : @types.Scalar, b : @types.Scalar) -> Bool {
 }
 
 ///|
+#coverage.skip
+/// Canonical hash of one dictionary value at `index` — the same cell hash
+/// `column_hash_at` gives a dense column of that kind. A dictionary value
+/// set is flat by construction, so the nested arms only complete the match.
+fn dictionary_value_hash(data : @column.ColumnData, index : Int32) -> UInt64 {
+  match data {
+    @column.ColumnData::I64(a) => @hash.hash_int64(a[index])
+    @column.ColumnData::F64(a) => @hash.hash_uint64(float_key_bits(a[index]))
+    @column.ColumnData::Bool(a) =>
+      if a[index] {
+        HASH_BOOL_TRUE
+      } else {
+        HASH_BOOL_FALSE
+      }
+    @column.ColumnData::Utf8(a) => @hash.hash_bytes(a.cell_bytes(index))
+    @column.ColumnData::Dec(a) => decimal_key_hash(a[index])
+    @column.ColumnData::List(_) | @column.ColumnData::Struct(_) => HASH_NULL
+  }
+}
+
+///|
 /// Canonical hash of one cell of a key column at `row`, read directly from
-/// the column's typed buffer. An invalid slot hashes to `HASH_NULL`.
+/// the column's typed buffer. An invalid slot hashes to `HASH_NULL`; a
+/// dictionary column hashes its dictionary entry at the row's code (the
+/// value set's code hashes are precomputed by the bulk pass).
 fn column_hash_at(storage : @column.ColumnStorage, row : Int32) -> UInt64 {
   let validity = storage.validity()
   if !@buffer.Bitmap::is_valid_total(validity, row) {
     return HASH_NULL
   }
-  match storage.data() {
-    @column.ColumnData::I64(a) => @hash.hash_int64(a[row])
-    @column.ColumnData::F64(a) => @hash.hash_uint64(float_key_bits(a[row]))
-    @column.ColumnData::Bool(a) =>
-      if a[row] {
-        HASH_BOOL_TRUE
-      } else {
-        HASH_BOOL_FALSE
+  match storage {
+    @column.ColumnStorage::Dictionary(d) =>
+      dictionary_value_hash(d.dictionary_data(), d.codes().unsafe_get(row))
+    @column.ColumnStorage::Builtin(_)
+    | @column.ColumnStorage::Numeric(_)
+    | @column.ColumnStorage::Constant(_) =>
+      match storage.data() {
+        @column.ColumnData::I64(a) => @hash.hash_int64(a[row])
+        @column.ColumnData::F64(a) => @hash.hash_uint64(float_key_bits(a[row]))
+        @column.ColumnData::Bool(a) =>
+          if a[row] {
+            HASH_BOOL_TRUE
+          } else {
+            HASH_BOOL_FALSE
+          }
+        @column.ColumnData::Utf8(a) => @hash.hash_bytes(a.cell_bytes(row))
+        @column.ColumnData::Dec(a) => decimal_key_hash(a[row])
+        @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
+          scalar_key_hash(@column.storage_get_total(storage, row))
       }
-    @column.ColumnData::Utf8(a) => @hash.hash_bytes(a.cell_bytes(row))
-    @column.ColumnData::Dec(a) => decimal_key_hash(a[row])
-    @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
-      scalar_key_hash(@column.storage_get_total(storage, row))
   }
 }
 
@@ -223,6 +253,30 @@ fn hash_column_into(
 ) -> Unit {
   let storage = key.storage()
   let validity = storage.validity()
+  // Dictionary key: hash the small value set once and look each row's hash
+  // up by its code — no per-row value hashing and no dense expansion.
+  if storage is @column.ColumnStorage::Dictionary(d) {
+    let dict_len = d.dictionary_len()
+    let code_hashes = FixedArray::make(dict_len, HASH_NULL)
+    let dict_data = d.dictionary_data()
+    for c in 0..<dict_len {
+      code_hashes.unsafe_set(c, dictionary_value_hash(dict_data, c))
+    }
+    let codes = d.codes()
+    for i in 0..<n {
+      let h = if @buffer.Bitmap::is_valid_total(validity, i) {
+        code_hashes.unsafe_get(codes.unsafe_get(i))
+      } else {
+        HASH_NULL
+      }
+      if combine {
+        out.unsafe_set(i, @hash.mix64(out.unsafe_get(i) ^ h ^ salt))
+      } else {
+        out.unsafe_set(i, h)
+      }
+    }
+    return
+  }
   match storage.data() {
     @column.ColumnData::I64(a) =>
       for i in 0..<n {

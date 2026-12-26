@@ -296,6 +296,27 @@ fn DictionaryColumn::dtype(self : DictionaryColumn) -> @types.DataType {
 }
 
 ///|
+/// The per-row `Int32` codes, in row order (a read-only shared view). A
+/// null slot's code is `0` and is masked by the validity bitmap; valid
+/// codes index `dictionary_data()`.
+pub fn DictionaryColumn::codes(self : DictionaryColumn) -> ArrayView[Int32] {
+  self.codes
+}
+
+///|
+/// Number of entries in the shared value set.
+pub fn DictionaryColumn::dictionary_len(self : DictionaryColumn) -> Int32 {
+  self.dictionary.len()
+}
+
+///|
+/// The shared all-valid value set as a typed `ColumnData` buffer — the
+/// small buffer codes index (never the per-row expansion `data()` returns).
+pub fn DictionaryColumn::dictionary_data(self : DictionaryColumn) -> ColumnData {
+  self.dictionary.data()
+}
+
+///|
 fn DictionaryColumn::len(self : DictionaryColumn) -> Int32 {
   self.codes.length()
 }

@@ -92,7 +92,7 @@ pub fn DataFrame::group_by(
   // Partition the rows by the key columns with the columnar row table: the
   // first-appearance group ids stay on the table, and the SoA group chains
   // describe each group's ascending rows without per-group arrays.
-  let table = @rowhash.RowTable::build(key_columns, n)
+  let table = @rowhash.RowTable::build_for_grouping(key_columns, n)
   let groups = table.group_index()
   { source: self, key_columns, table, groups, }
 }

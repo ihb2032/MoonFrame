@@ -18,5 +18,7 @@ options(
   targets: {
     "group_simd.mbt": [ "wasm", "native" ],
     "group_scalar.mbt": [ "wasm-gc", "js" ],
+    "bloom_64.mbt": [ "not", "js" ],
+    "bloom_js.mbt": [ "js" ],
   },
 )

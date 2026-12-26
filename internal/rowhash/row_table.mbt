@@ -27,6 +27,14 @@ pub struct RowTable {
   priv slot_rep : FixedArray[Int32]
   priv dict_direct : FixedArray[Int32]
   priv dict_null_gid : Int32
+  /// Cache-line blocked Bloom filter over the table's combined row hashes
+  /// (`bloom.length() == 0` on direct/dictionary tables, which skip it).
+  priv bloom : FixedArray[BloomWord]
+  priv bloom_block_mask : Int32
+  priv bloom_block_shift : Int32
+  priv has_i64_range : Bool
+  priv min_i64 : Int64
+  priv max_i64 : Int64
 }
 
 ///|
@@ -136,6 +144,12 @@ fn build_perfect(keys : ArrayView[@series.Series], n : Int32) -> RowTable? {
     slot_rep: FixedArray::make(0, 0),
     dict_direct: FixedArray::make(0, -1),
     dict_null_gid: -1,
+    bloom: bloom_words_new(0),
+    bloom_block_mask: 0,
+    bloom_block_shift: 0,
+    has_i64_range: false,
+    min_i64: 0L,
+    max_i64: 0L,
   })
 }
 
@@ -151,6 +165,8 @@ fn build_swiss(keys : ArrayView[@series.Series], n : Int32) -> RowTable {
   let groups = capacity / 16
   let group_mask = groups - 1
   let hashes = row_hashes(keys, n)
+  let (bloom, bloom_block_mask, bloom_block_shift) = bloom_build(hashes, n)
+  let (has_i64_range, min_i64, max_i64) = i64_range_of(keys, n)
   let mut ng = 0
   for i in 0..<n {
     let h = hashes.unsafe_get(i)
@@ -201,6 +217,12 @@ fn build_swiss(keys : ArrayView[@series.Series], n : Int32) -> RowTable {
     slot_rep,
     dict_direct: FixedArray::make(0, -1),
     dict_null_gid: -1,
+    bloom,
+    bloom_block_mask,
+    bloom_block_shift,
+    has_i64_range,
+    min_i64,
+    max_i64,
   }
 }
 
@@ -263,6 +285,12 @@ fn build_dictionary_grouping(
     slot_rep: FixedArray::make(0, 0),
     dict_direct: direct,
     dict_null_gid: null_gid,
+    bloom: bloom_words_new(0),
+    bloom_block_mask: 0,
+    bloom_block_shift: 0,
+    has_i64_range: false,
+    min_i64: 0L,
+    max_i64: 0L,
   })
 }
 
@@ -445,6 +473,49 @@ fn RowTable::probe_dict_direct(
 }
 
 ///|
+/// Dynamic probe filter check: reject a probe row before the SwissTable
+/// probe when the table's `I64` range excludes its key value, or when the
+/// cache-line blocked Bloom filter finds the row hash absent. Direct and
+/// dictionary tables carry no filter (`bloom.length() == 0`) and allow
+/// every probe. A filter rejection is final: the Bloom is built from the
+/// same hashes `probe` uses and the range covers every valid build cell.
+fn RowTable::dynamic_filter_allows(
+  self : RowTable,
+  keys : ArrayView[@series.Series],
+  row : Int32,
+  hash : UInt64,
+) -> Bool {
+  if self.bloom.length() == 0 {
+    return true
+  }
+  if self.has_i64_range && keys.length() == 1 {
+    let storage = keys[0].storage()
+    if @buffer.Bitmap::is_valid_total(storage.validity(), row) {
+      match storage.data() {
+        @column.ColumnData::I64(a) => {
+          let v = a.unsafe_get(row)
+          if v < self.min_i64 || v > self.max_i64 {
+            return false
+          }
+        }
+        @column.ColumnData::F64(_)
+        | @column.ColumnData::Bool(_)
+        | @column.ColumnData::Utf8(_)
+        | @column.ColumnData::Dec(_)
+        | @column.ColumnData::List(_)
+        | @column.ColumnData::Struct(_) => ()
+      }
+    }
+  }
+  bloom_maybe_contains(
+    hash,
+    self.bloom,
+    self.bloom_block_mask,
+    self.bloom_block_shift,
+  )
+}
+
+///|
 /// Look up one row of a probe frame with the table's key schema, returning
 /// its group id or `-1` when absent. The probe row's hash is computed here;
 /// `probe_with_hash` takes a batched hash for join probes.
@@ -478,5 +549,93 @@ pub fn RowTable::probe_with_hash(
   if self.direct.length() > 0 {
     return self.probe_direct(keys, row)
   }
+  self.probe_swiss(keys, row, hash)
+}
+
+///|
+/// Whether the table carries the dynamic probe filter (the cache-line
+/// blocked Bloom filter built on the general SwissTable path). Direct
+/// perfect-hash and dictionary grouping tables answer `false`.
+pub fn RowTable::has_dynamic_filter(self : RowTable) -> Bool {
+  self.bloom.length() > 0
+}
+
+///|
+/// Filter a whole probe side against the table's dynamic filter in one
+/// columnar pass: `allowed[i]` is true when probe row `i` has no null key
+/// cell and passes the table's `[min, max]` range and Bloom filter, using
+/// the caller's precomputed `hashes` (`row_hashes` of the probe keys). The
+/// join then probes the table only for allowed rows with the same hash —
+/// a row rejected here could not match under the join's null rule or the
+/// table's stored keys. When the table carries no filter every non-null
+/// probe row is allowed.
+pub fn RowTable::filter_probe_rows(
+  self : RowTable,
+  keys : ArrayView[@series.Series],
+  nrows : Int32,
+  hashes : FixedArray[UInt64],
+) -> FixedArray[Bool] {
+  let n = if nrows < 0 { 0 } else { nrows }
+  let allowed = FixedArray::make(n, false)
+  if self.bloom.length() == 0 {
+    for i in 0..<n {
+      if !row_has_null(keys, i) {
+        allowed.unsafe_set(i, true)
+      }
+    }
+    return allowed
+  }
+  if self.has_i64_range && keys.length() == 1 {
+    let storage = keys[0].storage()
+    if !(storage is @column.ColumnStorage::Dictionary(_)) {
+      match storage.data() {
+        @column.ColumnData::I64(a) => {
+          let validity = storage.validity()
+          for i in 0..<n {
+            if @buffer.Bitmap::is_valid_total(validity, i) {
+              let v = a.unsafe_get(i)
+              if v >= self.min_i64 &&
+                v <= self.max_i64 &&
+                bloom_maybe_contains(
+                  hashes.unsafe_get(i),
+                  self.bloom,
+                  self.bloom_block_mask,
+                  self.bloom_block_shift,
+                ) {
+                allowed.unsafe_set(i, true)
+              }
+            }
+          }
+          return allowed
+        }
+        @column.ColumnData::F64(_)
+        | @column.ColumnData::Bool(_)
+        | @column.ColumnData::Utf8(_)
+        | @column.ColumnData::Dec(_)
+        | @column.ColumnData::List(_)
+        | @column.ColumnData::Struct(_) => ()
+      }
+    }
+  }
+  for i in 0..<n {
+    if !row_has_null(keys, i) &&
+      self.dynamic_filter_allows(keys, i, hashes.unsafe_get(i)) {
+      allowed.unsafe_set(i, true)
+    }
+  }
+  allowed
+}
+
+///|
+/// Probe a table row after `filter_probe_rows` admitted it, reusing the
+/// precomputed row hash so the hash is not computed twice. Only the
+/// general SwissTable path carries a filter, so this is the SwissTable
+/// probe without the filter re-check.
+pub fn RowTable::probe_prefiltered(
+  self : RowTable,
+  keys : ArrayView[@series.Series],
+  row : Int32,
+  hash : UInt64,
+) -> Int32 {
   self.probe_swiss(keys, row, hash)
 }

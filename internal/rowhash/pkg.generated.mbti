@@ -33,10 +33,13 @@ pub struct RowTable {
 }
 pub fn RowTable::build(ArrayView[@series.Series], Int32) -> Self
 pub fn RowTable::build_for_grouping(ArrayView[@series.Series], Int32) -> Self
+pub fn RowTable::filter_probe_rows(Self, ArrayView[@series.Series], Int32, FixedArray[UInt64]) -> FixedArray[Bool]
 pub fn RowTable::group_index(Self) -> GroupIndex
 pub fn RowTable::group_of_rows(Self) -> ArrayView[Int32]
+pub fn RowTable::has_dynamic_filter(Self) -> Bool
 pub fn RowTable::ngroups(Self) -> Int32
 pub fn RowTable::probe(Self, ArrayView[@series.Series], Int32) -> Int32
+pub fn RowTable::probe_prefiltered(Self, ArrayView[@series.Series], Int32, UInt64) -> Int32
 pub fn RowTable::probe_with_hash(Self, ArrayView[@series.Series], Int32, UInt64) -> Int32
 pub fn RowTable::representative(Self, Int32) -> Int32
 

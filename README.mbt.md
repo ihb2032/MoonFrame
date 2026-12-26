@@ -462,7 +462,7 @@ tests: a cross-package call is not counted by `moon coverage analyze`
 types/      value types, errors (DataError), schemas
 internal/buffer/   the raw buffer primitives — the Arrow validity bitmap and the UTF-8 (bytes + offsets) string buffer every columnar layout flattens from
 internal/scan/     the scan-driver seam — what one readable source (CSV, NDJSON, JSON, Parquet, Arrow IPC, ORC, SQL) implements so the lazy engine executes, narrows, and renders it format-agnostically
-internal/column/   Arrow-style storage — validity bitmap + Builtin/Numeric backends; wrapped by Series and read by internal/kernel (which packages may name it is enforced by check_layering.sh)
+internal/column/   Arrow-style storage — validity bitmap + Builtin/Numeric/Constant/Dictionary backends; wrapped by Series and read by internal/kernel plus the parquet and quote-free CSV column builds (which packages may name it is enforced by check_layering.sh)
 internal/rowhash/  the columnar row-key engine — open-addressed row table over raw column buffers, canonical cell hashing / equality and SoA group member chains; consumed by group_by and join
 internal/kernel/   the vectorized expression kernels — Series broadcasting, arithmetic / logic / comparison / string ops, ternary, map, and the dtype inference behind a computed column; called by frame's evaluator
 internal/text/     shared text primitives — lexicographic compare, debug escaping, decimal and plain-float literal parsing, Unicode case / whitespace mapping, WTF-8 / surrogate and UTF-8 / UTF-16 error-offset helpers, and JSON error / nesting helpers
@@ -488,7 +488,7 @@ internal/lance/    the native Lance dataset reader — the manifest of the curre
 series/     Series + column-level stats + the shared reduction / rebuild / key-cell kernels
 expr/       opaque Expr handle — constructors, operators, when/then/otherwise builders, to_string rendering
 frame/      DataFrame + the operators (usually one per file) + group_by + join + the expression evaluator (with_columns / select / filter / agg) + to_markdown / to_html / to_latex + the deferred query plan (LazyFrame builders, collect / collect_batches / explain, slice + predicate + projection pushdown and rewrite rules)
-io/         CSV (NyaCSV-backed), fixed-width, JSON, NDJSON, Parquet, Arrow IPC, Avro, Excel (.xlsx read / write, .xlsm / .ods / .xls read), Stata read / write, XML read / write, HTML read, SAS transport read / write, SAS data-set read, SPSS read, ORC read / scan, Iceberg read, Delta Lake read, HDF5 read, Lance read + SQL over the moondb contract (read, write, scan) + their options types + the lazy scan sources (scan_csv / scan_ndjson / scan_json / scan_parquet / scan_ipc / scan_orc / scan_sql) and sinks (sink_csv / sink_json / sink_ndjson / sink_parquet / sink_ipc + PartitionBy)
+io/         CSV (NyaCSV-backed with a quote-free byte fast path), fixed-width, JSON, NDJSON, Parquet, Arrow IPC, Avro, Excel (.xlsx read / write, .xlsm / .ods / .xls read), Stata read / write, XML read / write, HTML read, SAS transport read / write, SAS data-set read, SPSS read, ORC read / scan, Iceberg read, Delta Lake read, HDF5 read, Lance read + SQL over the moondb contract (read, write, scan) + their options types + the lazy scan sources (scan_csv / scan_ndjson / scan_json / scan_parquet / scan_ipc / scan_orc / scan_sql) and sinks (sink_csv / sink_json / sink_ndjson / sink_parquet / sink_ipc + PartitionBy)
 chart/      Vega-Lite v6 typed mirror — the plot(df) fluent chain over plain column names, ChartSpec mark-named builders over VegaChannel (field / constant / datum), the Chart composition layer, the guide trees (scale / axis / legend / header / projection / title), transforms, parameters, and the VegaConfig theme, format_vega_lite / write_vega_lite, a golden corpus schema-walked in CI (shares io's JSON cell conventions)
 moonframe.mbt   the root package — facade over the public API (fluent-chain intermediates stay in their sub-packages)
 ```
@@ -508,7 +508,9 @@ Two different relations are stacked there, and it helps to keep them apart:
 `internal/kernel` **depends on** `series` (it takes columns and hands columns
 back), while being its **peer in storage access** — both may name the physical
 column, because a vectorized pass needs the representation to keep the numeric
-fast paths, and the parquet codec's column build names it for the same reason.
+fast paths, and the parquet codec and quote-free CSV fast path name it for the
+same reason — writing typed buffers through `ColumnBuilder` and wrapping them
+as series.
 So a new vectorized operator goes in `internal/kernel` — where
 naming the physical column is the point — a new column-level primitive goes in
 `series`, and `frame` reads a column only through `Series`. `frame`'s

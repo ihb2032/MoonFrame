@@ -16,6 +16,7 @@ import {
   "ihb2032/MoonFrame/internal/hdf5",
   "ihb2032/MoonFrame/internal/lance",
   "ihb2032/MoonFrame/internal/numeric",
+  "ihb2032/MoonFrame/internal/column",
   "ihb2032/MoonFrame/frame",
   "ihb2032/MoonFrame/internal/text",
   "ihb2032/MoonFrame/series",
@@ -32,6 +33,7 @@ import {
   "Milky2018/xml",
   "moonbitlang/core/json",
   "moonbitlang/x/fs",
+  "ihb2032/tervyx/memscan",
 }
 
 import {

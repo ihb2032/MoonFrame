@@ -94,3 +94,64 @@ test "is_finite_decimal_literal: digits on one side of the point are enough" {
   assert_eq(is_finite_decimal_literal("1."), true)
   assert_eq(is_finite_decimal_literal("."), false)
 }
+
+///|
+/// Byte views of ASCII strings for the byte-parser differential cases.
+fn parse_test_view(s : String) -> BytesView {
+  @utf8.encode(s).exact_view()
+}
+
+///|
+test "byte-view integer parser agrees with the text parser on every shape" {
+  let tokens = [
+    "", "+", "-", "0", "42", "-7", "+7", "-0", "9223372036854775807", "-9223372036854775808",
+    "9223372036854775808", "-9223372036854775809", "12a", " 42", "42 ", "1_000",
+    "0xFF", "++1", "--1", "+-1", "123456789012345678901234567890",
+  ]
+  for token in tokens {
+    assert_eq(
+      parse_decimal_int_bytes_opt(parse_test_view(token)),
+      parse_decimal_int_opt(token),
+    )
+  }
+}
+
+///|
+test "byte-view float parser agrees with the text parser on every shape" {
+  let tokens = [
+    "", "0", "1.5", "-1.5", "+1.5", ".5", "1.", "1e5", "1e-3", "1E+3", "1e", "1e+",
+    "1e-", "1e5x", "1e999", "-1e999", "+1e999", "nan", "NaN", "inf", "-inf", "infinity",
+    "-Infinity", "1_000", "abc", " 1.5", "1.5 ", "12345678901234567890.5", "1e23",
+    "1e-23", "-0.0", "0.0", "9007199254740993",
+  ]
+  for token in tokens {
+    let got = parse_plain_double_bytes_opt(parse_test_view(token))
+    let want = parse_plain_double_opt(token)
+    assert_eq(got is Some(_), want is Some(_))
+    match (got, want) {
+      (Some(a), Some(b)) => assert_true(a == b || (a.is_nan() && b.is_nan()))
+      (None, None) => ()
+      _ => fail("byte and text float parsers disagreed on \\\"\{token}\\\"")
+    }
+  }
+}
+
+///|
+test "byte-view bool parser agrees with the CSV text probe" {
+  let tokens = [
+    "true", "TRUE", "True", "tRuE", "TrUe", "false", "FALSE", "False", "falsE", "tru",
+    "truee", "", " true", "true ", "0", "1", "trué",
+  ]
+  for token in tokens {
+    // The text twin is the CSV probe (`equal_ignore_ascii_case` on the two
+    // literals).
+    let want = if token.equal_ignore_ascii_case("true") {
+      Some(true)
+    } else if token.equal_ignore_ascii_case("false") {
+      Some(false)
+    } else {
+      None
+    }
+    assert_eq(parse_bool_bytes_opt(parse_test_view(token)), want)
+  }
+}

@@ -80,6 +80,7 @@ internal/xport -> series
 internal/xport -> types
 io -> frame
 io -> internal/avro
+io -> internal/column
 io -> internal/delta
 io -> internal/fwf
 io -> internal/hdf5

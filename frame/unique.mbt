@@ -76,7 +76,7 @@ pub fn DataFrame::unique(
   // Partition the rows by the key columns with the columnar row table: each
   // row's group id is assigned on first appearance, so the kept rows follow
   // from the group membership without a per-row key array.
-  let table = @rowhash.RowTable::build(key_cols, n)
+  let table = @rowhash.RowTable::build_for_grouping(key_cols, n)
   let ng = table.ngroups()
   let group_of = table.group_of_rows()
   let kept : Array[Int32] = []
@@ -153,7 +153,7 @@ fn DataFrame::duplication_mask(
   want_duplicated : Bool,
 ) -> Series {
   let n = self.nrows()
-  let table = @rowhash.RowTable::build(self.columns, n)
+  let table = @rowhash.RowTable::build_for_grouping(self.columns, n)
   let ng = table.ngroups()
   let group_of = table.group_of_rows()
   let counts = FixedArray::make(ng, 0)

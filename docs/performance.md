@@ -94,6 +94,14 @@ dictionary instead of `n` copied values.
   refused at finish so materialisation stays total.
 - **Zero-copy views.** `slice` shares the code and validity windows and the
   dictionary; `take` gathers codes and validity only, never copying value bytes.
+- **Zero-hash grouping and dictionary-domain sort.** A single `Dictionary`
+  key in `group_by` / `unique` / duplicate masks groups directly by `code` —
+  no per-row hash or probe, with null rows sharing one group; the row table's
+  hash pass hashes the small value set once and looks each row's hash up by
+  code, and canonical row equality reads dictionary entries at codes. Sorting
+  sorts the small value set once into a dense ascending rank per code, then
+  radix-sorts row ranks (stable ties, descending and null placement match the
+  dense key). Hash joins still use the dictionary-aware SwissTable.
 - **Generic fallback.** Every unspecialised consumer reads `data()` (a dense
   canonical buffer with placeholders at null slots) and `validity()`; `cast`
   materialises first, `Series::to_scalars` / reductions / row gathers agree with

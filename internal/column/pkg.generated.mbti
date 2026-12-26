@@ -111,6 +111,9 @@ pub fn DictionaryBuilder::to_cells(Self) -> Array[@types.Scalar?]
 pub struct DictionaryColumn {
   // private fields
 }
+pub fn DictionaryColumn::codes(Self) -> ArrayView[Int32]
+pub fn DictionaryColumn::dictionary_data(Self) -> ColumnData
+pub fn DictionaryColumn::dictionary_len(Self) -> Int32
 pub fn DictionaryColumn::to_cells(Self) -> Array[@types.Scalar?]
 pub fn DictionaryColumn::to_repr(Self) -> @debug.Repr
 

@@ -27,23 +27,96 @@ pub fn Series::build_sort_key(
   // are `Builtin`.
   let valid = self.storage.validity()
   let storage = self.storage
-  match storage.data() {
-    @column.ColumnData::I64(a) => SortKey::Int(a, valid, descending, nulls_last)
-    @column.ColumnData::F64(a) =>
-      SortKey::Float(a, valid, descending, nulls_last)
-    @column.ColumnData::Bool(a) =>
-      SortKey::Bool(a, valid, descending, nulls_last)
-    @column.ColumnData::Utf8(a) =>
-      // The view-array stays zero-copy: comparisons run on the 16-byte
-      // cells (prefix first), never on a decoded String array.
-      SortKey::String(a, valid, descending, nulls_last)
-    @column.ColumnData::Dec(a) => SortKey::Dec(a, valid, descending, nulls_last)
-    // A nested column has no one typed buffer to compare out of: its key
-    // is the column's whole cells, ordered by the one total order the
-    // extremum reducers read too (`cmp_scalar_total`).
-    @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
-      SortKey::Nested(self.to_scalars(), valid, descending, nulls_last)
+  match storage {
+    @column.ColumnStorage::Dictionary(d) => {
+      let rank = dictionary_rank_of_codes(d)
+      SortKey::Dictionary(
+        d.codes(),
+        rank.exact_view(),
+        valid,
+        descending,
+        nulls_last,
+      )
+    }
+    @column.ColumnStorage::Builtin(_)
+    | @column.ColumnStorage::Numeric(_)
+    | @column.ColumnStorage::Constant(_) =>
+      match storage.data() {
+        @column.ColumnData::I64(a) =>
+          SortKey::Int(a, valid, descending, nulls_last)
+        @column.ColumnData::F64(a) =>
+          SortKey::Float(a, valid, descending, nulls_last)
+        @column.ColumnData::Bool(a) =>
+          SortKey::Bool(a, valid, descending, nulls_last)
+        @column.ColumnData::Utf8(a) =>
+          // The view-array stays zero-copy: comparisons run on the 16-byte
+          // cells (prefix first), never on a decoded String array.
+          SortKey::String(a, valid, descending, nulls_last)
+        @column.ColumnData::Dec(a) =>
+          SortKey::Dec(a, valid, descending, nulls_last)
+        // A nested column has no one typed buffer to compare out of: its key
+        // is the column's whole cells, ordered by the one total order the
+        // extremum reducers read too (`cmp_scalar_total`).
+        @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
+          SortKey::Nested(self.to_scalars(), valid, descending, nulls_last)
+      }
   }
+}
+
+///|
+#coverage.skip
+/// The `SortKey` over a dictionary's own value set (all valid, ascending).
+/// A dictionary value set is flat by construction; the nested arm only
+/// completes the match.
+fn dictionary_sort_key(
+  d : @column.DictionaryColumn,
+  valid : @buffer.Bitmap,
+) -> SortKey {
+  match d.dictionary_data() {
+    @column.ColumnData::I64(a) => SortKey::Int(a, valid, false, true)
+    @column.ColumnData::F64(a) => SortKey::Float(a, valid, false, true)
+    @column.ColumnData::Bool(a) => SortKey::Bool(a, valid, false, true)
+    @column.ColumnData::Utf8(a) => SortKey::String(a, valid, false, true)
+    @column.ColumnData::Dec(a) => SortKey::Dec(a, valid, false, true)
+    @column.ColumnData::List(_) | @column.ColumnData::Struct(_) => {
+      let empty : Array[@types.Scalar] = []
+      SortKey::Nested(empty, valid, false, true)
+    }
+  }
+}
+
+///|
+/// Sort the small value set once and invert the permutation into a dense
+/// ascending rank per code; equal dictionary values share a rank so rows of
+/// duplicate entries still tie and keep input order.
+fn dictionary_rank_of_codes(d : @column.DictionaryColumn) -> Array[Int32] {
+  let k = d.dictionary_len()
+  if k == 0 {
+    return []
+  }
+  let key = dictionary_sort_key(d, @buffer.Bitmap::all_valid(k))
+  let perm : Array[Int32] = match key {
+    Int(data, valid, _, _) => @order.sort_i64_indices(data, valid, false, true)
+    Float(data, valid, _, _) =>
+      @order.sort_f64_indices(data, valid, false, true)
+    Bool(data, valid, _, _) =>
+      @order.sort_bool_indices(data, valid, false, true)
+    String(_, _, _, _)
+    | Dec(_, _, _, _)
+    | Nested(_, _, _, _)
+    | Dictionary(_, _, _, _, _) =>
+      @order.stable_mergesort_indices(k, (i, j) => key.compare_one_key(i, j))
+  }
+  let rank = Array::make(k, 0)
+  let mut r = -1
+  for pos in 0..<k {
+    let code = perm[pos]
+    if pos == 0 || key.compare_one_key(perm[pos - 1], code) != 0 {
+      r = r + 1
+    }
+    rank.unsafe_set(code, r)
+  }
+  rank
 }
 
 // ── Internal: the resolved key and its comparator ─────────────────────
@@ -67,6 +140,9 @@ pub enum SortKey {
   String(@buffer.StringViewArray, @buffer.Bitmap, Bool, Bool)
   Dec(ArrayView[@types.Dec128], @buffer.Bitmap, Bool, Bool)
   Nested(Array[@types.Scalar], @buffer.Bitmap, Bool, Bool)
+  // Dictionary-backed key: row codes plus each code's dense ascending rank
+  // in the value set; comparisons order ranks, never expanded values.
+  Dictionary(ArrayView[Int32], ArrayView[Int32], @buffer.Bitmap, Bool, Bool)
 }
 
 ///|
@@ -137,6 +213,21 @@ fn SortKey::compare_one_key(self : SortKey, i : Int32, j : Int32) -> Int32 {
         data.cell_cmp(i, data, j)
       })
     }
+    Dictionary(codes, rank, valid, descending, nulls_last) => {
+      let mi = !@buffer.Bitmap::is_valid_total(valid, i)
+      let mj = !@buffer.Bitmap::is_valid_total(valid, j)
+      compare_with_missing(mi, mj, nulls_last, descending, fn() {
+        let a = rank[codes[i]]
+        let b = rank[codes[j]]
+        if a < b {
+          -1
+        } else if a > b {
+          1
+        } else {
+          0
+        }
+      })
+    }
     Nested(data, valid, descending, nulls_last) => {
       let mi = !@buffer.Bitmap::is_valid_total(valid, i)
       let mj = !@buffer.Bitmap::is_valid_total(valid, j)
@@ -194,6 +285,10 @@ pub fn sort_keys_permutation(keys : Array[SortKey], n : Int32) -> Array[Int32] {
         @order.sort_f64_indices(data, valid, descending, nulls_last)
       Bool(data, valid, descending, nulls_last) =>
         @order.sort_bool_indices(data, valid, descending, nulls_last)
+      Dictionary(codes, rank, valid, descending, nulls_last) =>
+        @order.sort_dictionary_indices(
+          codes, rank, valid, descending, nulls_last,
+        )
       String(_, _, _, _) | Dec(_, _, _, _) | Nested(_, _, _, _) =>
         @order.stable_mergesort_indices(n, (i, j) => {
           keys[0].compare_one_key(i, j)
@@ -355,7 +450,10 @@ pub fn sort_keys_top_k(
         return @order.stable_top_k_indices(n, k, (i, j) => {
           cmp_bool_top(data, valid, descending, nulls_last, i, j)
         })
-      String(_, _, _, _) | Dec(_, _, _, _) | Nested(_, _, _, _) => ()
+      String(_, _, _, _)
+      | Dec(_, _, _, _)
+      | Nested(_, _, _, _)
+      | Dictionary(_, _, _, _, _) => ()
     }
   }
   @order.stable_top_k_indices(n, k, (i, j) => {

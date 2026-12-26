@@ -32,6 +32,7 @@ pub struct RowTable {
   // private fields
 }
 pub fn RowTable::build(ArrayView[@series.Series], Int32) -> Self
+pub fn RowTable::build_for_grouping(ArrayView[@series.Series], Int32) -> Self
 pub fn RowTable::group_index(Self) -> GroupIndex
 pub fn RowTable::group_of_rows(Self) -> ArrayView[Int32]
 pub fn RowTable::ngroups(Self) -> Int32

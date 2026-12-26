@@ -25,6 +25,8 @@ pub struct RowTable {
   priv ctrl : FixedArray[Byte]
   priv slot_gid : FixedArray[Int32]
   priv slot_rep : FixedArray[Int32]
+  priv dict_direct : FixedArray[Int32]
+  priv dict_null_gid : Int32
 }
 
 ///|
@@ -76,6 +78,11 @@ fn build_perfect(keys : ArrayView[@series.Series], n : Int32) -> RowTable? {
     return None
   }
   let storage = keys[0].storage()
+  // A dictionary key stays unexpanded; the SwissTable hashes its value
+  // set instead of reading a dense I64 buffer.
+  if storage is @column.ColumnStorage::Dictionary(_) {
+    return None
+  }
   let data = match storage.data() {
     @column.ColumnData::I64(a) => a
     _ => return None
@@ -127,6 +134,8 @@ fn build_perfect(keys : ArrayView[@series.Series], n : Int32) -> RowTable? {
     ctrl: FixedArray::make(0, CTRL_EMPTY),
     slot_gid: FixedArray::make(0, 0),
     slot_rep: FixedArray::make(0, 0),
+    dict_direct: FixedArray::make(0, -1),
+    dict_null_gid: -1,
   })
 }
 
@@ -190,7 +199,71 @@ fn build_swiss(keys : ArrayView[@series.Series], n : Int32) -> RowTable {
     ctrl,
     slot_gid,
     slot_rep,
+    dict_direct: FixedArray::make(0, -1),
+    dict_null_gid: -1,
   }
+}
+
+///|
+/// Direct code-indexed grouping for a single `Dictionary` key column: each
+/// valid row's code indexes straight to its group id (no per-row hash or
+/// probe), and a null row shares one null group. Returns `None` for any
+/// other key shape.
+fn build_dictionary_grouping(
+  keys : ArrayView[@series.Series],
+  n : Int32,
+) -> RowTable? {
+  if n <= 0 || keys.length() != 1 {
+    return None
+  }
+  let d = match keys[0].storage() {
+    @column.ColumnStorage::Dictionary(d) => d
+    @column.ColumnStorage::Builtin(_)
+    | @column.ColumnStorage::Numeric(_)
+    | @column.ColumnStorage::Constant(_) => return None
+  }
+  let codes = d.codes()
+  let validity = keys[0].storage().validity()
+  let direct = FixedArray::make(d.dictionary_len(), -1)
+  let group_of = FixedArray::make(n, 0)
+  let group_rep = FixedArray::make(n, 0)
+  let mut ng = 0
+  let mut null_gid = -1
+  for i in 0..<n {
+    if @buffer.Bitmap::is_valid_total(validity, i) {
+      let code = codes.unsafe_get(i)
+      let existing = direct.unsafe_get(code)
+      if existing < 0 {
+        direct.unsafe_set(code, ng)
+        group_of.unsafe_set(i, ng)
+        group_rep.unsafe_set(ng, i)
+        ng = ng + 1
+      } else {
+        group_of.unsafe_set(i, existing)
+      }
+    } else if null_gid < 0 {
+      null_gid = ng
+      group_of.unsafe_set(i, ng)
+      group_rep.unsafe_set(ng, i)
+      ng = ng + 1
+    } else {
+      group_of.unsafe_set(i, null_gid)
+    }
+  }
+  Some({
+    keys: keys.to_owned(),
+    nrows: n,
+    ngroups: ng,
+    group_of,
+    group_rep,
+    direct: FixedArray::make(0, -1),
+    direct_min: 0L,
+    ctrl: FixedArray::make(0, CTRL_EMPTY),
+    slot_gid: FixedArray::make(0, 0),
+    slot_rep: FixedArray::make(0, 0),
+    dict_direct: direct,
+    dict_null_gid: null_gid,
+  })
 }
 
 ///|
@@ -205,6 +278,21 @@ pub fn RowTable::build(
   match build_perfect(keys, n) {
     Some(table) => table
     None => build_swiss(keys, n)
+  }
+}
+
+///|
+/// Partition rows for grouping / deduplication, taking the direct
+/// code-indexed path for a single `Dictionary` key column (the grouping
+/// callers never probe) and the general row table for every other shape.
+pub fn RowTable::build_for_grouping(
+  keys : ArrayView[@series.Series],
+  nrows : Int32,
+) -> RowTable {
+  let n = if nrows < 0 { 0 } else { nrows }
+  match build_dictionary_grouping(keys, n) {
+    Some(table) => table
+    None => RowTable::build(keys, n)
   }
 }
 
@@ -323,6 +411,40 @@ fn RowTable::probe_swiss(
 }
 
 ///|
+/// Look up one probe row in a dictionary grouping table: a null probe row
+/// answers the null group; a valid probe row scans the present codes and
+/// compares canonical values (a grouping table is never a join probe hot
+/// path, so this keeps the direct builder's probe contract without a value
+/// map). A probe of another key count/type answers `-1`.
+fn RowTable::probe_dict_direct(
+  self : RowTable,
+  keys : ArrayView[@series.Series],
+  row : Int32,
+) -> Int32 {
+  if keys.length() != 1 {
+    return -1
+  }
+  if !@buffer.Bitmap::is_valid_total(keys[0].storage().validity(), row) {
+    return self.dict_null_gid
+  }
+  let mut gid = -1
+  for code in 0..<self.dict_direct.length() {
+    let candidate = self.dict_direct.unsafe_get(code)
+    if candidate >= 0 &&
+      rows_equal(
+        self.keys.exact_view(),
+        self.group_rep.unsafe_get(candidate),
+        keys,
+        row,
+      ) {
+      gid = candidate
+      break
+    }
+  }
+  gid
+}
+
+///|
 /// Look up one row of a probe frame with the table's key schema, returning
 /// its group id or `-1` when absent. The probe row's hash is computed here;
 /// `probe_with_hash` takes a batched hash for join probes.
@@ -331,6 +453,9 @@ pub fn RowTable::probe(
   keys : ArrayView[@series.Series],
   row : Int32,
 ) -> Int32 {
+  if self.dict_direct.length() > 0 || self.dict_null_gid >= 0 {
+    return self.probe_dict_direct(keys, row)
+  }
   if self.direct.length() > 0 {
     return self.probe_direct(keys, row)
   }
@@ -347,6 +472,9 @@ pub fn RowTable::probe_with_hash(
   row : Int32,
   hash : UInt64,
 ) -> Int32 {
+  if self.dict_direct.length() > 0 || self.dict_null_gid >= 0 {
+    return self.probe_dict_direct(keys, row)
+  }
   if self.direct.length() > 0 {
     return self.probe_direct(keys, row)
   }

@@ -18,6 +18,8 @@ pub fn slice_start(Int32, Int32) -> Int32
 
 pub fn sort_bool_indices(ArrayView[Bool], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
 
+pub fn sort_dictionary_indices(ArrayView[Int32], ArrayView[Int32], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
+
 pub fn sort_f64_indices(ArrayView[Double], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
 
 pub fn sort_i64_indices(ArrayView[Int64], @buffer.Bitmap, Bool, Bool) -> Array[Int32]

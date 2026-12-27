@@ -121,6 +121,26 @@ dictionary instead of `n` copied values.
   materialises the accumulated prefix and falls back to dense cells, and the
   multi-group read concatenates dense cells as before.
 
+## Hash join dynamic probe filter
+
+A `RowTable` built on the general SwissTable path records two dynamic
+probe filters while hashing its rows: the `[min, max]` range of a single
+dense `I64` key column's valid cells (`Int`, `Date`, `Timestamp`,
+`Duration`) and a cache-line blocked Bloom filter over every build row's
+combined hash — 16 bits per key in power-of-two 512-bit blocks (64 bytes,
+one cache line), with three bit probes inside the chosen block. The block
+uses 64-bit words on `wasm` / `wasm-gc` / `native` and 32-bit `UInt32`
+words on `js`, keeping its arithmetic off `UInt64` BigInt calls. A join's
+probe side builds the filter once in a columnar pass: `row_hashes`
+computes every probe row's combined hash, `filter_probe_rows` admits a
+row only when it has no null key cell and passes the range and Bloom
+filters, and an admitted row probes the SwissTable through
+`probe_prefiltered` with that same hash; a rejected row never touches the
+table's control bytes or representative rows. A stored key always passes
+both filters (the Bloom is built from the same row hashes the probe
+computes, and the range covers the table's valid key cells). Direct
+perfect-hash tables and dictionary grouping tables carry no filter.
+
 ## Slicing
 
 `slice` / `head` / `tail` (and `DataFrame::slice`) are zero-copy views for

@@ -304,3 +304,27 @@ test "frame high-cardinality (>1M groups) @ 1M" (b : @bench.T) {
     b.keep(df.join(dim, JoinOptions::on([@expr.col("key")])) catch { _ => df })
   })
 }
+
+///|
+/// A miss-heavy inner join: the build side holds even keys and the probe
+/// side odd keys in the same numeric range, so every probe misses inside
+/// the build side's `[min, max]` and the dynamic Bloom filter answers the
+/// miss before the SwissTable probe.
+test "join selective miss filter @ 100k" (b : @bench.T) {
+  let n = 100000
+  let dim = DataFrame::DataFrame([
+    Series::from_ints("key", Array::makei(n, i => (i * 2).to_int64())),
+    Series::from_ints("rank", Array::makei(n, i => (i % 97).to_int64())),
+  ])
+  let probe = DataFrame::DataFrame([
+    Series::from_ints("key", Array::makei(n, i => (i * 2 + 1).to_int64())),
+    Series::from_ints("value", Array::makei(n, i => i.to_int64())),
+  ])
+  b.bench(name="join/inner/mismatched-keys/\{n}", () => {
+    b.keep(
+      probe.join(dim, JoinOptions::on([@expr.col("key")])) catch {
+        _ => probe
+      },
+    )
+  })
+}

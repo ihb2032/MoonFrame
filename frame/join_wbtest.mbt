@@ -27,13 +27,11 @@ test "join rejects options carrying both `on` and `left_on` / `right_on`" {
 ///|
 test "join probe reports a filtered row the table still lacks" {
   // A Bloom false positive would admit a row whose probe then misses the
-  // table; the filtered probe path answers false without filling the group.
+  // table; the batch probe answers `-1` for that row.
   let keys = Series::from_ints("k", [0L, 100000L])
   let table = @rowhash.RowTable::build([keys], 2)
-  let index = table.group_index()
   let probe = Series::from_ints("k", [50000L])
   let hashes = @rowhash.row_hashes([probe], 1)
   let filter = Some({ allowed: FixedArray::make(1, true), hashes, })
-  let buf : Array[Int32] = []
-  assert_false(probe_group_filtered(table, index, [probe], 0, buf, filter))
+  assert_eq(probe_side_gids(table, [probe], 1, filter)[0], -1)
 }

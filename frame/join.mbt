@@ -9,30 +9,6 @@
 // its helpers under the record contract `JoinOptions` owns.
 
 ///|
-/// Probe `row` of the key columns `keys` against a built row table and its
-/// group chains. A row with any null key cell matches nothing; a non-null
-/// row looks up its group with the row table's canonical equality and, when
-/// found, `buf` is filled with that group's ascending build rows. Returns
-/// whether a match exists.
-fn probe_group(
-  table : @rowhash.RowTable,
-  index : @rowhash.GroupIndex,
-  keys : ArrayView[@series.Series],
-  row : Int32,
-  buf : Array[Int32],
-) -> Bool {
-  if @rowhash.row_has_null(keys, row) {
-    return false
-  }
-  let gid = table.probe(keys, row)
-  if gid < 0 {
-    return false
-  }
-  fill_group_rows(index, gid, buf)
-  true
-}
-
-///|
 /// A probe side's batch dynamic-filter result: `allowed[i]` marks the rows
 /// that pass the null rule, the table's `[min, max]` range and its
 /// cache-line blocked Bloom filter; `hashes[i]` is the row's combined hash
@@ -45,9 +21,9 @@ priv struct ProbeFilter {
 ///|
 /// Prepare the batch dynamic filter for a join probe side: `None` when the
 /// table carries no filter (direct perfect-hash or dictionary grouping),
-/// so the ordinary per-row `probe_group` path runs; otherwise the columnar
-/// `row_hashes` pass plus `filter_probe_rows` rejects misses before any
-/// table probe.
+/// so every non-null probe row is looked up individually; otherwise the
+/// columnar `row_hashes` pass plus `filter_probe_rows` rejects misses before
+/// any table probe.
 fn prepare_probe_filter(
   table : @rowhash.RowTable,
   keys : ArrayView[@series.Series],
@@ -62,32 +38,30 @@ fn prepare_probe_filter(
 }
 
 ///|
-/// Probe one row through a prepared batch filter: an allowed row reuses
-/// the precomputed hash and skips the per-row null check (the filter
-/// already rejected null keys); a rejected row answers `false` without
-/// touching the table.
-fn probe_group_filtered(
+/// Probe every row of a join side and return its group id (`-1` when the
+/// row has a null key or finds no match). With a prepared dynamic filter
+/// the table probes the side in one batch: the filter already rejected
+/// null keys and misses, and the surviving rows reuse the batched hashes
+/// (a large table probes them bucket by bucket). Without the filter
+/// (direct perfect-hash or dictionary grouping) each non-null row is looked
+/// up individually.
+fn probe_side_gids(
   table : @rowhash.RowTable,
-  index : @rowhash.GroupIndex,
   keys : ArrayView[@series.Series],
-  row : Int32,
-  buf : Array[Int32],
+  nrows : Int32,
   filter : ProbeFilter?,
-) -> Bool {
+) -> FixedArray[Int32] {
   match filter {
-    None => probe_group(table, index, keys, row, buf)
-    Some(f) =>
-      if !f.allowed.unsafe_get(row) {
-        false
-      } else {
-        let gid = table.probe_prefiltered(keys, row, f.hashes.unsafe_get(row))
-        if gid < 0 {
-          false
-        } else {
-          fill_group_rows(index, gid, buf)
-          true
+    Some(f) => table.probe_filtered_rows(keys, nrows, f.hashes, f.allowed)
+    None => {
+      let gids = FixedArray::make(nrows, -1)
+      for i in 0..<nrows {
+        if !@rowhash.row_has_null(keys, i) {
+          gids.unsafe_set(i, table.probe(keys, i))
         }
       }
+      gids
+    }
   }
 }
 
@@ -258,13 +232,10 @@ fn DataFrame::plan_join_rows(
       let want_match = options.how is Semi
       let (left_keys, right_keys) = self.resolve_join_keys(other, options)
       let table = @rowhash.RowTable::build(right_keys, other.nrows())
-      let index = table.group_index()
       let filter = prepare_probe_filter(table, left_keys, self.nrows())
-      let buf : Array[Int32] = []
+      let gids = probe_side_gids(table, left_keys, self.nrows(), filter)
       for i in 0..<self.nrows() {
-        let matched = probe_group_filtered(
-          table, index, left_keys, i, buf, filter,
-        )
+        let matched = gids.unsafe_get(i) >= 0
         if matched == want_match {
           left_rows.push(i)
         }
@@ -299,9 +270,12 @@ fn DataFrame::plan_join_rows(
       let table = @rowhash.RowTable::build(left_keys, self.nrows())
       let index = table.group_index()
       let filter = prepare_probe_filter(table, right_keys, other.nrows())
+      let gids = probe_side_gids(table, right_keys, other.nrows(), filter)
       let buf : Array[Int32] = []
       for j in 0..<other.nrows() {
-        if probe_group_filtered(table, index, right_keys, j, buf, filter) {
+        let gid = gids.unsafe_get(j)
+        if gid >= 0 {
+          fill_group_rows(index, gid, buf)
           for i in buf {
             left_rows.push(i)
             right_rows.push(j)
@@ -325,12 +299,15 @@ fn DataFrame::plan_join_rows(
         let table = @rowhash.RowTable::build(left_keys, ln)
         let index = table.group_index()
         let filter = prepare_probe_filter(table, right_keys, rn)
+        let gids = probe_side_gids(table, right_keys, rn, filter)
         let buf : Array[Int32] = []
         let pair_left : Array[Int32] = []
         let pair_right : Array[Int32] = []
         let counts = FixedArray::make(ln, 0)
         for j in 0..<rn {
-          if probe_group_filtered(table, index, right_keys, j, buf, filter) {
+          let gid = gids.unsafe_get(j)
+          if gid >= 0 {
+            fill_group_rows(index, gid, buf)
             for i in buf {
               pair_left.push(i)
               pair_right.push(j)
@@ -365,6 +342,7 @@ fn DataFrame::plan_join_rows(
       let table = @rowhash.RowTable::build(right_keys, rn)
       let index = table.group_index()
       let filter = prepare_probe_filter(table, left_keys, ln)
+      let gids = probe_side_gids(table, left_keys, ln, filter)
       let keep_unmatched_left = options.how is Left || options.how is Outer
       let emit_unmatched_right = options.how is Outer
       let right_matched = if emit_unmatched_right {
@@ -374,7 +352,9 @@ fn DataFrame::plan_join_rows(
       }
       let buf : Array[Int32] = []
       for i in 0..<ln {
-        if probe_group_filtered(table, index, left_keys, i, buf, filter) {
+        let gid = gids.unsafe_get(i)
+        if gid >= 0 {
+          fill_group_rows(index, gid, buf)
           for j in buf {
             left_rows.push(i)
             right_rows.push(j)

@@ -9,6 +9,10 @@ import {
   "moonbitlang/core/simd",
 }
 
+import {
+  "moonbitlang/core/bench",
+} for "test"
+
 warnings = "-alert_experimental-unused_package"
 
 proof_enabled = true

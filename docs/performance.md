@@ -174,7 +174,9 @@ dictionary columns at the row’s code, nested columns through the recursive
 scalar key); scalar representative cells are materialised only when a new
 group appears, not for every row. Group ids keep first-appearance order
 across batches, and the final key output reads the stored representative
-cells once per group.
+cells once per group. A leading zero-row batch still initializes the runner
+from its schema-carrying columns, so a flow whose first micro-batches filter
+to nothing stays on the streaming path.
 
 ## Slicing
 

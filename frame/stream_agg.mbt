@@ -240,12 +240,13 @@ fn StreamRunner::finish(
 ///|
 /// Run a `StreamAgg` span: pull each input batch from `cursor`, fold it into
 /// the streaming runner, and answer the aggregated frame once at the drain.
-/// A zero-row batch before the first non-empty batch switches to the
-/// fallback path — the whole-frame reduction over every buffered batch —
-/// because an empty input's schema and error surface belong to the
-/// blocking path; a zero-row batch after streaming started contributes no
-/// rows and is skipped. A cursor that yields nothing runs the whole-frame
-/// reduction over the 0×0 assembled frame, matching the blocking path.
+/// A zero-row batch before the first non-empty batch still initializes the
+/// streaming runner from its schema-carrying columns when the plan and
+/// dtypes can stream; only a plan that cannot stream falls back to buffering
+/// the batches for the whole-frame reduction. A zero-row batch after
+/// streaming started contributes no rows and is skipped. A cursor that
+/// yields nothing runs the whole-frame reduction over the 0×0 assembled
+/// frame, matching the blocking path.
 fn run_stream_agg(
   cursor : @scan.BatchCursor,
   plan : StreamAggPlan,
@@ -264,11 +265,6 @@ fn run_stream_agg(
         let frame = DataFrame::from_parts(batch.columns(), batch.height())
         if fallback_mode {
           fallback.push(frame)
-        } else if frame.nrows() == 0 {
-          if runners.length() == 0 {
-            fallback_mode = true
-            fallback.push(frame)
-          }
         } else if runners.length() == 0 {
           match init_stream_runner(frame, plan) {
             Some(runner) => runners.push(runner)
@@ -277,7 +273,7 @@ fn run_stream_agg(
               fallback.push(frame)
             }
           }
-        } else {
+        } else if frame.nrows() > 0 {
           runners[0].feed(frame)
         }
       }

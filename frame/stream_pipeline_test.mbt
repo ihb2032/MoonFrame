@@ -149,6 +149,35 @@ test "streaming aggregate matches eager over multiple micro-batches" {
 }
 
 ///|
+test "empty first flow micro-batch keeps streaming aggregation" {
+  let n = 5000
+  let base = stream_frame(n)
+  let ids = @series.Series::from_ints("id", Array::makei(n, i => i.to_int64()))
+  let df = DataFrame::DataFrame([
+    ids,
+    base.get_column("g"),
+    base.get_column("v"),
+  ])
+  // The first 4096-row micro-batch is filtered away entirely; only the
+  // trailing batch carries rows, so the aggregation sees a zero-row first
+  // batch with the full schema and then a non-empty one.
+  let keep = @expr.col("id").gt(@expr.lit_int(4096L))
+  let keys = [@expr.col("g")]
+  let aggs = [
+    @expr.col("v").sum().with_alias("sum_v"),
+    @expr.col("v").count().with_alias("cnt"),
+  ]
+  let eager = df.filter(keep).group_by(keys).agg(aggs)
+  let out = LazyFrame::LazyFrame(df)
+    .filter(keep)
+    .group_by(keys)
+    .agg(aggs)
+    .collect()
+  assert_eq(out, eager)
+  assert_eq(out.check_invariants(), Ok(()))
+}
+
+///|
 test "streaming aggregate falls back to the source dtype on all-null cells" {
   let df = stream_frame(5000)
   let nulls : Array[Int64?] = Array::make(5000, None)

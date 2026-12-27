@@ -742,6 +742,35 @@ test "parse_csv_str: on_parse_error=Null downgrades an out-of-window misfit to n
 }
 
 ///|
+test "parse_csv_str: quoted misfits downgrade to null as Float and Bool" {
+  // Quoted cells take the general reader (not the quote-free byte fast
+  // path), so an out-of-window misfit in an inferred Float or Bool column
+  // reaches the typed column builder's Null arm as well.
+  let content =
+    #|"f","b"
+    #|"1.5","true"
+    #|"2.5","false"
+    #|"3.5","true"
+    #|"bad","maybe"
+    #|
+  let df = @io.parse_csv_str(
+    content,
+    options=@io.CsvReadOptions::CsvReadOptions(
+      infer_schema_rows=3,
+      on_parse_error=@io.OnParseError::Null,
+    ),
+  )
+  assert_eq(df.get_column("f").dtype(), @types.DataType::Float)
+  assert_eq(df.get_column("b").dtype(), @types.DataType::Bool)
+  assert_eq(df.item(0, "f"), @types.Scalar::Float(1.5))
+  assert_eq(df.item(3, "f"), @types.Scalar::Null)
+  assert_eq(df.item(0, "b"), @types.Scalar::Bool(true))
+  assert_eq(df.item(3, "b"), @types.Scalar::Null)
+  assert_eq(df.get_column("f").null_count(), 1)
+  assert_eq(df.get_column("b").null_count(), 1)
+}
+
+///|
 test "parse_csv_str: allow_nonfinite_floats gates nan / inf float inference" {
   // `nan` / `inf` are literals `@string.parse_double` accepts, so by
   // default a column of them infers Float (the non-finite cells become

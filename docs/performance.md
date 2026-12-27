@@ -333,6 +333,20 @@ columns straight into a preallocated `ColumnBuilder` from the cell parser —
 the intermediate option array is not built — while the `String` fallback
 still renders through the string option constructor.
 
+## Parquet row-group statistics
+
+The parquet writer emits per-column-chunk statistics in the footer for
+`Int`, `Date`, `Timestamp`, `Duration`, `Float` and `Bool` columns: the
+null count, and the minimum / maximum non-null value in the PLAIN
+little-endian bytes the format specifies (omitted for float columns carrying
+NaN or a signed zero, where bound ordering needs special handling, and for
+string / decimal / nested columns). The reader parses those fields back
+into typed bounds; `scan_parquet` asks the pushed-down predicate whether a
+row group may match and skips decoding the group outright when the bounds,
+null count and Boolean structure prove it cannot. Comparisons prune when the
+bound and the literal share one scalar kind; unsupported expressions, dtypes
+and absent statistics keep the group.
+
 ## JSON / CSV quote scanning
 
 The JSON nesting pre-scan (`json_nesting_violation`, `json_depth_within`) and

@@ -1,3 +1,4 @@
+expr | doc_hidden internal_engine | pub fn Expr::may_match_group_stats( self : Expr, stats : Array[(String, @types.Scalar?, @types.Scalar?, Int64?)], rows : Int64, ) -> Bool | used by: internal/scan
 expr | doc_hidden internal_engine | pub fn Expr::node(self : Expr) -> @ir.ExprNode | used by: frame
 expr | doc_hidden internal_engine | pub fn Expr::of_node(node : @ir.ExprNode) -> Expr | used by: frame
 expr | doc_hidden internal_engine | pub fn Expr::output_name(self : Expr) -> String | used by: frame

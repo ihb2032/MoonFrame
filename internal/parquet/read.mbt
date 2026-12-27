@@ -28,6 +28,25 @@ priv struct RawChunk {
   num_values : Int64
   pages_at : Int64
   compressed : Int64
+  stats_raw : RawStats?
+}
+
+///|
+/// The footer's raw column statistics before the chunk is paired with its
+/// schema row: the modern min / max value bytes and the null count.
+priv struct RawStats {
+  min_value : Bytes?
+  max_value : Bytes?
+  null_count : Int64?
+}
+
+///|
+/// One paired column's decoded statistics: the minimum and maximum non-null
+/// value (when the writer supplied usable ones) and the null count.
+priv struct ColumnStats {
+  min : @types.Scalar?
+  max : @types.Scalar?
+  null_count : Int64?
 }
 
 ///|
@@ -38,6 +57,7 @@ priv struct ColumnRead {
   chunk : RawChunk
   map : DtypeMap
   required : Bool
+  stats : ColumnStats?
 }
 
 ///|
@@ -254,11 +274,75 @@ fn pair_chunk(
     }
   }
   match paired {
-    Some((map, required)) => { chunk, map, required, }
+    Some((map, required)) => {
+      let stats = match chunk.stats_raw {
+        Some(raw) => decode_column_stats(map, raw)
+        None => None
+      }
+      { chunk, map, required, stats, }
+    }
     None =>
       raise @types.DataError::Unsupported(
         "parquet column \"\{chunk.name}\" carries a dtype MoonFrame cannot map",
       )
+  }
+}
+
+///|
+/// Decode one statistics value into the scalar its column map names.
+fn decode_stat_scalar(map : DtypeMap, value : Bytes) -> @types.Scalar? {
+  match map.physical {
+    Int64P =>
+      if value.length() == 8 {
+        Some(scalar_of_physical(map, le_i64(value, 0), 0.0))
+      } else {
+        None
+      }
+    Int32P =>
+      if value.length() == 4 {
+        Some(scalar_of_physical(map, le_i32(value, 0).to_int64(), 0.0))
+      } else {
+        None
+      }
+    DoubleP =>
+      if value.length() == 8 {
+        let v = le_f64(value, 0)
+        if v.is_nan() {
+          None
+        } else {
+          Some(scalar_of_physical(map, 0L, v))
+        }
+      } else {
+        None
+      }
+    Boolean =>
+      if value.length() == 1 {
+        Some(@types.Scalar::Bool(bool_bit(value, 0)))
+      } else {
+        None
+      }
+    ByteArrayP | FlbaP => None
+  }
+}
+
+///|
+/// Decode a chunk's raw statistics under its paired schema map. A value
+/// byte string whose physical shape does not decode is ignored rather than
+/// failing the read; a statistics record that yields no usable fact at all
+/// collapses to `None`.
+fn decode_column_stats(map : DtypeMap, raw : RawStats) -> ColumnStats? {
+  let min = match raw.min_value {
+    Some(bytes) => decode_stat_scalar(map, bytes)
+    None => None
+  }
+  let max = match raw.max_value {
+    Some(bytes) => decode_stat_scalar(map, bytes)
+    None => None
+  }
+  if min is None && max is None && raw.null_count is None {
+    None
+  } else {
+    Some({ min, max, null_count: raw.null_count, })
   }
 }
 
@@ -560,6 +644,7 @@ fn column_meta_read(r : ThriftReader, into : Array[RawChunk]) -> Bool {
   let mut data_page_offset = 0L
   let mut dictionary_page_offset = 0L
   let mut path = ""
+  let mut stats_raw : RawStats? = None
   let walked = walk_fields(r, (id, wire) => {
     match id {
       1 =>
@@ -628,6 +713,14 @@ fn column_meta_read(r : ThriftReader, into : Array[RawChunk]) -> Bool {
           }
           None => false
         }
+      12 =>
+        match statistics_read(r) {
+          Some(s) => {
+            stats_raw = Some(s)
+            true
+          }
+          None => false
+        }
       _ => r.skip(wire)
     }
   })
@@ -640,8 +733,61 @@ fn column_meta_read(r : ThriftReader, into : Array[RawChunk]) -> Bool {
   } else {
     data_page_offset
   }
-  into.push({ name: path, physical, codec, num_values, pages_at, compressed, })
+  into.push({
+    name: path,
+    physical,
+    codec,
+    num_values,
+    pages_at,
+    compressed,
+    stats_raw,
+  })
   true
+}
+
+///|
+/// One chunk's `Statistics` struct: the nullable min / max value bytes
+/// (fields 6 / 5) and null count (field 3). The deprecated min / max
+/// spellings are ignored in favour of the typed `min_value` / `max_value`
+/// fields; any other field is skipped by wire type.
+fn statistics_read(r : ThriftReader) -> RawStats? {
+  let mut min_value : Bytes? = None
+  let mut max_value : Bytes? = None
+  let mut null_count : Int64? = None
+  let ok = walk_fields(r, (id, wire) => {
+    match id {
+      3 =>
+        match r.zigzag_i64() {
+          Some(v) => {
+            null_count = Some(v)
+            true
+          }
+          None => false
+        }
+      5 =>
+        match r.binary() {
+          Some(b) => {
+            max_value = Some(b)
+            true
+          }
+          None => false
+        }
+      6 =>
+        match r.binary() {
+          Some(b) => {
+            min_value = Some(b)
+            true
+          }
+          None => false
+        }
+      _ => r.skip(wire)
+    }
+  })
+  if ok {
+    Some({ min_value, max_value, null_count, })
+  } else {
+    None
+  }
 }
 
 // ── the page walk ────────────────────────────────────────────────────

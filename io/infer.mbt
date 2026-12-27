@@ -122,7 +122,7 @@ fn check_override_columns(
 ///   the unparseable cells become null.
 ///
 /// Shared by `CsvReadOptions` and `JsonReadOptions` and
-/// consumed in `build_typed_column`'s parse-failure branch, so the three
+/// consumed by the typed column builders' parse-failure arms, so the three
 /// readers agree on the policy.
 #derive(Eq, Debug)
 pub(all) enum OnParseError {
@@ -278,46 +278,105 @@ fn parse_float_opt(s : String, allow_nonfinite : Bool) -> Double? {
 }
 
 ///|
-/// Materialise one typed column from an abstract cell source. `cell(i)`
-/// reads the raw cell, `is_null(c)` maps a null cell to `None`, `parse(c)`
-/// converts a non-null cell to `Some(value)` (or `None` when it doesn't fit
-/// the locked-in dtype), and `build` wraps the option array into a
-/// `Series`. Used for the parseable dtypes (`Int` / `Float` / `Bool`) and
-/// the temporal rider pins (`Date` / `Timestamp`); the `Decimal` pin's value
-/// reader runs through `build_decimal_pin_column` below, and the `String`
-/// fallback goes through the near-total `build_string_column` below (its
-/// `render` never fails, so it needs no `parse` / `err` / `on_parse_error`).
-///
-/// A non-null cell that `parse` rejects is handled per `on_parse_error`:
-/// `Raise` surfaces `err(i, c)` (the strict default, failing the read),
-/// `Null` downgrades it to a null cell so the read continues with the
-/// column's inferred dtype intact.
-fn[Cell, T] build_typed_column(
+/// Materialise an `I64`-backed column (`Int`, `Date`, `Timestamp`) from an
+/// abstract cell source straight into a preallocated column builder:
+/// `cell(i)` reads the raw cell, `is_null(c)` maps a null cell to a null
+/// slot, `parse(c)` converts a non-null cell to `Some(value)` (or `None`
+/// when it doesn't fit the locked-in dtype), and `err(i, c)` builds the
+/// located error. A non-null cell `parse` rejects follows
+/// `on_parse_error`: `Raise` surfaces `err(i, c)`, `Null` downgrades the
+/// cell to a null slot.
+fn[Cell] build_i64_column(
+  name : String,
+  dtype : @types.DataType,
+  n : Int32,
+  cell~ : (Int32) -> Cell,
+  is_null~ : (Cell) -> Bool,
+  parse~ : (Cell) -> Int64?,
+  err~ : (Int32, Cell) -> @types.DataError,
+  on_parse_error~ : OnParseError,
+) -> @series.Series raise @types.DataError {
+  let builder = @column.ColumnBuilder::new_i64(dtype, n)
+  for i in 0..<n {
+    let c = cell(i)
+    if is_null(c) {
+      @column.ColumnBuilder::push_i64(builder, 0L, false)
+    } else {
+      match parse(c) {
+        Some(x) => @column.ColumnBuilder::push_i64(builder, x, true)
+        None =>
+          match on_parse_error {
+            Raise => raise err(i, c)
+            Null => @column.ColumnBuilder::push_i64(builder, 0L, false)
+          }
+      }
+    }
+  }
+  @series.Series::from_builder(name, builder)
+}
+
+///|
+/// Materialise a `Float` column from an abstract cell source straight into
+/// a preallocated column builder, under the same cell / null / parse /
+/// error contract as `build_i64_column`.
+fn[Cell] build_f64_column(
   name : String,
   n : Int32,
   cell~ : (Int32) -> Cell,
   is_null~ : (Cell) -> Bool,
-  parse~ : (Cell) -> T?,
+  parse~ : (Cell) -> Double?,
   err~ : (Int32, Cell) -> @types.DataError,
   on_parse_error~ : OnParseError,
-  build~ : (String, Array[T?]) -> @series.Series,
 ) -> @series.Series raise @types.DataError {
-  let values : Array[T?] = Array::makei(n, i => {
+  let builder = @column.ColumnBuilder::new_f64(n)
+  for i in 0..<n {
     let c = cell(i)
     if is_null(c) {
-      None
+      @column.ColumnBuilder::push_f64(builder, 0.0, false)
     } else {
       match parse(c) {
-        Some(x) => Some(x)
+        Some(x) => @column.ColumnBuilder::push_f64(builder, x, true)
         None =>
           match on_parse_error {
             Raise => raise err(i, c)
-            Null => None
+            Null => @column.ColumnBuilder::push_f64(builder, 0.0, false)
           }
       }
     }
-  })
-  build(name, values)
+  }
+  @series.Series::from_builder(name, builder)
+}
+
+///|
+/// Materialise a `Bool` column from an abstract cell source straight into a
+/// preallocated column builder, under the same contract as
+/// `build_i64_column`.
+fn[Cell] build_bool_column(
+  name : String,
+  n : Int32,
+  cell~ : (Int32) -> Cell,
+  is_null~ : (Cell) -> Bool,
+  parse~ : (Cell) -> Bool?,
+  err~ : (Int32, Cell) -> @types.DataError,
+  on_parse_error~ : OnParseError,
+) -> @series.Series raise @types.DataError {
+  let builder = @column.ColumnBuilder::new_bool(n)
+  for i in 0..<n {
+    let c = cell(i)
+    if is_null(c) {
+      @column.ColumnBuilder::push_bool(builder, false, false)
+    } else {
+      match parse(c) {
+        Some(x) => @column.ColumnBuilder::push_bool(builder, x, true)
+        None =>
+          match on_parse_error {
+            Raise => raise err(i, c)
+            Null => @column.ColumnBuilder::push_bool(builder, false, false)
+          }
+      }
+    }
+  }
+  @series.Series::from_builder(name, builder)
 }
 
 ///|
@@ -352,10 +411,10 @@ fn[Cell] build_string_column(
 
 ///|
 /// The `InferredDtype` dispatch shared by the CSV and JSON readers: route
-/// the three parseable dtypes through `build_typed_column` (each with its
-/// own parser and a `locate`d error), the `String` fallback through the
-/// total `build_string_column`, and the rider pins through `build_typed_column`
-/// over the value-type layer's rider parsers — the riders' cell text comes
+/// the three parseable dtypes through the typed column builders (each with
+/// its own parser and a `locate`d error), the `String` fallback through the
+/// total `build_string_column`, and the rider pins through the typed column
+/// builders over the value-type layer's rider parsers — the riders' cell text comes
 /// from `rider_text`, the one reader difference between them: the CSV
 /// reader's cell *is* text, while a JSON pin reads a `String` value and
 /// nothing else (the riders have no JSON-native type, so text is the only
@@ -384,18 +443,18 @@ fn[Cell] build_inferred_column(
 ) -> @series.Series raise @types.DataError {
   match dtype {
     InferInt =>
-      build_typed_column(
+      build_i64_column(
         name,
+        @types.DataType::Int,
         n,
         cell~,
         is_null~,
         parse=parse_int,
         err=(i, c) => locate(@types.DataType::Int, i, c),
         on_parse_error~,
-        build=@series.Series::from_int_options,
       )
     InferFloat =>
-      build_typed_column(
+      build_f64_column(
         name,
         n,
         cell~,
@@ -403,10 +462,9 @@ fn[Cell] build_inferred_column(
         parse=parse_float,
         err=(i, c) => locate(@types.DataType::Float, i, c),
         on_parse_error~,
-        build=@series.Series::from_float_options,
       )
     InferBool =>
-      build_typed_column(
+      build_bool_column(
         name,
         n,
         cell~,
@@ -414,12 +472,12 @@ fn[Cell] build_inferred_column(
         parse=parse_bool,
         err=(i, c) => locate(@types.DataType::Bool, i, c),
         on_parse_error~,
-        build=@series.Series::from_bool_options,
       )
     InferString => build_string_column(name, n, cell, is_null, render)
     RiderDate =>
-      build_typed_column(
+      build_i64_column(
         name,
+        @types.DataType::Date,
         n,
         cell~,
         is_null~,
@@ -431,11 +489,11 @@ fn[Cell] build_inferred_column(
         },
         err=(i, c) => locate(@types.DataType::Date, i, c),
         on_parse_error~,
-        build=@series.Series::from_date_options,
       )
     RiderTimestamp =>
-      build_typed_column(
+      build_i64_column(
         name,
+        @types.DataType::Timestamp,
         n,
         cell~,
         is_null~,
@@ -447,7 +505,6 @@ fn[Cell] build_inferred_column(
         },
         err=(i, c) => locate(@types.DataType::Timestamp, i, c),
         on_parse_error~,
-        build=@series.Series::from_timestamp_options,
       )
     RiderDecimal =>
       build_decimal_pin_column(

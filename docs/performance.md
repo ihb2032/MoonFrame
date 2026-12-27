@@ -312,6 +312,11 @@ token matrix for numeric columns; string and rider cells decode from their
 slices. Any quote, CR, non-ASCII code unit or delimiter declines to the full
 NyaCSV quote-aware parser, and strict quoting, dtypes pins, inference windows,
 projection and pushed-down pruning keep the same semantics on both paths.
+The general typed-column construction shared by quoted CSV cells and the
+JSON / NDJSON readers writes `Int` / `Float` / `Bool` / `Date` / `Timestamp`
+columns straight into a preallocated `ColumnBuilder` from the cell parser —
+the intermediate option array is not built — while the `String` fallback
+still renders through the string option constructor.
 
 ## JSON / CSV quote scanning
 

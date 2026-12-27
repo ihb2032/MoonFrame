@@ -189,6 +189,26 @@ test "simplify_algebraic: identities and their guards" {
   assert_true(
     simplify_algebraic(@ir.ExprNode::Unary(@ir.UnOp::Not, col_a)) is None,
   )
+  // Negated equality comparisons invert to the complementary comparison.
+  let eq_node = @ir.ExprNode::Binary(@ir.BinOp::Eq, col_a, int_lit)
+  let ne_node = @ir.ExprNode::Binary(@ir.BinOp::Ne, col_a, int_lit)
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Unary(@ir.UnOp::Not, eq_node))
+    is Some(@ir.ExprNode::Binary(@ir.BinOp::Ne, l, r)) &&
+    physical_equal(l, col_a) &&
+    physical_equal(r, int_lit),
+  )
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Unary(@ir.UnOp::Not, ne_node))
+    is Some(@ir.ExprNode::Binary(@ir.BinOp::Eq, l, r)) &&
+    physical_equal(l, col_a) &&
+    physical_equal(r, int_lit),
+  )
+  // Ordering comparisons stay negated: IEEE NaN makes `!(a < b)` differ
+  // from `a >= b`.
+  assert_true(
+    simplify_algebraic(@ir.ExprNode::Unary(@ir.UnOp::Not, cmp)) is None,
+  )
   // And / Or neutral literals on either side, with and without the proof.
   assert_true(
     simplify_algebraic(@ir.ExprNode::Binary(@ir.BinOp::And, true_lit, cmp))

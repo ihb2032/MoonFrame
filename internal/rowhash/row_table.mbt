@@ -35,6 +35,12 @@ pub struct RowTable {
   priv has_i64_range : Bool
   priv min_i64 : Int64
   priv max_i64 : Int64
+  /// Radix-partition metadata: `part_mask == 0` on an unpartitioned table.
+  /// Otherwise `part_base[p]` is partition `p`'s slot offset in `ctrl` and
+  /// `part_group_mask[p]` its group mask (`-1` when the partition is empty).
+  priv part_mask : UInt64
+  priv part_base : FixedArray[Int32]
+  priv part_group_mask : FixedArray[Int32]
 }
 
 ///|
@@ -150,12 +156,19 @@ fn build_perfect(keys : ArrayView[@series.Series], n : Int32) -> RowTable? {
     has_i64_range: false,
     min_i64: 0L,
     max_i64: 0L,
+    part_mask: 0UL,
+    part_base: FixedArray::make(0, 0),
+    part_group_mask: FixedArray::make(0, -1),
   })
 }
 
 ///|
 /// Build the open-addressed SwissTable over the rows' combined hashes.
 fn build_swiss(keys : ArrayView[@series.Series], n : Int32) -> RowTable {
+  let hashes = row_hashes(keys, n)
+  if should_partition(n, hashes) {
+    return build_partitioned(keys, n, hashes)
+  }
   let capacity = next_capacity(n)
   let ctrl = FixedArray::make(capacity, CTRL_EMPTY)
   let slot_gid = FixedArray::make(capacity, -1)
@@ -164,7 +177,6 @@ fn build_swiss(keys : ArrayView[@series.Series], n : Int32) -> RowTable {
   let group_rep = FixedArray::make(n, 0)
   let groups = capacity / 16
   let group_mask = groups - 1
-  let hashes = row_hashes(keys, n)
   let (bloom, bloom_block_mask, bloom_block_shift) = bloom_build(hashes, n)
   let (has_i64_range, min_i64, max_i64) = i64_range_of(keys, n)
   let mut ng = 0
@@ -223,6 +235,9 @@ fn build_swiss(keys : ArrayView[@series.Series], n : Int32) -> RowTable {
     has_i64_range,
     min_i64,
     max_i64,
+    part_mask: 0UL,
+    part_base: FixedArray::make(0, 0),
+    part_group_mask: FixedArray::make(0, -1),
   }
 }
 
@@ -291,6 +306,9 @@ fn build_dictionary_grouping(
     has_i64_range: false,
     min_i64: 0L,
     max_i64: 0L,
+    part_mask: 0UL,
+    part_base: FixedArray::make(0, 0),
+    part_group_mask: FixedArray::make(0, -1),
   })
 }
 
@@ -401,6 +419,10 @@ fn RowTable::probe_swiss(
 ) -> Int32 {
   if keys.length() != self.keys.length() {
     return -1
+  }
+  if self.part_mask != 0UL {
+    let p = partition_of(hash, self.part_mask)
+    return self.probe_partition_segment(keys, row, hash, p)
   }
   let capacity = self.ctrl.length()
   let groups = capacity / 16
@@ -624,18 +646,4 @@ pub fn RowTable::filter_probe_rows(
     }
   }
   allowed
-}
-
-///|
-/// Probe a table row after `filter_probe_rows` admitted it, reusing the
-/// precomputed row hash so the hash is not computed twice. Only the
-/// general SwissTable path carries a filter, so this is the SwissTable
-/// probe without the filter re-check.
-pub fn RowTable::probe_prefiltered(
-  self : RowTable,
-  keys : ArrayView[@series.Series],
-  row : Int32,
-  hash : UInt64,
-) -> Int32 {
-  self.probe_swiss(keys, row, hash)
 }

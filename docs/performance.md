@@ -134,12 +134,34 @@ words on `js`, keeping its arithmetic off `UInt64` BigInt calls. A join's
 probe side builds the filter once in a columnar pass: `row_hashes`
 computes every probe row's combined hash, `filter_probe_rows` admits a
 row only when it has no null key cell and passes the range and Bloom
-filters, and an admitted row probes the SwissTable through
-`probe_prefiltered` with that same hash; a rejected row never touches the
+filters, and an admitted row is looked up through `probe_filtered_rows`
+with that same hash and allowed mask; a rejected row never touches the
 table's control bytes or representative rows. A stored key always passes
 both filters (the Bloom is built from the same row hashes the probe
 computes, and the range covers the table's valid key cells). Direct
 perfect-hash tables and dictionary grouping tables carry no filter.
+
+## Radix-partitioned row tables
+
+A general (`SwissTable`) `RowTable` whose row count reaches `262144` and
+whose combined row hashes sample as almost all distinct (`63/64` of a
+4096-row sample, with mixed sample positions so periodic row keys cannot
+alias) is built in cache-sized radix partitions: rows and their hashes are
+stably scattered by high hash bits into a power-of-two bucket count
+targeting about 1024 rows per bucket, each bucket builds its own small
+control-byte and slot segment, and the local group ids are renumbered into
+first-appearance order by scanning rows at their representative rows and
+rewriting every segment slot and per-row group id. Grouping, grouping
+order, representatives, and per-row probes are identical to the
+unpartitioned table; only memory locality changes. Large low-cardinality
+tables stay on the single-table path.
+
+The batch filtered probe (`probe_filtered_rows`) used by joins looks up an
+unpartitioned table's allowed rows directly; on a partitioned table it
+stably scatters the allowed probe rows into the same bucket count and
+probes each bucket's segment in turn, writing each row's group id back by
+its original row index. The segment working set stays in cache while the
+probe turns into sequential per-bucket passes over the build table.
 
 ## Slicing
 

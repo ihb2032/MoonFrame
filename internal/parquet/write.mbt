@@ -33,6 +33,17 @@ priv struct WrittenGroup {
   compressed : Array[Int64]
   uncompressed : Array[Int64]
   rows : Int64
+  stats : Array[WrittenColumnStats?]
+}
+
+///|
+/// One column chunk's encoded statistics: the little-endian PLAIN bytes of
+/// the minimum and maximum non-null value (absent when no bound is written)
+/// and the count of null cells.
+priv struct WrittenColumnStats {
+  min : Bytes?
+  max : Bytes?
+  null_count : Int64
 }
 
 ///|
@@ -173,6 +184,7 @@ pub fn ParquetSink::push_frameless(
     compressed: [],
     uncompressed: [],
     rows: rows.to_int64(),
+    stats: [],
   })
   self.total_rows = self.total_rows + rows.to_int64()
 }
@@ -407,12 +419,11 @@ fn ParquetSink::land_groups(
     let offsets : Array[Int64] = []
     let compressed : Array[Int64] = []
     let uncompressed : Array[Int64] = []
+    let stats : Array[WrittenColumnStats?] = []
     for i in 0..<columns.length() {
-      let (page, plain) = encode_data_page(
-        columns[i].slice_series(g0, g1 - g0),
-        self.maps[i],
-        self.codec,
-      )
+      let slice = columns[i].slice_series(g0, g1 - g0)
+      stats.push(column_group_stats(slice, self.maps[i]))
+      let (page, plain) = encode_data_page(slice, self.maps[i], self.codec)
       offsets.push(self.out.length().to_int64())
       for b in page {
         self.out.push(b)
@@ -425,6 +436,7 @@ fn ParquetSink::land_groups(
       compressed,
       uncompressed,
       rows: (g1 - g0).to_int64(),
+      stats,
     })
     self.total_rows = self.total_rows + (g1 - g0).to_int64()
   }
@@ -445,6 +457,7 @@ pub fn ParquetSink::finish(self : ParquetSink) -> Bytes {
       compressed: [],
       uncompressed: [],
       rows: 0L,
+      stats: [],
     })
   }
   let footer = write_footer(
@@ -630,6 +643,142 @@ fn encode_plain_value(
 }
 
 ///|
+/// Little-endian bytes of the low `width` bytes of `value` — the PLAIN
+/// statistics encoding for INT32 / INT64 / FLOAT / DOUBLE values.
+fn stat_le_bytes(value : Int64, width : Int32) -> Bytes {
+  Bytes::makei(width, i => ((value >> (i * 8)) & 0xFFL).to_byte())
+}
+
+///|
+/// Compute one column chunk's statistics for a row-group slice: min / max
+/// over the non-null cells for the numeric and boolean dtypes the reader
+/// decodes statistics for, plus the null count. String, decimal and nested
+/// columns (and float columns carrying NaN or a signed zero, whose bound
+/// ordering would need special handling) write no bounds; an all-null
+/// column writes only the null count.
+fn column_group_stats(
+  column : @series.Series,
+  map : DtypeMap,
+) -> WrittenColumnStats? {
+  let kind = if map.dtype is @types.DataType::Int ||
+    map.dtype is @types.DataType::Date ||
+    map.dtype is @types.DataType::Timestamp ||
+    map.dtype is @types.DataType::Duration {
+    1
+  } else if map.dtype is @types.DataType::Float {
+    2
+  } else if map.dtype is @types.DataType::Bool {
+    3
+  } else {
+    return None
+  }
+  let mut nulls = 0L
+  let mut seen = 0L
+  let mut min_i = 0L
+  let mut max_i = 0L
+  let mut min_f = 0.0
+  let mut max_f = 0.0
+  let mut float_bounds = true
+  let mut min_b = false
+  let mut max_b = false
+  for cell in column.to_scalars() {
+    match cell {
+      @types.Scalar::Null => nulls = nulls + 1
+      @types.Scalar::Int(v)
+      | @types.Scalar::Date(v)
+      | @types.Scalar::Timestamp(v)
+      | @types.Scalar::Duration(v) =>
+        if kind == 1 {
+          if seen == 0L {
+            min_i = v
+            max_i = v
+          } else {
+            if v < min_i {
+              min_i = v
+            }
+            if v > max_i {
+              max_i = v
+            }
+          }
+          seen = seen + 1
+        } else {
+          return None
+        }
+      @types.Scalar::Float(v) =>
+        if kind == 2 {
+          if v.is_nan() || v == 0.0 {
+            float_bounds = false
+          }
+          if seen == 0L {
+            min_f = v
+            max_f = v
+          } else {
+            if v < min_f {
+              min_f = v
+            }
+            if v > max_f {
+              max_f = v
+            }
+          }
+          seen = seen + 1
+        } else {
+          return None
+        }
+      @types.Scalar::Bool(v) =>
+        if kind == 3 {
+          if seen == 0L {
+            min_b = v
+            max_b = v
+          } else {
+            min_b = min_b && v
+            max_b = max_b || v
+          }
+          seen = seen + 1
+        } else {
+          return None
+        }
+      @types.Scalar::String(_)
+      | @types.Scalar::Decimal(_)
+      | @types.Scalar::List(_)
+      | @types.Scalar::Struct(_) => return None
+    }
+  }
+  if kind == 1 {
+    if seen == 0L {
+      return Some({ min: None, max: None, null_count: nulls, })
+    }
+    let width = if map.physical is Int32P { 4 } else { 8 }
+    Some({
+      min: Some(stat_le_bytes(min_i, width)),
+      max: Some(stat_le_bytes(max_i, width)),
+      null_count: nulls,
+    })
+  } else if kind == 2 {
+    if seen == 0L || !float_bounds {
+      Some({ min: None, max: None, null_count: nulls, })
+    } else {
+      Some({
+        min: Some(
+          stat_le_bytes(min_f.reinterpret_as_uint64().reinterpret_as_int64(), 8),
+        ),
+        max: Some(
+          stat_le_bytes(max_f.reinterpret_as_uint64().reinterpret_as_int64(), 8),
+        ),
+        null_count: nulls,
+      })
+    }
+  } else if seen == 0L {
+    Some({ min: None, max: None, null_count: nulls, })
+  } else {
+    Some({
+      min: Some(Bytes::from_array([if min_b { b'\x01' } else { b'\x00' }])),
+      max: Some(Bytes::from_array([if max_b { b'\x01' } else { b'\x00' }])),
+      null_count: nulls,
+    })
+  }
+}
+
+///|
 /// The FileMetaData footer: the schema (a root element carrying the
 /// column children), the row groups with their column chunks, and the
 /// created-by string. Each chunk names its compressed bytes (field 7) and
@@ -720,6 +869,24 @@ fn write_footer(
       // Field 9: data_page_offset — the chunk's own offset (no
       // dictionary page precedes it).
       w.i64_field(9, group.offsets[i])
+      // Field 12: statistics — null count always; min / max value bytes
+      // when bounds were computed for the column's dtype.
+      match group.stats[i] {
+        Some(s) => {
+          w.struct_field_begin(12)
+          w.i64_field(3, s.null_count)
+          match s.max {
+            Some(b) => w.binary_field(5, b)
+            None => ()
+          }
+          match s.min {
+            Some(b) => w.binary_field(6, b)
+            None => ()
+          }
+          w.struct_end()
+        }
+        None => ()
+      }
       w.struct_end()
       w.struct_end()
     }

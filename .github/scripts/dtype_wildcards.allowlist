@@ -143,3 +143,10 @@ internal/rowhash/stream_agg.mbt StreamAgg::create the physical-shape gate declin
 internal/rowhash/stream_agg.mbt StreamAgg::create the physical-shape gate declines unsupported dtypes to the caller's whole-frame reducer fallback
 internal/rowhash/stream_agg.mbt StreamAgg::create the physical-shape gate declines unsupported dtypes to the caller's whole-frame reducer fallback
 internal/rowhash/stream_agg.mbt StreamAgg::create the physical-shape gate declines unsupported dtypes to the caller's whole-frame reducer fallback
+expr/stats.mbt stats_compare_may_true a fast path declining unknown when the operator is not a comparison
+expr/stats.mbt stats_compare_may_true a fast path declining unknown when statistics bounds cannot be ordered
+expr/stats.mbt stats_node conservative pruning returns unknown (may match) for unsupported unary predicates
+expr/stats.mbt stats_node conservative pruning returns unknown (may match) when null count is unavailable
+expr/stats.mbt stats_node conservative pruning returns unknown (may match) for unsupported expression shapes
+expr/stats.mbt stats_column_comparison conservative pruning returns unknown (may match) when a bound is missing
+expr/stats.mbt stats_column_comparison conservative pruning returns unknown (may match) when nulls are not known to cover the group

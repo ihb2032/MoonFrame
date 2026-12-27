@@ -181,3 +181,17 @@ test "low-cardinality parquet read @ 100k" (b : @bench.T) {
     b.keep(@io.read_parquet(path) catch { _ => df })
   })
 }
+
+///|
+test "parquet scan predicate row-group pruning @ 100k" (b : @bench.T) {
+  let n = 100000
+  let df = @frame.DataFrame::DataFrame([
+    @series.Series::from_ints("v", Array::makei(n, i => i.to_int64())),
+  ])
+  let path = "_build/bench_parquet_zonemap.parquet"
+  @io.write_parquet(df, path, row_group_rows=5000)
+  let pred = @expr.col("v").ge(@expr.lit_int(97500L))
+  b.bench(name="scan_parquet/filter-zone-pruned/\{n}", () => {
+    b.keep(@io.scan_parquet(path).filter(pred).collect() catch { _ => df })
+  })
+}

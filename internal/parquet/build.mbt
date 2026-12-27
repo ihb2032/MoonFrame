@@ -239,6 +239,30 @@ pub fn ParquetGroupReader::group_rows(
 }
 
 ///|
+/// One row group's per-column statistics in chunk order: each column's name
+/// with its decoded `(min, max, null_count)`, where a missing bound is
+/// `None`. A group index outside `[0, group_count)` refuses like
+/// `group_rows`.
+pub fn ParquetGroupReader::group_stats(
+  self : ParquetGroupReader,
+  i : Int32,
+) -> Array[(String, @types.Scalar?, @types.Scalar?, Int64?)] raise @types.DataError {
+  if i < 0 || i >= self.footer.groups.length() {
+    raise bad(
+      "row group \{i + 1} is past the file's \{self.footer.groups.length()} groups",
+    )
+  }
+  let out : Array[(String, @types.Scalar?, @types.Scalar?, Int64?)] = []
+  for column in self.footer.groups[i].columns {
+    match column.stats {
+      Some(s) => out.push((column.chunk.name, s.min, s.max, s.null_count))
+      None => out.push((column.chunk.name, None, None, None))
+    }
+  }
+  out
+}
+
+///|
 /// The projected columns as zero-row series — the file's schema, no
 /// cells decoded. The empty-answer corner a window can paint itself
 /// into: a row range that selects nothing still answers the columns it

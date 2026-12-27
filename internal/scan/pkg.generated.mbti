@@ -8,6 +8,7 @@ import {
 }
 
 // Values
+pub fn row_group_may_match(@expr.Expr, Array[(String, @types.Scalar?, @types.Scalar?, Int64?)], Int64) -> Bool
 
 // Errors
 

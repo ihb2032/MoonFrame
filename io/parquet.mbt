@@ -203,10 +203,26 @@ fn parquet_scan_driver(path : String) -> @scan.ScanDriver {
         let mut i = place[0]
         let mut rows_before = place[1]
         // Skip the groups that end at or before the window's start — their
-        // chunks are never asked for.
+        // chunks are never asked for — and groups whose statistics prove
+        // the absorbed predicate cannot match a row.
         while i < groups {
           let grows = reader.group_rows(i)
-          if rows_before + grows <= w0 {
+          let before_window = rows_before + grows <= w0
+          let after_window = rows_before >= w0 + wlen
+          let pruned = if before_window || after_window {
+            false
+          } else {
+            match predicate {
+              Some(pred) =>
+                !@scan.row_group_may_match(
+                  pred,
+                  reader.group_stats(i),
+                  grows.to_int64(),
+                )
+              None => false
+            }
+          }
+          if before_window || pruned {
             i = i + 1
             rows_before = rows_before + grows
           } else {

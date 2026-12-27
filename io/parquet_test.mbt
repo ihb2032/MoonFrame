@@ -227,3 +227,18 @@ test "write_parquet keeps an N-by-0 frame's height" {
   @io.write_parquet(df, path)
   assert_eq(@io.read_parquet(path).shape(), (3, 0))
 }
+
+///|
+test "scan_parquet prunes row groups by statistics without changing rows" {
+  let df = @frame.DataFrame::DataFrame([
+    @series.Series::from_ints("v", [1, 2, 3, 4, 5, 6]),
+  ])
+  let path = "_build/io_parquet_zonemap.parquet"
+  @io.write_parquet(df, path, row_group_rows=2)
+  let pred = @expr.col("v").gt(@expr.lit_int(3))
+  let out = @io.scan_parquet(path).filter(pred).collect()
+  assert_eq(out, df.filter(pred))
+  let none = @expr.col("v").gt(@expr.lit_int(100))
+  let empty = @io.scan_parquet(path).filter(none).collect()
+  assert_eq(empty.shape(), df.filter(none).shape())
+}

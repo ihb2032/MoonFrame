@@ -364,16 +364,171 @@ test "StreamAgg variance rescue and scalar helpers cover their edge branches" {
 }
 
 ///|
-test "stream_cells_equal compares key tuples cell by cell" {
+test "typed stream key comparison matches canonical scalar keys" {
+  let ints = @series.Series::from_int_options("i", [
+    Some(7L),
+    None,
+    Some(9L),
+    Some(7L),
+  ])
+  assert_true(column_cell_equals_scalar(ints, 0, @types.Scalar::Int(7L)))
+  assert_false(column_cell_equals_scalar(ints, 0, @types.Scalar::Int(8L)))
+  assert_true(column_cell_equals_scalar(ints, 1, @types.Scalar::Null))
+  assert_false(column_cell_equals_scalar(ints, 0, @types.Scalar::Null))
+  assert_false(column_cell_equals_scalar(ints, 1, @types.Scalar::Int(7L)))
+  // The I64 riders share one value bucket in the canonical key equality.
+  assert_true(column_cell_equals_scalar(ints, 0, @types.Scalar::Date(7L)))
+  assert_false(column_cell_equals_scalar(ints, 0, @types.Scalar::Float(7.0)))
+  let dates = @series.Series::from_date_options("d", [Some(5L), Some(6L)])
+  assert_true(column_cell_equals_scalar(dates, 0, @types.Scalar::Date(5L)))
+  assert_false(column_cell_equals_scalar(dates, 0, @types.Scalar::Date(6L)))
+  assert_false(column_cell_equals_scalar(dates, 0, @types.Scalar::Bool(true)))
+
+  let nan = 0.0 / 0.0
+  let floats = @series.Series::from_float_options("f", [
+    Some(nan),
+    Some(-0.0),
+    Some(1.5),
+    None,
+  ])
+  assert_true(column_cell_equals_scalar(floats, 0, @types.Scalar::Float(nan)))
+  assert_true(column_cell_equals_scalar(floats, 1, @types.Scalar::Float(0.0)))
+  assert_false(column_cell_equals_scalar(floats, 2, @types.Scalar::Float(2.5)))
+  assert_false(column_cell_equals_scalar(floats, 2, @types.Scalar::Int(1L)))
+  assert_true(column_cell_equals_scalar(floats, 3, @types.Scalar::Null))
+
+  let bools = @series.Series::from_bool_options("b", [
+    Some(true),
+    Some(false),
+    None,
+  ])
+  assert_true(column_cell_equals_scalar(bools, 0, @types.Scalar::Bool(true)))
+  assert_false(column_cell_equals_scalar(bools, 0, @types.Scalar::Bool(false)))
+  assert_false(column_cell_equals_scalar(bools, 1, @types.Scalar::Int(0L)))
+
+  let strs = @series.Series::from_string_options("s", [
+    Some("alpha"),
+    Some("beta"),
+    None,
+  ])
   assert_true(
-    stream_cells_equal([@types.Scalar::Int(1L), @types.Scalar::Null], [
-      @types.Scalar::Int(1L),
-      @types.Scalar::Null,
-    ]),
+    column_cell_equals_scalar(strs, 0, @types.Scalar::String("alpha")),
   )
   assert_false(
-    stream_cells_equal([@types.Scalar::Int(1L), @types.Scalar::Null], [
-      @types.Scalar::Int(2L),
+    column_cell_equals_scalar(strs, 0, @types.Scalar::String("beta")),
+  )
+  assert_false(column_cell_equals_scalar(strs, 1, @types.Scalar::Int(1L)))
+
+  let decs = @series.Series::from_decimals("dec", [
+    Some(dec_of("1.0")),
+    Some(dec_of("2")),
+    None,
+  ])
+  assert_true(
+    column_cell_equals_scalar(decs, 0, @types.Scalar::Decimal(dec_of("1.00"))),
+  )
+  assert_false(
+    column_cell_equals_scalar(decs, 1, @types.Scalar::Decimal(dec_of("1.0"))),
+  )
+  assert_false(column_cell_equals_scalar(decs, 1, @types.Scalar::Int(2L)))
+
+  // Nested columns fall back to the recursive scalar key comparison.
+  let lists = list_keys()
+  let list_cell = @column.storage_get_total(lists.storage(), 0)
+  assert_true(column_cell_equals_scalar(lists, 0, list_cell))
+  assert_true(column_cell_equals_scalar(lists, 3, list_cell))
+  assert_false(column_cell_equals_scalar(lists, 2, list_cell))
+  assert_true(column_cell_equals_scalar(lists, 1, @types.Scalar::Null))
+  let structs = struct_keys()
+  let struct_cell = @column.storage_get_total(structs.storage(), 0)
+  assert_true(column_cell_equals_scalar(structs, 3, struct_cell))
+  assert_false(column_cell_equals_scalar(structs, 2, struct_cell))
+  // Nested data has no flat cell comparator; callers route it through the
+  // scalar fallback above, while the helper's own nested arm asserts false.
+  assert_false(data_cell_equals_scalar(lists.storage().data(), 0, list_cell))
+  assert_false(
+    data_cell_equals_scalar(structs.storage().data(), 0, struct_cell),
+  )
+
+  // Dictionary-backed keys compare the entry at the row's code.
+  let dict = rowdict_series(
+    "dict",
+    @types.DataType::String,
+    [@types.Scalar::String("alpha"), @types.Scalar::String("beta")],
+    [(0, true), (1, true), (0, false)],
+  )
+  assert_true(
+    column_cell_equals_scalar(dict, 0, @types.Scalar::String("alpha")),
+  )
+  assert_false(
+    column_cell_equals_scalar(dict, 1, @types.Scalar::String("alpha")),
+  )
+  assert_true(column_cell_equals_scalar(dict, 2, @types.Scalar::Null))
+
+  // Constant-backed keys read the materialised buffer.
+  let const_series = @series.Series::from_constant(
+    "c",
+    @types.DataType::Int,
+    @types.Scalar::Int(5L),
+    3,
+  ).unwrap()
+  assert_true(
+    column_cell_equals_scalar(const_series, 1, @types.Scalar::Int(5L)),
+  )
+  assert_false(
+    column_cell_equals_scalar(const_series, 1, @types.Scalar::Int(6L)),
+  )
+}
+
+///|
+test "stream_row_equals_cells checks every key column in order" {
+  let a = @series.Series::from_int_options("a", [Some(1L), Some(1L), None])
+  let b = @series.Series::from_string_options("b", [
+    Some("x"),
+    Some("y"),
+    Some("x"),
+  ])
+  let cells : Array[@types.Scalar] = [
+    @types.Scalar::Int(1L),
+    @types.Scalar::String("x"),
+  ]
+  assert_true(stream_row_equals_cells([a, b], 0, cells))
+  assert_false(stream_row_equals_cells([a, b], 1, cells))
+  let null_cells : Array[@types.Scalar] = [
+    @types.Scalar::Null,
+    @types.Scalar::String("x"),
+  ]
+  assert_true(stream_row_equals_cells([a, b], 2, null_cells))
+  assert_false(stream_row_equals_cells([a, b], 0, null_cells))
+}
+
+///|
+test "StreamGroups groups dictionary keys across batches with typed compare" {
+  let dict = rowdict_series(
+    "d",
+    @types.DataType::String,
+    [@types.Scalar::String("alpha"), @types.Scalar::String("beta")],
+    [
+      (0, true),
+      (1, true),
+      (0, true),
+      (0, false),
+      (1, true),
+      (0, true),
+      (1, false),
+    ],
+  )
+  let groups = StreamGroups::new(1)
+  let g0 = groups.insert_batch([dict.slice_series(0, 3)], 3)
+  assert_eq(g0, [0, 1, 0])
+  let g1 = groups.insert_batch([dict.slice_series(3, 4)], 4)
+  assert_eq(g1, [2, 1, 0, 2])
+  assert_eq(groups.ngroups(), 3)
+  let rep = groups.representative_cells(0)
+  assert_true(
+    cells_exact(rep, [
+      @types.Scalar::String("alpha"),
+      @types.Scalar::String("beta"),
       @types.Scalar::Null,
     ]),
   )

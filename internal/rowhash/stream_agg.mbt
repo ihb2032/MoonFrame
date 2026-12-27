@@ -51,14 +51,103 @@ pub fn StreamGroups::ngroups(self : StreamGroups) -> Int32 {
 }
 
 ///|
-/// Whether two key-cell arrays are the same key tuple under the canonical
-/// key equality (`scalar_key_equal`).
-fn stream_cells_equal(
-  a : Array[@types.Scalar],
-  b : Array[@types.Scalar],
+/// Whether a cell of a flat column data buffer at `index` is the same key as
+/// the scalar `expected` under the canonical key normalization (`I64` riders
+/// share one value bucket, floats collapse NaN and signed zero, decimals
+/// compare canonical key parts, strings compare decoded text).
+fn data_cell_equals_scalar(
+  data : @column.ColumnData,
+  index : Int32,
+  expected : @types.Scalar,
 ) -> Bool {
-  for i in 0..<a.length() {
-    if !scalar_key_equal(a[i], b[i]) {
+  match data {
+    @column.ColumnData::I64(a) =>
+      match scalar_key_int(expected) {
+        Some(v) => a.unsafe_get(index) == v
+        None => false
+      }
+    @column.ColumnData::F64(a) =>
+      if expected is @types.Scalar::Float(v) {
+        float_key_bits(a.unsafe_get(index)) == float_key_bits(v)
+      } else {
+        false
+      }
+    @column.ColumnData::Bool(a) =>
+      if expected is @types.Scalar::Bool(v) {
+        a.unsafe_get(index) == v
+      } else {
+        false
+      }
+    @column.ColumnData::Utf8(a) =>
+      if expected is @types.Scalar::String(v) {
+        a.get(index) == v
+      } else {
+        false
+      }
+    @column.ColumnData::Dec(a) =>
+      if expected is @types.Scalar::Decimal(v) {
+        decimal_key_equal(a.unsafe_get(index), v)
+      } else {
+        false
+      }
+    @column.ColumnData::List(_) | @column.ColumnData::Struct(_) => false
+  }
+}
+
+///|
+/// Whether row `row` of one key column equals the stored representative
+/// scalar `expected` under the canonical key equality without materialising
+/// the row's scalar cell. Flat dense and dictionary columns compare typed
+/// buffers directly; nested columns fall back to the recursive canonical
+/// scalar comparison.
+fn column_cell_equals_scalar(
+  column : @series.Series,
+  row : Int32,
+  expected : @types.Scalar,
+) -> Bool {
+  let storage = column.storage()
+  let valid = @buffer.Bitmap::is_valid_total(storage.validity(), row)
+  if expected is @types.Scalar::Null {
+    return !valid
+  }
+  if !valid {
+    return false
+  }
+  match storage {
+    @column.ColumnStorage::Dictionary(d) =>
+      data_cell_equals_scalar(
+        d.dictionary_data(),
+        d.codes().unsafe_get(row),
+        expected,
+      )
+    @column.ColumnStorage::Builtin(_)
+    | @column.ColumnStorage::Numeric(_)
+    | @column.ColumnStorage::Constant(_) => {
+      let data = storage.data()
+      match data {
+        @column.ColumnData::I64(_)
+        | @column.ColumnData::F64(_)
+        | @column.ColumnData::Bool(_)
+        | @column.ColumnData::Utf8(_)
+        | @column.ColumnData::Dec(_) =>
+          data_cell_equals_scalar(data, row, expected)
+        @column.ColumnData::List(_) | @column.ColumnData::Struct(_) =>
+          scalar_key_equal(@column.storage_get_total(storage, row), expected)
+      }
+    }
+  }
+}
+
+///|
+/// Whether row `row` of the key columns `keys` is the same key tuple as the
+/// stored representative `cells` under the canonical key equality.
+fn stream_row_equals_cells(
+  keys : ArrayView[@series.Series],
+  row : Int32,
+  cells : Array[@types.Scalar],
+) -> Bool {
+  for ci in 0..<cells.length() {
+    if !column_cell_equals_scalar(keys[ci], row, cells[ci]) {
       return false
     }
   }
@@ -83,11 +172,15 @@ fn StreamGroups::regroup(self : StreamGroups, capacity : Int32) -> Unit {
 }
 
 ///|
-/// Find the group a key tuple belongs to, inserting a new group (the next
-/// first-appearance id) and copying the tuple's cells when absent.
-fn StreamGroups::lookup_or_insert(
+/// Find the group row `row` of `keys` belongs to, inserting a new group (the
+/// next first-appearance id) and copying the row's key cells into the
+/// representative table when absent. A slot hit confirms equality directly
+/// against the stored representative cells through the typed column buffers;
+/// only a new group materialises scalar cells.
+fn StreamGroups::lookup_or_insert_row(
   self : StreamGroups,
-  cells : Array[@types.Scalar],
+  keys : ArrayView[@series.Series],
+  row : Int32,
   hash : UInt64,
 ) -> Int32 {
   if (self.ngroups + 1) * 3 > self.slots.length() * 2 {
@@ -101,13 +194,20 @@ fn StreamGroups::lookup_or_insert(
     let gid = self.slots.unsafe_get(slot)
     if gid < 0 {
       let assigned = self.ngroups
-      self.rep.push(cells.copy())
+      let cells : Array[@types.Scalar] = Array::make(
+        self.nkeys,
+        @types.Scalar::Null,
+      )
+      for ci in 0..<self.nkeys {
+        cells[ci] = @column.storage_get_total(keys[ci].storage(), row)
+      }
+      self.rep.push(cells)
       self.hashes.push(hash)
       self.slots.unsafe_set(slot, assigned)
       self.ngroups = assigned + 1
       found = assigned
     } else if self.hashes[gid] == hash &&
-      stream_cells_equal(cells, self.rep[gid]) {
+      stream_row_equals_cells(keys, row, self.rep[gid]) {
       found = gid
     } else {
       slot = (slot + 1) & mask
@@ -133,20 +233,13 @@ pub fn StreamGroups::insert_batch(
   }
   if self.nkeys == 0 {
     if self.ngroups == 0 {
-      ignore(self.lookup_or_insert([], HASH_EMPTY))
+      ignore(self.lookup_or_insert_row([], 0, HASH_EMPTY))
     }
     return gids
   }
   let hashes = row_hashes(keys, n)
-  let scratch : Array[@types.Scalar] = Array::make(
-    self.nkeys,
-    @types.Scalar::Null,
-  )
   for i in 0..<n {
-    for ci in 0..<self.nkeys {
-      scratch[ci] = @column.storage_get_total(keys[ci].storage(), i)
-    }
-    gids[i] = self.lookup_or_insert(scratch, hashes.unsafe_get(i))
+    gids[i] = self.lookup_or_insert_row(keys, i, hashes.unsafe_get(i))
   }
   gids
 }

@@ -163,6 +163,19 @@ probes each bucket's segment in turn, writing each row's group id back by
 its original row index. The segment working set stays in cache while the
 probe turns into sequential per-bucket passes over the build table.
 
+## Streaming grouping
+
+`StreamGroups` keeps the cross-batch grouping of a flow-fed aggregation.
+Each batch’s row hashes come from the columnar `row_hashes` pass, and a
+hash-slot hit is confirmed by comparing the incoming row against the
+stored group representative directly through the key columns’ typed buffers
+(floats through canonical key bits, decimals through canonical key parts,
+dictionary columns at the row’s code, nested columns through the recursive
+scalar key); scalar representative cells are materialised only when a new
+group appears, not for every row. Group ids keep first-appearance order
+across batches, and the final key output reads the stored representative
+cells once per group.
+
 ## Slicing
 
 `slice` / `head` / `tail` (and `DataFrame::slice`) are zero-copy views for

@@ -220,6 +220,10 @@ fn bool_valued(node : @ir.ExprNode) -> Bool {
 ///   from disappearing;
 /// - `Not(IsNull(x))` / `Not(IsNotNull(x))` are `IsNotNull(x)` / `IsNull(x)`
 ///   — the validity probes are exact complements and total on every dtype;
+/// - `Not(a == b)` / `Not(a != b)` are `a != b` / `a == b` — the equality
+///   comparison kernel is its own complement including nulls and IEEE NaN
+///   (`Ne` is true where `Eq` is false, on NaN too), and both spellings
+///   run the same `compare` kernel so their errors are identical;
 /// - a `true` literal on either side of `And` (a `false` literal of `Or`)
 ///   leaves a Bool-valued other operand unchanged.
 /// Each rewrite returns the replacement node, or `None` to keep the node.
@@ -253,6 +257,10 @@ fn simplify_algebraic(node : @ir.ExprNode) -> @ir.ExprNode? {
           } else {
             None
           }
+        @ir.ExprNode::Binary(@ir.BinOp::Eq, left, right) =>
+          Some(@ir.ExprNode::Binary(@ir.BinOp::Ne, left, right))
+        @ir.ExprNode::Binary(@ir.BinOp::Ne, left, right) =>
+          Some(@ir.ExprNode::Binary(@ir.BinOp::Eq, left, right))
         _ => None
       }
     @ir.ExprNode::Binary(@ir.BinOp::And, left, right) =>

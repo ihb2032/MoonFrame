@@ -17,6 +17,35 @@ test "double negation over a comparison simplifies to the comparison" {
 }
 
 ///|
+test "negated equality comparisons invert to their complement" {
+  let df = plan_sales_df()
+  let eq_pred = @expr.col("qty").eq(@expr.lit_int(50)).not()
+  let eq_plan = LazyFrame::LazyFrame(df).filter(eq_pred)
+  assert_eq(
+    eq_plan.explain(optimized=true),
+    "FILTER (col(qty) != 50)\n  SCAN [4×3]",
+  )
+  assert_eq(eq_plan.collect(), df.filter(eq_pred))
+  let ne_pred = @expr.col("qty").ne(@expr.lit_int(50)).not()
+  let ne_plan = LazyFrame::LazyFrame(df).filter(ne_pred)
+  assert_eq(
+    ne_plan.explain(optimized=true),
+    "FILTER (col(qty) == 50)\n  SCAN [4×3]",
+  )
+  assert_eq(ne_plan.collect(), df.filter(ne_pred))
+  // The equality kernel is its own complement for IEEE NaN too.
+  let nan = 0.0 / 0.0
+  let floats = DataFrame::DataFrame([
+    @series.Series::from_floats("x", [nan, 1.0, 2.0]),
+  ])
+  let nan_pred = @expr.col("x").eq(@expr.lit_float(1.0)).not()
+  let out = LazyFrame::LazyFrame(floats).filter(nan_pred).collect()
+  assert_eq(out.nrows(), 2)
+  assert_true(out.item(0, "x") is @types.Scalar::Float(v) && v.is_nan())
+  assert_eq(out.item(1, "x"), @types.Scalar::Float(2.0))
+}
+
+///|
 test "neutral boolean literals drop from And and Or in either position" {
   let df = plan_sales_df()
   let base = @expr.col("qty").gt(@expr.lit_int(50))

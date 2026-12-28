@@ -11,7 +11,7 @@ import {
   "moonbit-community/NyaCSV@0.3.4",
   "moonbitstack/moondb@0.3.3",
   "moonbitstack/moondate@0.2.2",
-  "moonbitlang/mbtexcel@0.4.0",
+  "moonbitlang/mbtexcel@0.4.1",
   "gaato/lz4@0.1.1",
   "gaato/zstd@0.6.1",
   "gaato/snappy@0.1.1",

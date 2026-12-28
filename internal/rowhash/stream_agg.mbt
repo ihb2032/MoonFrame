@@ -299,6 +299,20 @@ priv enum StreamAggState {
     Array[Int64],
     @flat_map.FlatHashMap[DistinctKey, ModeEntry],
   )
+  // `median` / `quantile`: the order statistic the window reads, each
+  // group's collected present non-NaN values (the inner arrays grow as the
+  // stream advances), and each group's saw-NaN flag.
+  OrderStatistic(OrderStatKind, Array[Array[Double]], Array[Bool])
+}
+
+///|
+/// Which order statistic an `OrderStatistic` accumulator answers: the
+/// median, or the `q`-th quantile under an interpolation. `Quantile`'s `q`
+/// is already inside `[0, 1]` — `StreamAgg::create` declines out-of-range
+/// values so the buffered path answers with the reducer's exact error.
+priv enum OrderStatKind {
+  Median
+  Quantile(Double, @series.QuantileInterpolation)
 }
 
 ///|
@@ -360,6 +374,19 @@ fn numeric_double(cell : @types.Scalar) -> Double? {
 }
 
 ///|
+/// Whether the column's physical data reads as numeric doubles: an `I64`
+/// buffer whose logical dtype is numeric, or an `F64` buffer. The gate the
+/// numeric streaming accumulators (mean, variance / std, median, quantile)
+/// share, mirroring the eager reducers' numeric gate.
+fn stream_numeric_storage(storage : @column.ColumnStorage) -> Bool {
+  match storage.data() {
+    @column.ColumnData::I64(_) => storage.dtype().is_numeric()
+    @column.ColumnData::F64(_) => true
+    _ => false
+  }
+}
+
+///|
 /// Create the incremental state for one composable reduction over `column`,
 /// or `None` when the op is not one of the streaming ops or the column's
 /// physical dtype has no streaming accumulator — the caller then falls back
@@ -388,27 +415,22 @@ pub fn StreamAgg::create(
         _ => None
       }
     @series.ReduceOp::Mean =>
-      match storage.data() {
-        @column.ColumnData::I64(_) if storage.dtype().is_numeric() =>
-          Some({ state: Mean([], []), })
-        @column.ColumnData::F64(_) => Some({ state: Mean([], []), })
-        _ => None
+      if stream_numeric_storage(storage) {
+        Some({ state: Mean([], []), })
+      } else {
+        None
       }
     @series.ReduceOp::Var =>
-      match storage.data() {
-        @column.ColumnData::I64(_) if storage.dtype().is_numeric() =>
-          Some({ state: Variance(false, [], [], [], []), })
-        @column.ColumnData::F64(_) =>
-          Some({ state: Variance(false, [], [], [], []), })
-        _ => None
+      if stream_numeric_storage(storage) {
+        Some({ state: Variance(false, [], [], [], []), })
+      } else {
+        None
       }
     @series.ReduceOp::Std =>
-      match storage.data() {
-        @column.ColumnData::I64(_) if storage.dtype().is_numeric() =>
-          Some({ state: Variance(true, [], [], [], []), })
-        @column.ColumnData::F64(_) =>
-          Some({ state: Variance(true, [], [], [], []), })
-        _ => None
+      if stream_numeric_storage(storage) {
+        Some({ state: Variance(true, [], [], [], []), })
+      } else {
+        None
       }
     @series.ReduceOp::ArgMin => Some({ state: ArgExtrema(true, [], [], []), })
     @series.ReduceOp::ArgMax => Some({ state: ArgExtrema(false, [], [], []), })
@@ -418,7 +440,18 @@ pub fn StreamAgg::create(
       Some({
         state: Mode([], [], [], [], @flat_map.FlatHashMap::FlatHashMap([])),
       })
-    @series.ReduceOp::Median | @series.ReduceOp::Quantile(_, _) => None
+    @series.ReduceOp::Median =>
+      if stream_numeric_storage(storage) {
+        Some({ state: OrderStatistic(Median, [], []), })
+      } else {
+        None
+      }
+    @series.ReduceOp::Quantile(q, interpolation) =>
+      if !(q >= 0.0 && q <= 1.0) || !stream_numeric_storage(storage) {
+        None
+      } else {
+        Some({ state: OrderStatistic(Quantile(q, interpolation), [], []), })
+      }
   }
 }
 
@@ -594,6 +627,22 @@ pub fn StreamAgg::push(
         }
       }
     }
+    OrderStatistic(_, values, saw_nans) => {
+      ensure_groups(saw_nans, ngroups, false)
+      while values.length() < ngroups {
+        values.push([])
+      }
+      for i in 0..<n {
+        if numeric_double(@column.storage_get_total(storage, i)) is Some(x) {
+          let g = group_of[i]
+          if x.is_nan() {
+            saw_nans[g] = true
+          } else {
+            values[g].push(x)
+          }
+        }
+      }
+    }
   }
 }
 
@@ -607,8 +656,10 @@ pub fn StreamAgg::push(
 /// `arg_min` / `arg_max` the group-local position of the first extremum
 /// (null when no non-null non-NaN cell was seen), `n_unique` the distinct
 /// count over the canonical cell keys (a null row is one distinct value),
-/// and `mode` the most frequent first-appearing cell (null without a
-/// candidate).
+/// `mode` the most frequent first-appearing cell (null without a
+/// candidate), and `median` / `quantile` the order statistic of the
+/// collected present values under the shared reducers' rule (a seen `NaN`
+/// propagates, no present value is null).
 pub fn StreamAgg::finish(
   self : StreamAgg,
   ngroups : Int32,
@@ -682,6 +733,15 @@ pub fn StreamAgg::finish(
       for g in 0..<ngroups {
         if best_counts[g] > 0 {
           cells[g] = best_cells[g]
+        }
+      }
+    OrderStatistic(kind, values, saw_nans) =>
+      for g in 0..<ngroups {
+        let vals = values[g]
+        cells[g] = match kind {
+          Median => @series.median_cell(vals, saw_nans[g])
+          Quantile(q, interpolation) =>
+            @series.quantile_cell(vals, saw_nans[g], q, interpolation)
         }
       }
   }

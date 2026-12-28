@@ -105,3 +105,23 @@ test "init_stream_runner streams distinct, arg, and mode reductions" {
   }
   assert_eq(runner.finish(), df.group_by(keys).agg(exprs))
 }
+
+///|
+test "init_stream_runner streams median and quantile reductions" {
+  let df = DataFrame::DataFrame([
+    @series.Series::from_strings("k", ["a", "b", "a", "b", "a"]),
+    @series.Series::from_ints("v", [1L, 2L, 3L, 2L, 1L]),
+  ])
+  let keys = [@expr.col("k")]
+  let exprs = [
+    @expr.col("v").median().with_alias("med"),
+    @expr.col("v")
+    .quantile(0.25, interpolation=@series.QuantileInterpolation::Linear)
+    .with_alias("q"),
+  ]
+  let runner = match init_stream_runner(df, Explicit(keys, exprs)) {
+    Some(runner) => runner
+    None => fail("expected the order-statistic aggregations to stream")
+  }
+  assert_eq(runner.finish(), df.group_by(keys).agg(exprs))
+}

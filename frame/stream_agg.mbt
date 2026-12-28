@@ -39,11 +39,12 @@ fn last_span_is_flow(below : Pipeline) -> Bool {
 
 ///|
 /// Whether a convenience aggregation is one of the composable streaming
-/// reductions. The order statistics and row count decline and keep the
-/// blocking path.
+/// reductions. The row count declines and keeps the blocking path.
 fn agg_all_streamable(op : LazyAggAll) -> Bool {
   op is LazyAggAll::Sum ||
   op is LazyAggAll::Mean ||
+  op is LazyAggAll::Median ||
+  op is LazyAggAll::Quantile(_, _) ||
   op is LazyAggAll::Std ||
   op is LazyAggAll::Var ||
   op is LazyAggAll::Min ||
@@ -91,6 +92,10 @@ fn agg_all_exprs(
         base.sum()
       } else if op is LazyAggAll::Mean {
         base.mean()
+      } else if op is LazyAggAll::Median {
+        base.median()
+      } else if op is LazyAggAll::Quantile(q, interpolation) {
+        base.quantile(q, interpolation~)
       } else if op is LazyAggAll::Std {
         base.std()
       } else if op is LazyAggAll::Var {

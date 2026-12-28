@@ -39,8 +39,8 @@ fn last_span_is_flow(below : Pipeline) -> Bool {
 
 ///|
 /// Whether a convenience aggregation is one of the composable streaming
-/// reductions. The order statistics, distinct count, and row count decline
-/// and keep the blocking path.
+/// reductions. The order statistics and row count decline and keep the
+/// blocking path.
 fn agg_all_streamable(op : LazyAggAll) -> Bool {
   op is LazyAggAll::Sum ||
   op is LazyAggAll::Mean ||
@@ -50,7 +50,8 @@ fn agg_all_streamable(op : LazyAggAll) -> Bool {
   op is LazyAggAll::Max ||
   op is LazyAggAll::Count ||
   op is LazyAggAll::First ||
-  op is LazyAggAll::Last
+  op is LazyAggAll::Last ||
+  op is LazyAggAll::NUnique
 }
 
 ///|
@@ -98,6 +99,8 @@ fn agg_all_exprs(
         base.min()
       } else if op is LazyAggAll::Max {
         base.max()
+      } else if op is LazyAggAll::NUnique {
+        base.n_unique()
       } else if op is LazyAggAll::Count {
         base.count()
       } else if op is LazyAggAll::First {
@@ -114,17 +117,24 @@ fn agg_all_exprs(
 ///|
 /// The dtype witness an aggregation output falls back to when no reduced
 /// cell names a dtype (zero groups, or an all-null result). `mean` /
-/// `variance` / `std` always type `Float`, `count` always `Int`, and the
-/// remaining ops keep the source column's own dtype.
+/// `variance` / `std` / `median` / `quantile` always type `Float`, `count`
+/// / `n_unique` / `arg_min` / `arg_max` always `Int`, and the remaining ops
+/// keep the source column's own dtype — the same probes `reducer_for`
+/// resolves.
 fn agg_probe_dtype(
   op : @series.ReduceOp,
   dtype : @types.DataType,
 ) -> @types.DataType {
-  if op is @series.ReduceOp::Count {
+  if op is @series.ReduceOp::Count ||
+    op is @series.ReduceOp::NUnique ||
+    op is @series.ReduceOp::ArgMin ||
+    op is @series.ReduceOp::ArgMax {
     @types.DataType::Int
   } else if op is @series.ReduceOp::Mean ||
     op is @series.ReduceOp::Var ||
-    op is @series.ReduceOp::Std {
+    op is @series.ReduceOp::Std ||
+    op is @series.ReduceOp::Median ||
+    op is @series.ReduceOp::Quantile(_, _) {
     @types.DataType::Float
   } else {
     dtype

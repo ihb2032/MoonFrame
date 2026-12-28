@@ -282,6 +282,23 @@ priv enum StreamAggState {
   Sum(@types.Scalar, Array[@types.Scalar])
   Mean(Array[Double], Array[Int64])
   Variance(Bool, Array[Double], Array[Double], Array[Int64], Array[Bool])
+  // `arg_min` / `arg_max`: want-min flag, best cells, each best cell's
+  // group-local row position (`-1` until a non-null non-NaN cell is seen),
+  // and each group's row counter (the position the next row takes).
+  ArgExtrema(Bool, Array[@types.Scalar], Array[Int64], Array[Int64])
+  // `n_unique`: each group's distinct-value count, and the seen
+  // (group, value) cells shared across batches.
+  NUnique(Array[Int64], @flat_map.FlatHashSet[DistinctKey])
+  // `mode`: each group's winning cell, the winner's count (`0` until a
+  // candidate appears) and first-occurrence position, each group's row
+  // counter, and the (group, value) frequency table.
+  Mode(
+    Array[@types.Scalar],
+    Array[Int64],
+    Array[Int64],
+    Array[Int64],
+    @flat_map.FlatHashMap[DistinctKey, ModeEntry],
+  )
 }
 
 ///|
@@ -393,12 +410,15 @@ pub fn StreamAgg::create(
           Some({ state: Variance(true, [], [], [], []), })
         _ => None
       }
-    @series.ReduceOp::Median
-    | @series.ReduceOp::Quantile(_, _)
-    | @series.ReduceOp::NUnique
-    | @series.ReduceOp::ArgMin
-    | @series.ReduceOp::ArgMax
-    | @series.ReduceOp::Mode => None
+    @series.ReduceOp::ArgMin => Some({ state: ArgExtrema(true, [], [], []), })
+    @series.ReduceOp::ArgMax => Some({ state: ArgExtrema(false, [], [], []), })
+    @series.ReduceOp::NUnique =>
+      Some({ state: NUnique([], @flat_map.FlatHashSet::FlatHashSet([])), })
+    @series.ReduceOp::Mode =>
+      Some({
+        state: Mode([], [], [], [], @flat_map.FlatHashMap::FlatHashMap([])),
+      })
+    @series.ReduceOp::Median | @series.ReduceOp::Quantile(_, _) => None
   }
 }
 
@@ -504,6 +524,76 @@ pub fn StreamAgg::push(
         }
       }
     }
+    ArgExtrema(want_min, best, best_ks, row_counts) => {
+      ensure_groups(best, ngroups, @types.Scalar::Null)
+      ensure_groups(best_ks, ngroups, -1L)
+      ensure_groups(row_counts, ngroups, 0L)
+      for i in 0..<n {
+        let g = group_of[i]
+        let k = row_counts[g]
+        row_counts[g] = k + 1
+        let cell = @column.storage_get_total(storage, i)
+        if cell is @types.Scalar::Null || is_nan_scalar(cell) {
+          continue
+        }
+        if best_ks[g] < 0 {
+          best[g] = cell
+          best_ks[g] = k
+        } else {
+          let c = @series.cmp_scalar_total(cell, best[g])
+          if (want_min && c < 0) || (!want_min && c > 0) {
+            best[g] = cell
+            best_ks[g] = k
+          }
+        }
+      }
+    }
+    NUnique(counts, seen) => {
+      ensure_groups(counts, ngroups, 0L)
+      for i in 0..<n {
+        let g = group_of[i]
+        let key = DistinctKey::{
+          gid: g,
+          cell: @column.storage_get_total(storage, i),
+        }
+        if !seen.contains(key) {
+          ignore(seen.insert(key))
+          counts[g] = counts[g] + 1
+        }
+      }
+    }
+    Mode(best_cells, best_counts, best_first_ks, row_counts, table) => {
+      ensure_groups(best_cells, ngroups, @types.Scalar::Null)
+      ensure_groups(best_counts, ngroups, 0L)
+      ensure_groups(best_first_ks, ngroups, 0L)
+      ensure_groups(row_counts, ngroups, 0L)
+      for i in 0..<n {
+        let g = group_of[i]
+        let k = row_counts[g]
+        row_counts[g] = k + 1
+        let cell = @column.storage_get_total(storage, i)
+        if cell is @types.Scalar::Null {
+          continue
+        }
+        let key = DistinctKey::{ gid: g, cell, }
+        let entry = match table.get(key) {
+          Some(entry) =>
+            ModeEntry::{
+              count: entry.count + 1,
+              first_k: entry.first_k,
+              cell: entry.cell,
+            }
+          None => ModeEntry::{ count: 1L, first_k: k, cell, }
+        }
+        ignore(table.set(key, entry))
+        if entry.count > best_counts[g] ||
+          (entry.count == best_counts[g] && entry.first_k < best_first_ks[g]) {
+          best_counts[g] = entry.count
+          best_first_ks[g] = entry.first_k
+          best_cells[g] = entry.cell
+        }
+      }
+    }
   }
 }
 
@@ -513,7 +603,12 @@ pub fn StreamAgg::push(
 /// additive identity on an all-null group, `mean` null without present
 /// cells, `variance` / `std` null under two present cells with the finite
 /// saturation rescue, `min` / `max` null when no non-null non-NaN cell was
-/// seen, and `first` / `last` the positional group cell (null included).
+/// seen, `first` / `last` the positional group cell (null included),
+/// `arg_min` / `arg_max` the group-local position of the first extremum
+/// (null when no non-null non-NaN cell was seen), `n_unique` the distinct
+/// count over the canonical cell keys (a null row is one distinct value),
+/// and `mode` the most frequent first-appearing cell (null without a
+/// candidate).
 pub fn StreamAgg::finish(
   self : StreamAgg,
   ngroups : Int32,
@@ -569,6 +664,24 @@ pub fn StreamAgg::finish(
               variance
             },
           )
+        }
+      }
+    ArgExtrema(_, _, best_ks, _) =>
+      for g in 0..<ngroups {
+        if best_ks[g] >= 0 {
+          cells[g] = @types.Scalar::Int(best_ks[g])
+        }
+      }
+    NUnique(counts, _) => {
+      ensure_groups(counts, ngroups, 0L)
+      for g in 0..<ngroups {
+        cells[g] = @types.Scalar::Int(counts[g])
+      }
+    }
+    Mode(best_cells, best_counts, _, _, _) =>
+      for g in 0..<ngroups {
+        if best_counts[g] > 0 {
+          cells[g] = best_cells[g]
         }
       }
   }

@@ -481,3 +481,58 @@ test "streaming derived aggregate uses the operand dtype on all-null cells" {
     .collect()
   assert_eq(out, eager)
 }
+
+///|
+test "streaming aggregate streams distinct, arg, and mode reductions" {
+  let df = stream_frame(5000)
+  let keep = @expr.col("v").gt(@expr.lit_int(-1000)) | @expr.col("v").is_null()
+  let keys = [@expr.col("g")]
+  let aggs = [
+    @expr.col("v").n_unique().with_alias("v_nu"),
+    @expr.col("f").n_unique().with_alias("f_nu"),
+    @expr.col("g").n_unique().with_alias("g_nu"),
+    @expr.col("v").arg_min().with_alias("v_argmin"),
+    @expr.col("v").arg_max().with_alias("v_argmax"),
+    @expr.col("f").arg_min().with_alias("f_argmin"),
+    @expr.col("f").arg_max().with_alias("f_argmax"),
+    @expr.col("g").arg_min().with_alias("g_argmin"),
+    @expr.col("v").mode().with_alias("v_mode"),
+    @expr.col("f").mode().with_alias("f_mode"),
+    @expr.col("g").mode().with_alias("g_mode"),
+    (@expr.col("v") + @expr.lit_int(1)).n_unique().with_alias("shifted_nu"),
+    (@expr.col("v").n_unique() + @expr.col("f").n_unique()).with_alias("sum_nu"),
+  ]
+  let plan = LazyFrame::LazyFrame(df).filter(keep).group_by(keys).agg(aggs)
+  let eager = df.filter(keep).group_by(keys).agg(aggs)
+  let out = plan.collect()
+  assert_eq(out, eager)
+  assert_eq(out.check_invariants(), Ok(()))
+}
+
+///|
+test "streaming AggregateAll n_unique matches eager over mixed dtypes" {
+  let df = stream_frame(5000)
+  let keep = @expr.col("v").gt(@expr.lit_int(-1000)) | @expr.col("v").is_null()
+  let keys = [@expr.col("g")]
+  let lazy_nu = LazyFrame::LazyFrame(df)
+    .filter(keep)
+    .group_by(keys)
+    .n_unique()
+    .collect()
+  let eager_nu = df.filter(keep).group_by(keys).n_unique()
+  assert_eq(lazy_nu, eager_nu)
+  // A non-key String column also streams through the every-column form.
+  let n = 5000
+  let ks : Array[Int64] = Array::makei(n, i => i.to_int64() / 1000L)
+  let ss : Array[String] = Array::makei(n, i => "s" + (i % 7).to_string())
+  let mixed = DataFrame::DataFrame([
+    @series.Series::from_ints("k", ks),
+    @series.Series::from_strings("s", ss),
+  ])
+  let kk = [@expr.col("k")]
+  let pos = @expr.col("k").gt(@expr.lit_int(-1))
+  assert_eq(
+    LazyFrame::LazyFrame(mixed).filter(pos).group_by(kk).n_unique().collect(),
+    mixed.filter(pos).group_by(kk).n_unique(),
+  )
+}

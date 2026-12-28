@@ -315,3 +315,169 @@ test "unsupported aggregation dtypes fall back with the eager error" {
     },
   )
 }
+
+///|
+test "streaming aggregate streams derived operands and compound expressions" {
+  let df = stream_frame(5000)
+  let keep = @expr.col("v").gt(@expr.lit_int(-1000)) | @expr.col("v").is_null()
+  let keys = [@expr.col("g")]
+  let aggs = [
+    (@expr.col("v") + @expr.lit_int(1)).sum().with_alias("shifted_sum"),
+    (@expr.col("v") * @expr.lit_int(2) - @expr.col("f"))
+    .mean()
+    .with_alias("mix_mean"),
+    (@expr.col("f") + @expr.lit_float(0.5)).max().with_alias("shifted_max"),
+    (@expr.col("v").sum() - @expr.col("v").min()).with_alias("span"),
+    (@expr.col("f").mean() * @expr.lit_float(2.0)).with_alias("double_mean"),
+    (@expr.col("v").count() + @expr.col("f").count()).with_alias("total_count"),
+    @expr.col("v").count().with_alias("cnt"),
+  ]
+  let plan = LazyFrame::LazyFrame(df).filter(keep).group_by(keys).agg(aggs)
+  let eager = df.filter(keep).group_by(keys).agg(aggs)
+  let out = plan.collect()
+  assert_eq(out, eager)
+  assert_eq(out.check_invariants(), Ok(()))
+}
+
+///|
+test "derived streaming aggregate handles a zero-row first micro-batch" {
+  let n = 5000
+  let base = stream_frame(n)
+  let ids = @series.Series::from_ints("id", Array::makei(n, i => i.to_int64()))
+  let df = DataFrame::DataFrame([
+    ids,
+    base.get_column("g"),
+    base.get_column("v"),
+  ])
+  let keep = @expr.col("id").gt(@expr.lit_int(4096L))
+  let keys = [@expr.col("g")]
+  let aggs = [
+    (@expr.col("v") + @expr.lit_int(1)).sum().with_alias("sum_v"),
+    (@expr.col("v").max() - @expr.col("v").min()).with_alias("span_v"),
+  ]
+  let eager = df.filter(keep).group_by(keys).agg(aggs)
+  let out = LazyFrame::LazyFrame(df)
+    .filter(keep)
+    .group_by(keys)
+    .agg(aggs)
+    .collect()
+  assert_eq(out, eager)
+  assert_eq(out.check_invariants(), Ok(()))
+}
+
+///|
+test "empty streaming input keeps the eager dtype for derived aggregates" {
+  let df = stream_frame(5000)
+  let keep = @expr.col("v").gt(@expr.lit_int(1000))
+  let keys = [@expr.col("g")]
+  let aggs = [
+    (@expr.col("v") + @expr.lit_int(1)).sum().with_alias("shifted_sum"),
+    (@expr.col("v").sum() + @expr.col("v").min()).with_alias("compound"),
+    (@expr.col("f").mean() * @expr.lit_float(2.0)).with_alias("double_mean"),
+  ]
+  let eager = df.filter(keep).group_by(keys).agg(aggs)
+  let out = LazyFrame::LazyFrame(df)
+    .filter(keep)
+    .group_by(keys)
+    .agg(aggs)
+    .collect()
+  assert_eq(out, eager)
+  assert_eq(out.schema(), eager.schema())
+}
+
+///|
+test "non-streamable aggregate shapes fall back to the eager reduction" {
+  let df = stream_frame(5000)
+  let keep = @expr.col("v").gt(@expr.lit_int(-1000)) | @expr.col("v").is_null()
+  let keys = [@expr.col("g")]
+  let cases : Array[Array[@expr.Expr]] = [
+    [@expr.col("v").cast(@types.DataType::Float).sum().with_alias("cast_sum")],
+    [@expr.lit_int(5).sum().with_alias("lit_sum")],
+    [(@expr.col("v") + @expr.col("v").sum()).with_alias("bare_col")],
+    [
+      (@expr.col("v").sum() + @expr.lit_int(1))
+      .cast(@types.DataType::Float)
+      .with_alias("cast_residual"),
+    ],
+    [@expr.col("g").str_to_uppercase().sum().with_alias("bad_sum")],
+    [
+      (@expr.col("v").sum() + @expr.col("v").cast(@types.DataType::Float).sum()).with_alias(
+        "partly_cast",
+      ),
+    ],
+  ]
+  for aggs in cases {
+    let plan = LazyFrame::LazyFrame(df).filter(keep).group_by(keys).agg(aggs)
+    assert_eq(
+      Ok(plan.collect()) catch {
+        e => Err(e)
+      },
+      Ok(df.filter(keep).group_by(keys).agg(aggs)) catch {
+        e => Err(e)
+      },
+    )
+  }
+}
+
+///|
+test "temporal aggregates stream or fall back with the eager result" {
+  let n = 5000
+  let ks : Array[String] = Array::makei(n, i => {
+    if i % 2 == 0 {
+      "a"
+    } else {
+      "b"
+    }
+  })
+  let ts : Array[Int64?] = Array::makei(n, i => Some(i.to_int64() * 1000L))
+  let dur : Array[Int64?] = Array::makei(n, i => Some((i % 7).to_int64() * 10L))
+  let df = DataFrame::DataFrame([
+    @series.Series::from_strings("k", ks),
+    @series.Series::from_timestamp_options("ts", ts),
+    @series.Series::from_duration_options("dur", dur),
+  ])
+  let keep = @expr.col("ts").is_not_null()
+  let keys = [@expr.col("k")]
+  let cases : Array[Array[@expr.Expr]] = [
+    [
+      @expr.col("ts").min().with_alias("min_ts"),
+      @expr.col("ts").max().with_alias("max_ts"),
+    ],
+    [(@expr.col("ts") + @expr.col("dur")).count().with_alias("shifted")],
+    [(@expr.col("ts").min() + @expr.col("dur").max()).with_alias("span")],
+  ]
+  for aggs in cases {
+    let eager = df.filter(keep).group_by(keys).agg(aggs)
+    let out = LazyFrame::LazyFrame(df)
+      .filter(keep)
+      .group_by(keys)
+      .agg(aggs)
+      .collect()
+    assert_eq(out, eager)
+  }
+}
+
+///|
+test "streaming derived aggregate uses the operand dtype on all-null cells" {
+  let df = stream_frame(5000)
+  let nulls : Array[Int64?] = Array::make(5000, None)
+  let with_n = DataFrame::DataFrame([
+    df.get_column("g"),
+    @series.Series::from_int_options("n", nulls),
+  ])
+  let keep = @expr.col("n").is_null()
+  let keys = [@expr.col("g")]
+  let aggs = [
+    (@expr.col("n") + @expr.lit_int(1)).first().with_alias("fst"),
+    (@expr.col("n") + @expr.lit_int(1)).min().with_alias("lo"),
+    ((@expr.col("n") + @expr.lit_int(1)).first() +
+    (@expr.col("n") + @expr.lit_int(1)).last()).with_alias("sum_ends"),
+  ]
+  let eager = with_n.filter(keep).group_by(keys).agg(aggs)
+  let out = LazyFrame::LazyFrame(with_n)
+    .filter(keep)
+    .group_by(keys)
+    .agg(aggs)
+    .collect()
+  assert_eq(out, eager)
+}

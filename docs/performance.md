@@ -178,6 +178,19 @@ cells once per group. A leading zero-row batch still initializes the runner
 from its schema-carrying columns, so a flow whose first micro-batches filter
 to nothing stays on the streaming path.
 
+A grouped aggregation that follows the flow run folds incrementally too. Each
+leaf reduction streams its operand's cells into per-group accumulator state
+across batches — a bare column straight from the batch, or a row-stable
+derived operand (`col("v") * 2 + 1`) evaluated over the batch's whole row
+scope, whose cells cannot observe which rows exist — and a compound expression
+over the leaves (`col("v").max() - col("v").min()`, `col("f").mean() * 2`) is
+evaluated once at the drain over the finished per-group leaf cells instead of
+once per group. A leaf whose operand is not row-stable or carries the
+value-checked temporal `+`/`-` shape, a residual with the same temporal
+exposure, an op or physical dtype without an incremental accumulator, or a
+non-reduction shape all fall back to the buffered whole-frame reduction with
+the same values and first error.
+
 ## Slicing
 
 `slice` / `head` / `tail` (and `DataFrame::slice`) are zero-copy views for

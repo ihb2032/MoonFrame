@@ -1,18 +1,25 @@
 // The streaming aggregation hand-off: what a `StreamAgg` span runs when a
 // flow run is followed directly by a composable grouped reduction. Each
 // incoming batch's keys are materialised and interned into the shared
-// cross-batch grouping, every bare-column composable aggregate folds the
-// batch's rows into its incremental per-group state, and the drained state
-// projects the aggregated frame once — no intermediate frame is stacked.
-// Anything outside that envelope (a non-flow input, a scope-dependent key,
-// a derived aggregation expression, an unsupported op or physical dtype, a
-// zero-row first batch) falls back to the existing whole-frame reduction
-// with its exact schema, values and first error.
+// cross-batch grouping, every composable aggregation leaf folds its operand
+// for the batch's rows into incremental per-group state, and the drained
+// state projects the aggregated frame once — no intermediate frame is
+// stacked. A leaf's operand is either a bare column or a row-stable derived
+// expression evaluated over the batch (its cells cannot observe which rows
+// exist, so the batch scope gives the same values the whole-frame group
+// scope would); a compound aggregation expression over the leaves
+// (`col("a").sum() + col("b").min()`) is evaluated once at the drain over
+// the finished per-group leaf cells instead of once per group. Anything
+// outside that envelope (a non-flow input, a scope-dependent key, a
+// non-row-stable or value-raising operand, an unsupported op or physical
+// dtype) falls back to the existing whole-frame reduction with its exact
+// schema, values and first error.
 
 ///|
-/// Whether the aggregation expressions are bare-column reductions — the
-/// shape the streaming accumulators cover. Top-level aliases are peeled by
-/// `bare_col_agg`; any derived operand or non-aggregation declines.
+/// Whether the aggregation expressions can ride the streaming span: the
+/// input ends in a flow run and the grouping keys are row-stable. What the
+/// expressions themselves stream is decided at the first batch, where the
+/// physical dtypes and schema are known.
 fn stream_aggregate_eligible(
   below : Pipeline,
   keys : Array[@expr.Expr],
@@ -125,41 +132,250 @@ fn agg_probe_dtype(
 }
 
 ///|
+/// Where one streaming aggregation leaf reads its per-row operand: a bare
+/// column pushed straight from each batch, or a row-stable derived
+/// expression evaluated over the batch before it is folded.
+priv enum StreamAggSource {
+  Bare(String)
+  Derived(@expr.Expr)
+}
+
+///|
+/// One streaming aggregation leaf before its accumulator exists: the
+/// reduction op and the source of the per-row operand it folds.
+priv struct StreamLeafSpec {
+  rop : @series.ReduceOp
+  source : StreamAggSource
+}
+
+///|
+/// One output expression's streaming shape: the leaf indices it folds (in
+/// evaluation order) and the residual expression combining their finished
+/// cells — absent when the output is one leaf verbatim.
+priv struct StreamOutputPlan {
+  out_name : String
+  leaves : Array[Int32]
+  residual : @expr.Expr?
+}
+
+///|
+/// The planned streaming decomposition of a grouped aggregation's
+/// expressions: the distinct leaf accumulations to fold and the outputs
+/// that project them.
+priv struct StreamPlan {
+  leaves : Array[StreamLeafSpec]
+  outputs : Array[StreamOutputPlan]
+}
+
+///|
+/// A fold value while planning one aggregation expression over its
+/// streaming leaves: a leaf index, a rebuilt residual node, or a shape the
+/// streaming envelope declines.
+priv enum AggPlanNode {
+  AggLeaf(Int32)
+  AggResidual(@ir.ExprNode)
+  AggUnsupported
+}
+
+///|
+/// The synthetic column name a planned residual reads in place of the
+/// finished leaf at `index`. The NUL prefix cannot collide with a source
+/// column name the residual could legitimately read, because the planning
+/// walk rejects any column reference outside a leaf.
+fn stream_leaf_placeholder(index : Int32) -> String {
+  "\u{0}stream_agg_leaf_" + index.to_string()
+}
+
+///|
+/// Resolve one aggregation leaf's operand: a bare column reference streams
+/// straight from the batch column; any other operand streams only when it
+/// is row-stable and reads at least one column (so its result is frame-tall
+/// and its cells cannot observe which rows exist). Anything else declines.
+fn stream_leaf_source(operand : @ir.ExprNode) -> StreamAggSource? {
+  match operand {
+    @ir.ExprNode::Col(name) => Some(Bare(name))
+    _ => {
+      let expr = @expr.Expr::of_node(operand)
+      if row_stable(operand) && !expr.referenced_columns().is_empty() {
+        Some(Derived(expr))
+      } else {
+        None
+      }
+    }
+  }
+}
+
+///|
+/// Plan the aggregation expressions against the streaming leaves: every
+/// reduction (`Agg`) over a streamable operand becomes a leaf, and the
+/// combinators above them are rebuilt into a residual that reads the
+/// leaves' finished cells through placeholder columns. `None` when any
+/// expression is outside the envelope: a bare column outside an
+/// aggregation, a leaf whose operand is not row-stable, a residual that is
+/// not row-stable, or an expression with no aggregation at all. The
+/// residual only ever reads the placeholder columns this walk inserts — a
+/// column reference outside a leaf declines instead of leaking into it.
+fn plan_stream_aggs(exprs : Array[@expr.Expr]) -> StreamPlan? {
+  let leaves : Array[StreamLeafSpec] = []
+  let outputs : Array[StreamOutputPlan] = []
+  for expr in exprs {
+    let out_name = expr.output_name()
+    let expr_leaves : Array[Int32] = []
+    let planned = strip_alias_layers(expr.node()).fold_postorder((node, kids) => {
+      match node {
+        @ir.ExprNode::Agg(rop, operand) =>
+          match stream_leaf_source(operand) {
+            Some(source) => {
+              let index = leaves.length()
+              leaves.push({ rop, source, })
+              expr_leaves.push(index)
+              AggLeaf(index)
+            }
+            None => AggUnsupported
+          }
+        @ir.ExprNode::Col(_) => AggUnsupported
+        _ => {
+          let rebuilt : Array[@ir.ExprNode] = []
+          let mut ok = true
+          for kid in kids {
+            match kid {
+              AggLeaf(index) =>
+                rebuilt.push(@ir.ExprNode::Col(stream_leaf_placeholder(index)))
+              AggResidual(inner) => rebuilt.push(inner)
+              AggUnsupported => ok = false
+            }
+          }
+          if ok {
+            AggResidual(node.rebuild_children(rebuilt))
+          } else {
+            AggUnsupported
+          }
+        }
+      }
+    })
+    match planned {
+      AggUnsupported => return None
+      AggLeaf(index) =>
+        outputs.push({ out_name, leaves: [index], residual: None, })
+      AggResidual(residual) =>
+        if expr_leaves.is_empty() || !row_stable(residual) {
+          return None
+        } else {
+          outputs.push({
+            out_name,
+            leaves: expr_leaves.copy(),
+            residual: Some(@expr.Expr::of_node(residual)),
+          })
+        }
+    }
+  }
+  Some({ leaves, outputs, })
+}
+
+///|
+/// The value-risk view of one batch frame: the names of its temporal
+/// columns, the family the optimizer's value fence reads. A derived
+/// operand or residual that touches one of these through an `Add` / `Sub`
+/// shape is declined: that shape is the only row-stable refusal that
+/// depends on cell values, and evaluating it over a whole batch could raise
+/// on a different first cell than the whole-frame evaluator's per-group
+/// order.
+fn batch_value_risk(frame : DataFrame) -> ValueRisk {
+  let names : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
+  for field in frame.schema().fields() {
+    let dtype = field.dtype()
+    if dtype is @types.DataType::Date ||
+      dtype is @types.DataType::Timestamp ||
+      dtype is @types.DataType::Duration {
+      ignore(names.insert(field.name()))
+    }
+  }
+  { names, any: false, }
+}
+
+///|
+/// The placeholder-named risk view of a compound residual: the leaves whose
+/// witness dtype is temporal are the names an `Add` / `Sub` in the residual
+/// could check.
+fn residual_value_risk(leaves : Array[StreamLeaf]) -> ValueRisk {
+  let names : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
+  )
+  for i, leaf in leaves {
+    let dtype = leaf.probe
+    if dtype is @types.DataType::Date ||
+      dtype is @types.DataType::Timestamp ||
+      dtype is @types.DataType::Duration {
+      ignore(names.insert(stream_leaf_placeholder(i)))
+    }
+  }
+  { names, any: false, }
+}
+
+///|
+/// One live streaming leaf: the source its per-row operand comes from, the
+/// incremental accumulator folding it, and the dtype witness a cell-less
+/// finish falls back to.
+priv struct StreamLeaf {
+  source : StreamAggSource
+  acc : @rowhash.StreamAgg
+  probe : @types.DataType
+}
+
+///|
 /// The state a streaming aggregation carries across batches: the shared
-/// cross-batch grouping, the key-column witnesses from the first batch, and
-/// one incremental accumulator per aggregation expression.
+/// cross-batch grouping, the key-column witnesses from the first batch, one
+/// incremental accumulator per aggregation leaf, and the output plans that
+/// project the leaves' finished cells.
 priv struct StreamRunner {
   keys : Array[@expr.Expr]
   groups : @rowhash.StreamGroups
   witness : Array[Series]
-  col_names : Array[String]
-  out_names : Array[String]
-  probes : Array[@types.DataType]
-  accs : Array[@rowhash.StreamAgg]
+  leaves : Array[StreamLeaf]
+  outputs : Array[StreamOutputPlan]
+}
+
+///|
+/// The per-row operand of one leaf on this batch: the bare column itself,
+/// or the row-stable derived expression evaluated over the batch's whole
+/// row scope — the batch-local twin of the group scope the whole-frame
+/// evaluator uses.
+fn leaf_operand(
+  source : StreamAggSource,
+  frame : DataFrame,
+  scope : Array[Int32],
+) -> Series raise @types.DataError {
+  match source {
+    Bare(name) => frame.get_column(name)
+    Derived(expr) => eval_expr(expr, frame, scope)
+  }
 }
 
 ///|
 /// Materialise this batch's key columns, intern their rows into the shared
-/// grouping, and fold every aggregation expression's column into its
-/// accumulator under the resulting global group ids.
+/// grouping, and fold every aggregation leaf's operand into its accumulator
+/// under the resulting global group ids.
 fn StreamRunner::feed(
   self : StreamRunner,
   frame : DataFrame,
 ) -> Unit raise @types.DataError {
   let n = frame.nrows()
-  let key_cols = materialize_key_columns(self.keys, frame, n, identity_scope(n))
+  let scope = identity_scope(n)
+  let key_cols = materialize_key_columns(self.keys, frame, n, scope)
   let gids = self.groups.insert_batch(key_cols, n)
   let ng = self.groups.ngroups()
-  for i, acc in self.accs {
-    acc.push(frame.get_column(self.col_names[i]), gids, ng)
+  for leaf in self.leaves {
+    leaf.acc.push(leaf_operand(leaf.source, frame, scope), gids, ng)
   }
 }
 
 ///|
-/// Build the runner on the first non-empty batch and fold that batch into
-/// it. Returns `None` when any aggregation expression's op or physical
-/// dtype has no incremental accumulator — the caller then buffers the
-/// batches and takes the whole-frame reduction path.
+/// Build the runner on the first batch and fold that batch into it. Returns
+/// `None` when any aggregation expression is outside the streaming
+/// envelope — a shape the planner declines, a value-raising derived operand
+/// or residual, or an op or physical dtype with no incremental accumulator
+/// — and the caller then buffers the batches and takes the whole-frame
+/// reduction path.
 fn init_stream_runner(
   frame : DataFrame,
   plan : StreamAggPlan,
@@ -169,54 +385,72 @@ fn init_stream_runner(
     Explicit(keys, _) => keys
     All(keys, _) => keys
   }
-  let key_cols = materialize_key_columns(keys, frame, n, identity_scope(n))
+  let scope = identity_scope(n)
+  let key_cols = materialize_key_columns(keys, frame, n, scope)
   let exprs = match plan {
     Explicit(_, exprs) => exprs
     All(_, op) => agg_all_exprs(frame, key_cols, op)
   }
+  let planned = match plan_stream_aggs(exprs) {
+    Some(planned) => planned
+    None => return None
+  }
   let groups = @rowhash.StreamGroups::new(key_cols.length())
-  let col_names : Array[String] = []
-  let out_names : Array[String] = []
-  let probes : Array[@types.DataType] = []
-  let accs : Array[@rowhash.StreamAgg] = []
-  for expr in exprs {
-    match bare_col_agg(expr.node()) {
-      Some((col_name, rop)) => {
-        let column = frame.get_column(col_name)
-        match @rowhash.StreamAgg::create(column, rop) {
-          Some(acc) => {
-            col_names.push(col_name)
-            out_names.push(expr.output_name())
-            probes.push(agg_probe_dtype(rop, column.dtype()))
-            accs.push(acc)
-          }
-          None => return None
+  let risk = batch_value_risk(frame)
+  let leaves : Array[StreamLeaf] = []
+  let first_operands : Array[Series] = []
+  for spec in planned.leaves {
+    let operand = match spec.source {
+      Derived(expr) =>
+        if value_raises_on_values(expr.node(), risk) {
+          return None
+        } else {
+          leaf_operand(spec.source, frame, scope)
         }
+      Bare(_) => leaf_operand(spec.source, frame, scope)
+    }
+    match @rowhash.StreamAgg::create(operand, spec.rop) {
+      Some(acc) => {
+        leaves.push({
+          source: spec.source,
+          acc,
+          probe: agg_probe_dtype(spec.rop, operand.dtype()),
+        })
+        first_operands.push(operand)
       }
       None => return None
     }
   }
+  let residual_risk = residual_value_risk(leaves)
+  for output in planned.outputs {
+    match output.residual {
+      Some(residual) =>
+        if value_raises_on_values(residual.node(), residual_risk) {
+          return None
+        }
+      None => ()
+    }
+  }
   let gids = groups.insert_batch(key_cols, n)
   let ng = groups.ngroups()
-  let runner : StreamRunner = StreamRunner::{
+  for i, leaf in leaves {
+    leaf.acc.push(first_operands[i], gids, ng)
+  }
+  Some(StreamRunner::{
     keys,
     groups,
     witness: key_cols,
-    col_names,
-    out_names,
-    probes,
-    accs,
-  }
-  for i, acc in runner.accs {
-    acc.push(frame.get_column(runner.col_names[i]), gids, ng)
-  }
-  Some(runner)
+    leaves,
+    outputs: planned.outputs,
+  })
 }
 
 ///|
 /// Project the drained runner: key columns from their representative cells
-/// and aggregation columns from each accumulator's cells, using the same
-/// cell-derived witness fallback as the whole-frame aggregation.
+/// and each aggregation output from its leaves' cells — a single leaf
+/// verbatim, or a compound output by evaluating its residual once over a
+/// frame of the finished leaf columns — using the same cell-derived
+/// witness fallback as the whole-frame aggregation.
 fn StreamRunner::finish(
   self : StreamRunner,
 ) -> DataFrame raise @types.DataError {
@@ -226,13 +460,51 @@ fn StreamRunner::finish(
     let cells = self.groups.representative_cells(i)
     out_cols.push(scalars_to_series(witness.dtype(), witness.name(), cells))
   }
-  for i, acc in self.accs {
-    let cells = acc.finish(ng)
+  let leaf_cells : Array[Array[@types.Scalar]] = []
+  let leaf_dtypes : Array[@types.DataType] = []
+  for leaf in self.leaves {
+    let cells = leaf.acc.finish(ng)
     let witness = match @kernel.infer_cells_dtype(cells) {
       Some(dtype) => dtype
-      None => self.probes[i]
+      None => leaf.probe
     }
-    out_cols.push(scalars_to_series(witness, self.out_names[i], cells))
+    leaf_cells.push(cells)
+    leaf_dtypes.push(witness)
+  }
+  let scope = identity_scope(ng)
+  for output in self.outputs {
+    match output.residual {
+      None => {
+        let index = output.leaves[0]
+        out_cols.push(
+          scalars_to_series(
+            leaf_dtypes[index],
+            output.out_name,
+            leaf_cells[index],
+          ),
+        )
+      }
+      Some(residual) => {
+        let cols : Array[Series] = []
+        for index in output.leaves {
+          cols.push(
+            scalars_to_series(
+              leaf_dtypes[index],
+              stream_leaf_placeholder(index),
+              leaf_cells[index],
+            ),
+          )
+        }
+        let leaf_frame = DataFrame::from_parts(cols, ng)
+        let reduced = eval_expr(residual, leaf_frame, scope)
+        let cells = reduced.to_scalars()
+        let witness = match @kernel.infer_cells_dtype(cells) {
+          Some(dtype) => dtype
+          None => reduced.dtype()
+        }
+        out_cols.push(scalars_to_series(witness, output.out_name, cells))
+      }
+    }
   }
   DataFrame::from_parts(out_cols, ng)
 }

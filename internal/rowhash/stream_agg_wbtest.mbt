@@ -17,8 +17,28 @@ fn cells_exact(a : Array[@types.Scalar], b : Array[@types.Scalar]) -> Bool {
         }
       (@types.Scalar::Bool(x), @types.Scalar::Bool(y)) => x == y
       (@types.Scalar::String(x), @types.Scalar::String(y)) => x == y
+      (@types.Scalar::Date(x), @types.Scalar::Date(y)) => x == y
+      (@types.Scalar::Timestamp(x), @types.Scalar::Timestamp(y)) => x == y
+      (@types.Scalar::Duration(x), @types.Scalar::Duration(y)) => x == y
       (@types.Scalar::Decimal(x), @types.Scalar::Decimal(y)) =>
         decimal_key_equal(x, y)
+      (@types.Scalar::List(x), @types.Scalar::List(y)) =>
+        cells_exact(x.cells(), y.cells())
+      (@types.Scalar::Struct(x), @types.Scalar::Struct(y)) => {
+        let xs = x.fields()
+        let ys = y.fields()
+        xs.length() == ys.length() &&
+        ({
+          let mut same = true
+          for i in 0..<xs.length() {
+            if xs[i].name() != ys[i].name() ||
+              !cells_exact([xs[i].value()], [ys[i].value()]) {
+              same = false
+            }
+          }
+          same
+        })
+      }
       _ => false
     }
     if !same {
@@ -284,17 +304,28 @@ test "StreamAgg::create declines unsupported ops and physical dtypes" {
   let bools = @series.Series::from_bools("v", [true, false])
   let strings = @series.Series::from_strings("v", ["a", "b"])
   let dates = @series.Series::from_date_options("v", [Some(1L), Some(2L)])
-  // Median / quantile / distinct / arg / mode never stream.
+  // Median / quantile never stream yet.
   let skipped : Array[@series.ReduceOp] = [
     @series.ReduceOp::Median,
     @series.ReduceOp::Quantile(0.5, @series.QuantileInterpolation::Linear),
+  ]
+  for op in skipped {
+    assert_true(StreamAgg::create(ints, op) is None)
+  }
+  // Distinct / arg / mode stream over every physical dtype.
+  let total_ops : Array[@series.ReduceOp] = [
     @series.ReduceOp::NUnique,
     @series.ReduceOp::ArgMin,
     @series.ReduceOp::ArgMax,
     @series.ReduceOp::Mode,
   ]
-  for op in skipped {
-    assert_true(StreamAgg::create(ints, op) is None)
+  for op in total_ops {
+    assert_true(StreamAgg::create(ints, op) is Some(_))
+    assert_true(StreamAgg::create(floats, op) is Some(_))
+    assert_true(StreamAgg::create(decs, op) is Some(_))
+    assert_true(StreamAgg::create(bools, op) is Some(_))
+    assert_true(StreamAgg::create(strings, op) is Some(_))
+    assert_true(StreamAgg::create(dates, op) is Some(_))
   }
   // Mean / variance / std refuse decimal, temporal and non-numeric columns.
   let numeric_ops : Array[@series.ReduceOp] = [
@@ -532,4 +563,275 @@ test "StreamGroups groups dictionary keys across batches with typed compare" {
       @types.Scalar::Null,
     ]),
   )
+}
+
+///|
+/// The eager per-group oracle for the reductions `stream_aggregate` declines:
+/// resolve `value.reducer_for(op)` and fold each group's rows in ascending
+/// row order through the reducer — the same call the eager group-by path
+/// makes.
+fn reducer_cells(
+  value : @series.Series,
+  table : RowTable,
+  op : @series.ReduceOp,
+) -> Array[@types.Scalar] raise {
+  let ng = table.ngroups()
+  let group_of = table.group_of_rows()
+  let members : Array[Array[Int32]] = []
+  for _ in 0..<ng {
+    members.push([])
+  }
+  for r in 0..<group_of.length() {
+    members[group_of[r]].push(r)
+  }
+  let (reducer, _) = value.reducer_for(op)
+  let cells : Array[@types.Scalar] = []
+  for g in 0..<ng {
+    let rows = members[g]
+    cells.push(reducer(rows.length(), k => rows[k]))
+  }
+  cells
+}
+
+///|
+fn check_stream_agg_reducer(
+  keys : @series.Series,
+  value : @series.Series,
+  op : @series.ReduceOp,
+) -> Unit raise {
+  let n = value.len()
+  let table = RowTable::build([keys], n)
+  let oracle = reducer_cells(value, table, op)
+  let groups = StreamGroups::new(1)
+  let acc = match StreamAgg::create(value, op) {
+    Some(acc) => acc
+    None => fail("stream state unexpectedly declined")
+  }
+  let cuts : Array[Int32] = [0, 2, 3, 6, 9, n]
+  for c in 0..<(cuts.length() - 1) {
+    let start = cuts[c]
+    if start >= n {
+      continue
+    }
+    let end = if cuts[c + 1] < n { cuts[c + 1] } else { n }
+    let len = end - start
+    let chunk_keys = keys.slice_series(start, len)
+    let chunk_value = value.slice_series(start, len)
+    let gids = groups.insert_batch([chunk_keys], len)
+    acc.push(chunk_value, gids, groups.ngroups())
+  }
+  assert_eq(groups.ngroups(), table.ngroups())
+  assert_true(cells_exact(acc.finish(groups.ngroups()), oracle))
+}
+
+///|
+test "StreamAgg distinct, arg, and mode reductions match the eager reducers" {
+  let keys = @series.Series::from_ints("k", [1L, 1L, 1L, 2L, 2L, 2L, 3L, 3L, 4L])
+  let ints = @series.Series::from_int_options("v", [
+    Some(4L),
+    None,
+    Some(-2L),
+    Some(7L),
+    Some(5L),
+    Some(1L),
+    None,
+    None,
+    Some(0L),
+  ])
+  let floats = @series.Series::from_float_options("v", [
+    Some(1.5),
+    None,
+    Some(2.5),
+    Some(0.0),
+    Some(-0.0),
+    Some(nan()),
+    None,
+    None,
+    Some(-3.25),
+  ])
+  let decs = @series.Series::from_decimals("v", [
+    Some(dec_of("1.5")),
+    None,
+    Some(dec_of("2.25")),
+    Some(@types.Dec128::nan()),
+    Some(dec_of("0.5")),
+    Some(dec_of("1.5")),
+    None,
+    None,
+    Some(dec_of("-1")),
+  ])
+  let bools = @series.Series::from_bool_options("v", [
+    Some(true),
+    None,
+    Some(false),
+    Some(true),
+    Some(true),
+    Some(false),
+    None,
+    None,
+    Some(true),
+  ])
+  let strings = @series.Series::from_string_options("v", [
+    Some("b"),
+    None,
+    Some("a"),
+    Some("c"),
+    Some("a"),
+    Some("d"),
+    None,
+    None,
+    Some("a"),
+  ])
+  let dates = @series.Series::from_date_options("v", [
+    Some(10L),
+    None,
+    Some(3L),
+    Some(5L),
+    Some(5L),
+    Some(7L),
+    None,
+    None,
+    Some(1L),
+  ])
+  let all_ops : Array[@series.ReduceOp] = [
+    @series.ReduceOp::NUnique,
+    @series.ReduceOp::ArgMin,
+    @series.ReduceOp::ArgMax,
+    @series.ReduceOp::Mode,
+  ]
+  for op in all_ops {
+    check_stream_agg_reducer(keys, ints, op)
+    check_stream_agg_reducer(keys, floats, op)
+    check_stream_agg_reducer(keys, decs, op)
+    check_stream_agg_reducer(keys, bools, op)
+    check_stream_agg_reducer(keys, strings, op)
+    check_stream_agg_reducer(keys, dates, op)
+  }
+}
+
+///|
+test "StreamAgg mode tie handling and NaN/signed-zero spelling" {
+  let one_group = @series.Series::from_ints("k", [1L, 1L, 1L, 1L])
+  let ab = @series.Series::from_strings("v", ["A", "B", "B", "A"])
+  for
+    op in [
+      @series.ReduceOp::NUnique,
+      @series.ReduceOp::ArgMin,
+      @series.ReduceOp::ArgMax,
+      @series.ReduceOp::Mode,
+    ] {
+    check_stream_agg_reducer(one_group, ab, op)
+  }
+  // The tie at count 2 goes to the earlier first occurrence (A at k=0),
+  // reached by the equal-count earlier-position leg.
+  let keys = @series.Series::from_ints("k", [1L, 1L, 1L, 1L])
+  let groups = StreamGroups::new(1)
+  let gids = groups.insert_batch([keys], 4)
+  let acc = match StreamAgg::create(ab, @series.ReduceOp::Mode) {
+    Some(acc) => acc
+    None => fail("mode state expected")
+  }
+  acc.push(ab, gids, groups.ngroups())
+  let cells = acc.finish(groups.ngroups())
+  assert_true(cells[0] is @types.Scalar::String("A"))
+  // Folded float spellings: the first-appearing spelling wins the tie and
+  // the output keeps it (-0.0 stays -0.0), while n_unique counts 0 and NaN
+  // as one bucket each.
+  let pos = @series.Series::from_floats("v", [0.0, -0.0, nan(), nan()])
+  let neg = @series.Series::from_floats("v", [-0.0, 0.0, nan(), nan()])
+  let k2 = @series.Series::from_ints("k", [1L, 1L, 1L, 1L])
+  for value in [pos, neg] {
+    for op in [@series.ReduceOp::NUnique, @series.ReduceOp::Mode] {
+      check_stream_agg_reducer(k2, value, op)
+    }
+  }
+  let neg_acc = match StreamAgg::create(neg, @series.ReduceOp::Mode) {
+    Some(acc) => acc
+    None => fail("mode state expected")
+  }
+  let g2 = StreamGroups::new(1)
+  let gids2 = g2.insert_batch([k2], 4)
+  neg_acc.push(neg, gids2, g2.ngroups())
+  let neg_cells = neg_acc.finish(g2.ngroups())
+  assert_true(
+    neg_cells[0] is @types.Scalar::Float(v) &&
+    v.reinterpret_as_uint64() == (-0.0).reinterpret_as_uint64(),
+  )
+  // arg_min / arg_max count every group row in their position `k` (nulls
+  // included) and keep the earliest of equal extrema.
+  let with_nulls = @series.Series::from_int_options("v", [
+    None,
+    Some(5L),
+    Some(3L),
+    Some(3L),
+    None,
+  ])
+  let k5 = @series.Series::from_ints("k", [1L, 1L, 1L, 1L, 1L])
+  for op in [@series.ReduceOp::ArgMin, @series.ReduceOp::ArgMax] {
+    check_stream_agg_reducer(k5, with_nulls, op)
+  }
+  let arg_acc = match StreamAgg::create(with_nulls, @series.ReduceOp::ArgMin) {
+    Some(acc) => acc
+    None => fail("arg state expected")
+  }
+  let g5 = StreamGroups::new(1)
+  let gids5 = g5.insert_batch([k5], 5)
+  arg_acc.push(with_nulls, gids5, g5.ngroups())
+  let arg_cells = arg_acc.finish(g5.ngroups())
+  assert_true(arg_cells[0] is @types.Scalar::Int(2L))
+  // An all-null group yields null for arg / mode and one distinct value for
+  // n_unique.
+  let all_null = @series.Series::from_int_options("v", [None, None, None])
+  let k3 = @series.Series::from_ints("k", [1L, 1L, 1L])
+  for
+    op in [
+      @series.ReduceOp::NUnique,
+      @series.ReduceOp::ArgMin,
+      @series.ReduceOp::ArgMax,
+      @series.ReduceOp::Mode,
+    ] {
+    check_stream_agg_reducer(k3, all_null, op)
+  }
+}
+
+///|
+test "StreamAgg distinct and mode keys nested cells canonically" {
+  let keys = @series.Series::from_ints("k", [1L, 1L, 1L, 1L, 2L, 2L])
+  let lists = @series.Series::from_scalars(
+    "v",
+    [
+      lv([@types.Scalar::Int(1)]),
+      lv([@types.Scalar::Int(1)]),
+      lv([@types.Scalar::Int(2)]),
+      @types.Scalar::Null,
+      lv([@types.Scalar::Int(1)]),
+      lv([@types.Scalar::Int(1)]),
+    ],
+    dtype=list_dtype(),
+  )
+  for
+    op in [
+      @series.ReduceOp::NUnique,
+      @series.ReduceOp::ArgMin,
+      @series.ReduceOp::ArgMax,
+      @series.ReduceOp::Mode,
+    ] {
+    check_stream_agg_reducer(keys, lists, op)
+  }
+}
+
+///|
+test "DistinctKey hash_combine keeps canonical keys together" {
+  let a = DistinctKey::{ gid: 2, cell: @types.Scalar::Float(0.0), }
+  let b = DistinctKey::{ gid: 2, cell: @types.Scalar::Float(-0.0), }
+  let c = DistinctKey::{ gid: 3, cell: @types.Scalar::Float(0.0), }
+  let h1 = Hasher(seed=0)
+  h1.combine(a)
+  let h2 = Hasher(seed=0)
+  h2.combine(b)
+  assert_eq(h1.finalize(), h2.finalize())
+  let h3 = Hasher(seed=0)
+  h3.combine(c)
+  assert_true(h1.finalize() != h3.finalize())
+  assert_eq(Hash::hash(a), Hash::hash(b))
 }

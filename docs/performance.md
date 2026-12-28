@@ -189,7 +189,14 @@ once per group. A leaf whose operand is not row-stable or carries the
 value-checked temporal `+`/`-` shape, a residual with the same temporal
 exposure, an op or physical dtype without an incremental accumulator, or a
 non-reduction shape all fall back to the buffered whole-frame reduction with
-the same values and first error.
+the same values and first error. The incremental accumulators cover `count`,
+`sum`, `mean`, `variance` / `std`, `min` / `max`, `first` / `last`,
+`n_unique` (a null row is one distinct value, and values collapse under the
+same canonical key normalization grouping uses), `arg_min` / `arg_max` (the
+group-local position of the first extremum, nulls and `NaN` skipped) and
+`mode` (the most frequent first-appearing value, nulls skipped);
+`median` / `quantile` and the row-count convenience still take the buffered
+path.
 
 ## Slicing
 

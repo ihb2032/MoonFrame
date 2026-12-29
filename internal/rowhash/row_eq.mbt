@@ -11,7 +11,7 @@
 /// `left` and `right` are expected to carry the same key columns (same
 /// length and matching physical variants, which the callers' dtype checks
 /// establish); a mismatched column count or physical shape compares unequal.
-pub fn rows_equal(
+fn rows_equal(
   left : ArrayView[@series.Series],
   lrow : Int32,
   right : ArrayView[@series.Series],

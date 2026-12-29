@@ -22,30 +22,6 @@ fn words_and_into(
 }
 
 ///|
-fn words_or_into(
-  dst : FixedArray[Word],
-  a : FixedArray[Word],
-  b : FixedArray[Word],
-  n : Int32,
-) -> Unit {
-  for i in 0..<n {
-    dst.unsafe_set(i, a.unsafe_get(i) | b.unsafe_get(i))
-  }
-}
-
-///|
-fn words_andnot_into(
-  dst : FixedArray[Word],
-  a : FixedArray[Word],
-  b : FixedArray[Word],
-  n : Int32,
-) -> Unit {
-  for i in 0..<n {
-    dst.unsafe_set(i, a.unsafe_get(i) & b.unsafe_get(i).lnot())
-  }
-}
-
-///|
 fn words_not_into(
   dst : FixedArray[Word],
   a : FixedArray[Word],

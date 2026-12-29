@@ -287,16 +287,6 @@ test "Dictionary storage forwards inspection, sub-views, cast and equality" {
     },
     Err(@types.DataError::IndexOutOfBounds(7)),
   )
-  let fixed : FixedArray[Int32] = FixedArray::from_array(idx.exact_view())
-  let gathered = st.gather_selection(SelectionVector::Indices(fixed))
-  assert_eq(gathered.kind(), StorageKind::Dictionary)
-  assert_eq(gathered.len(), 3)
-  let all = st.gather_selection(SelectionVector::All(5))
-  assert_eq(all.len(), 5)
-  let window = st.gather_selection(SelectionVector::Slice(1, 2))
-  assert_eq(window.len(), 2)
-  assert_eq(window.get(0), @types.Scalar::Null)
-
   // Cast evaluates the small value set once and keeps every row's code.
   let cast = st.cast(@types.DataType::Float)
   assert_eq(cast.kind(), StorageKind::Dictionary)

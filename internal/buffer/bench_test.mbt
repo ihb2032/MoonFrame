@@ -17,14 +17,6 @@ fn count_valid_bits(bm : Bitmap, n : Int32) -> Int32 {
 }
 
 ///|
-/// Count the valid slots through the set-bit visitor.
-fn count_visited_bits(bm : Bitmap) -> Int32 {
-  let mut count = 0
-  bm.for_each_set_bit(_ => count = count + 1)
-  count
-}
-
-///|
 test "bitmap operations @ 1M" (b : @bench.T) {
   let n = 1000000
   let opts : Array[Int32?] = Array::makei(n, i => {
@@ -57,19 +49,12 @@ test "bitmap operations @ 1M" (b : @bench.T) {
   b.bench(name="bitmap/is_valid_total/1000000", () => {
     b.keep(count_valid_bits(bm, n))
   })
-  b.bench(name="bitmap/for_each_set_bit/1000000", () => {
-    b.keep(count_visited_bits(bm))
-  })
   b.bench(name="bitmap/selected_indices_into/666666", () => {
     b.keep(bm.selected_indices_into(selected))
   })
   b.bench(name="bitmap/take_view/500000", () => b.keep(bm.take_view(idx)))
   b.bench(name="bitmap/and_with/1000000", () => {
     b.keep(bm.and_with(bm_b) catch { _ => bm })
-  })
-  b.bench(name="bitmap/or/1000000", () => b.keep(bm.or(bm_b) catch { _ => bm }))
-  b.bench(name="bitmap/and_not/1000000", () => {
-    b.keep(bm.and_not(bm_b) catch { _ => bm })
   })
   b.bench(name="bitmap/not/1000000", () => b.keep(bm.not()))
 }

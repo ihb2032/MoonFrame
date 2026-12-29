@@ -1,4 +1,22 @@
 ///|
+/// Test-side twin of the retired precomputed-hash probe: dispatched on the
+/// same table shapes so the batched-hash probe paths stay covered.
+fn RowTable::probe_with_hash(
+  self : RowTable,
+  keys : ArrayView[@series.Series],
+  row : Int32,
+  hash : UInt64,
+) -> Int32 {
+  if self.dict_direct.length() > 0 || self.dict_null_gid >= 0 {
+    return self.probe_dict_direct(keys, row)
+  }
+  if self.direct.length() > 0 {
+    return self.probe_direct(keys, row)
+  }
+  self.probe_swiss(keys, row, hash)
+}
+
+///|
 test "RowTable::build uses the direct perfect-hash table for small I64 ranges" {
   let keys = @series.Series::from_ints("k", [5L, -2L, 5L, 7L, -2L])
   let t = RowTable::build([keys], 5)

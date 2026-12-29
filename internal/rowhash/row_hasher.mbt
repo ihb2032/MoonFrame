@@ -408,7 +408,7 @@ pub fn row_has_null(keys : ArrayView[@series.Series], row : Int32) -> Bool {
 ///|
 /// One row's combined hash, using the same column order and mixing as
 /// `row_hashes` so a single probe row hashes like the build rows.
-pub fn row_hash(keys : ArrayView[@series.Series], row : Int32) -> UInt64 {
+fn row_hash(keys : ArrayView[@series.Series], row : Int32) -> UInt64 {
   let nk = keys.length()
   if nk == 0 {
     return HASH_EMPTY

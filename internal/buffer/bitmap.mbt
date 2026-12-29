@@ -214,44 +214,6 @@ pub fn Bitmap::to_bools(self : Bitmap) -> Array[Bool] {
 }
 
 ///|
-/// Visit every valid (1) slot's logical index in ascending order. Whole zero
-/// words are skipped, an all-ones word emits its consecutive run directly,
-/// and a partial word walks its set bits with `ctz` — so the cost follows
-/// the number of valid slots plus one step per word, not `len` slot probes.
-/// An all-valid bitmap visits `0 ..< len` without reading any word.
-pub fn Bitmap::for_each_set_bit(self : Bitmap, visit : (Int32) -> Unit) -> Unit {
-  if self.all_valid {
-    for i in 0..<self.len {
-      visit(i)
-    }
-    return
-  }
-  let nwords = words_needed(self.len)
-  let all_ones = word_all_ones()
-  for k in 0..<nwords {
-    let base = k * WORD_BITS
-    let rem = self.len - base
-    let mut word = word_at_bit(self.words, self.offset + base)
-    if rem < WORD_BITS {
-      word = word & low_mask(rem)
-    }
-    if word == WORD_ZERO {
-      continue
-    }
-    if word == all_ones {
-      for b in 0..<WORD_BITS {
-        visit(base + b)
-      }
-    } else {
-      while word != WORD_ZERO {
-        visit(base + word.ctz())
-        word = word & (word - WORD_ONE)
-      }
-    }
-  }
-}
-
-///|
 /// Write the logical indices of valid (1) slots into `dst`, ascending, and
 /// return how many were written. Fills at most `dst.length()` entries and
 /// stops when it is full, so a caller preallocating `count_ones()` slots
@@ -398,43 +360,7 @@ pub fn Bitmap::and_with(
   if other.all_valid {
     return self
   }
-  combine(self, other, BitCombine::And)
-}
-
-///|
-/// Bitwise disjunction of two equal-length masks: slot `i` is valid exactly
-/// when slot `i` is valid in either. `raise LengthMismatch` when the lengths
-/// differ. Either side entirely valid makes the result entirely valid with
-/// no word array; concrete masks run word-by-word at offset 0 or through the
-/// shifted splice otherwise.
-pub fn Bitmap::or(
-  self : Bitmap,
-  other : Bitmap,
-) -> Bitmap raise @types.DataError {
-  check_same_len(self, other)
-  if self.all_valid || other.all_valid {
-    return Bitmap::all_valid(self.len)
-  }
-  combine(self, other, BitCombine::Or)
-}
-
-///|
-/// Bitwise difference of two equal-length masks: slot `i` is valid exactly
-/// when slot `i` is valid in `self` and not in `other`. `raise LengthMismatch`
-/// when the lengths differ. An entirely valid `other` leaves no slot valid; an
-/// entirely valid `self` is the complement of `other`.
-pub fn Bitmap::and_not(
-  self : Bitmap,
-  other : Bitmap,
-) -> Bitmap raise @types.DataError {
-  check_same_len(self, other)
-  if other.all_valid {
-    return zero_bitmap(self.len)
-  }
-  if self.all_valid {
-    return other.not()
-  }
-  combine(self, other, BitCombine::AndNot)
+  combine_and(self, other)
 }
 
 ///|
@@ -547,14 +473,6 @@ fn BitmapBuilder::materialize_prefix(self : BitmapBuilder) -> FixedArray[Word] {
 }
 
 ///|
-/// Which bitwise word operation `combine` applies.
-priv enum BitCombine {
-  And
-  Or
-  AndNot
-}
-
-///|
 fn check_same_len(self : Bitmap, other : Bitmap) -> Unit raise @types.DataError {
   if self.len != other.len {
     raise @types.DataError::LengthMismatch(self.len, other.len)
@@ -562,38 +480,21 @@ fn check_same_len(self : Bitmap, other : Bitmap) -> Unit raise @types.DataError 
 }
 
 ///|
-/// A concrete all-zero mask of `len` slots — the result of a difference
-/// against an all-valid `other`.
-fn zero_bitmap(len : Int32) -> Bitmap {
-  { words: new_words(len), offset: 0, len, all_valid: false, }
-}
-
-///|
-/// Build the concrete result of a two-mask bitwise operation. Both operands
+/// Build the concrete result of a two-mask bitwise conjunction. Both operands
 /// are concrete (offset-0 operands take the word/V128 batch hooks; a sliced
 /// operand is read through the shifted `word_at_bit` splice), and the tail
 /// word is masked to `len` so padding bits stay zero.
-fn combine(self : Bitmap, other : Bitmap, op : BitCombine) -> Bitmap {
+fn combine_and(self : Bitmap, other : Bitmap) -> Bitmap {
   let len = self.len
   let words = new_words(len)
   let nwords = words_needed(len)
   if self.offset == 0 && other.offset == 0 {
-    match op {
-      BitCombine::And => words_and_into(words, self.words, other.words, nwords)
-      BitCombine::Or => words_or_into(words, self.words, other.words, nwords)
-      BitCombine::AndNot =>
-        words_andnot_into(words, self.words, other.words, nwords)
-    }
+    words_and_into(words, self.words, other.words, nwords)
   } else {
     for k in 0..<nwords {
       let a = word_at_bit(self.words, self.offset + k * WORD_BITS)
       let b = word_at_bit(other.words, other.offset + k * WORD_BITS)
-      let out = match op {
-        BitCombine::And => a & b
-        BitCombine::Or => a | b
-        BitCombine::AndNot => a & b.lnot()
-      }
-      words.unsafe_set(k, out)
+      words.unsafe_set(k, a & b)
     }
   }
   mask_last_word(words, len)

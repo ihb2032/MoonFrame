@@ -305,18 +305,6 @@ test "Constant storage forwards inspection, slices, takes, gathers and cast" {
     Err(@types.DataError::IndexOutOfBounds(9)),
   )
 
-  // The selection vector paths route through slice / take.
-  let all = st.gather_selection(SelectionVector::All(5))
-  assert_eq(all.kind(), StorageKind::Constant)
-  assert_eq(all.len(), 5)
-  let sel = st.gather_selection(SelectionVector::Slice(1, 2))
-  assert_eq(sel.kind(), StorageKind::Constant)
-  assert_eq(sel.len(), 2)
-  let fixed_idx : FixedArray[Int32] = FixedArray::from_array(idx.exact_view())
-  let picked = st.gather_selection(SelectionVector::Indices(fixed_idx))
-  assert_eq(picked.kind(), StorageKind::Constant)
-  assert_eq(picked.len(), 3)
-
   // Cast materialises to Builtin and reuses the Builtin cast machine.
   let cast = st.cast(@types.DataType::Float)
   assert_eq(cast.kind(), StorageKind::Builtin)

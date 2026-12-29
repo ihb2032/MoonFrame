@@ -539,8 +539,7 @@ fn RowTable::dynamic_filter_allows(
 
 ///|
 /// Look up one row of a probe frame with the table's key schema, returning
-/// its group id or `-1` when absent. The probe row's hash is computed here;
-/// `probe_with_hash` takes a batched hash for join probes.
+/// its group id or `-1` when absent. The probe row's hash is computed here.
 pub fn RowTable::probe(
   self : RowTable,
   keys : ArrayView[@series.Series],
@@ -553,25 +552,6 @@ pub fn RowTable::probe(
     return self.probe_direct(keys, row)
   }
   self.probe_swiss(keys, row, row_hash(keys, row))
-}
-
-///|
-/// Look up one probe row using a precomputed combined row hash (the batched
-/// `row_hashes` value); a direct perfect-hash table ignores the hash and looks
-/// the raw key value up.
-pub fn RowTable::probe_with_hash(
-  self : RowTable,
-  keys : ArrayView[@series.Series],
-  row : Int32,
-  hash : UInt64,
-) -> Int32 {
-  if self.dict_direct.length() > 0 || self.dict_null_gid >= 0 {
-    return self.probe_dict_direct(keys, row)
-  }
-  if self.direct.length() > 0 {
-    return self.probe_direct(keys, row)
-  }
-  self.probe_swiss(keys, row, hash)
 }
 
 ///|

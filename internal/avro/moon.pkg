@@ -17,6 +17,7 @@ import {
 
 import {
   "moonbitlang/x/fs",
+  "moonbitlang/core/bench",
 } for "test"
 
 // `core/compress/flate` is still marked experimental upstream; raw DEFLATE

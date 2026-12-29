@@ -21,6 +21,7 @@ import {
 // and to every package that depends on the module.
 import {
   "moonbitlang/x/fs",
+  "moonbitlang/core/bench",
 } for "test"
 
 // The LZ4 / Zstandard codecs declare the targets they build for, and the

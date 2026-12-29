@@ -15,6 +15,7 @@ import {
 
 import {
   "moonbitlang/x/fs",
+  "moonbitlang/core/bench",
   "moonbitlang/core/json",
   "moonbitlang/core/test",
 } for "test"

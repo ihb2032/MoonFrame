@@ -8,10 +8,20 @@
 
 ///|
 /// Build the fill buffer for `fill_null`: keep each valid cell, replace
-/// every null slot (`valid[i] == false`) with `v`. The eight per-dtype
-/// arms share this closure instead of repeating the `mapi` verbatim.
-fn[T] fill_buffer(data : ArrayView[T], valid : Array[Bool], v : T) -> Array[T] {
-  data.mapi((i, x) => if valid[i] { x } else { v })
+/// every null slot with `v`, reading the validity bitmap directly. The
+/// per-dtype arms share this loop instead of repeating the projection.
+fn[T] fill_buffer(
+  data : ArrayView[T],
+  valid : @buffer.Bitmap,
+  v : T,
+) -> Array[T] {
+  Array::makei(data.length(), i => {
+    if @buffer.Bitmap::is_valid_total(valid, i) {
+      data[i]
+    } else {
+      v
+    }
+  })
 }
 
 ///|
@@ -61,7 +71,7 @@ pub fn Series::fill_null(
       None => ()
     }
   }
-  let valid = self.validity_bools()
+  let valid = self.storage.validity()
   let filled = match value {
     @types.Scalar::Null =>
       raise @types.DataError::TypeMismatch(

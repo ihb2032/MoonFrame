@@ -44,6 +44,30 @@ pub fn eval_binary(
 }
 
 ///|
+/// Evaluate one null probe straight from the operand's validity bitmap: the
+/// output is an all-valid `Bool` column holding the inverted (`IsNull`) or
+/// verbatim (`IsNotNull`) validity bit of each slot, read once without
+/// materialising an intermediate `Array[Bool]` mask.
+fn eval_null_probe(operand : Series, want_valid : Bool) -> Series {
+  let n = operand.len()
+  let validity = operand.storage().validity()
+  let builder = @column.ColumnBuilder::new_bool(n)
+  for i in 0..<n {
+    let valid = @buffer.Bitmap::is_valid_total(validity, i)
+    @column.ColumnBuilder::push_bool(
+      builder,
+      if want_valid {
+        valid
+      } else {
+        !valid
+      },
+      true,
+    )
+  }
+  Series::from_builder(operand.name(), builder)
+}
+
+///|
 /// Evaluate one unary operator tag over its operand. The null probes are
 /// plain validity reads — total, the output never null, `IsNull` keeping the
 /// cells a null occupies and `IsNotNull` the rest; the numeric transforms
@@ -57,10 +81,8 @@ pub fn eval_unary(
   match op {
     @ir.UnOp::Neg => eval_neg(operand)
     @ir.UnOp::Not => eval_not(operand)
-    @ir.UnOp::IsNull =>
-      Series::from_bools(operand.name(), operand.validity_bools().map(v => !v))
-    @ir.UnOp::IsNotNull =>
-      Series::from_bools(operand.name(), operand.validity_bools())
+    @ir.UnOp::IsNull => eval_null_probe(operand, false)
+    @ir.UnOp::IsNotNull => eval_null_probe(operand, true)
     @ir.UnOp::IsNan => eval_is_nan(operand)
     @ir.UnOp::IsNotNan => eval_is_not_nan(operand)
     @ir.UnOp::IsFinite => eval_is_finite(operand)

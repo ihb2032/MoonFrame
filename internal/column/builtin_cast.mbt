@@ -167,15 +167,16 @@ fn[U] BuiltinColumn::cast_cells(
   fill : U,
   wrap : (Array[U]) -> ColumnData raise @types.DataError,
 ) -> BuiltinColumn raise @types.DataError {
-  let valid = self.validity.to_bools()
-  let buf : Array[U] = Array::makei(valid.length(), i => {
-    if valid[i] {
+  let n = self.len()
+  let validity = self.validity
+  let buf : Array[U] = Array::makei(n, i => {
+    if @buffer.Bitmap::is_valid_total(validity, i) {
       conv(i)
     } else {
       fill
     }
   })
-  { dtype: result_dtype, data: wrap(buf), validity: self.validity, }
+  { dtype: result_dtype, data: wrap(buf), validity, }
 }
 
 ///|

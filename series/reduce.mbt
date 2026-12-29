@@ -55,17 +55,17 @@ fn present_never(_i : Int32) -> Bool {
 
 ///|
 /// Per-row presence predicate, hoisted once per reduction. A `Builtin` or
-/// `Dictionary` column materialises its validity mask; an all-valid `Numeric`
-/// column needs none (every slot is present) and a `Constant` column answers
-/// one repeated bit (all present or all null), so neither allocates a bitmap.
-/// Read at a *source* row index, which the reducers reach through their `at`
-/// mapping.
+/// `Dictionary` column reads its validity bitmap directly; an all-valid
+/// `Numeric` column needs none (every slot is present) and a `Constant`
+/// column answers one repeated bit (all present or all null), so neither
+/// allocates a bitmap. Read at a *source* row index, which the reducers
+/// reach through their `at` mapping.
 fn reduce_present(storage : @column.ColumnStorage) -> (Int32) -> Bool {
   match storage {
     @column.ColumnStorage::Numeric(_) => present_always
     @column.ColumnStorage::Builtin(_) | @column.ColumnStorage::Dictionary(_) => {
-      let valid = storage.validity().to_bools()
-      i => valid[i]
+      let valid = storage.validity()
+      i => @buffer.Bitmap::is_valid_total(valid, i)
     }
     @column.ColumnStorage::Constant(c) =>
       if c.value().is_null() {

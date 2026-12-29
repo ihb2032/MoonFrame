@@ -560,18 +560,18 @@ pub fn Series::has_nan(self : Series) -> Bool {
   // allocation entirely.
   match (self.dtype(), self.storage.data()) {
     (@types.DataType::Float, @column.ColumnData::F64(buf)) => {
-      let valid = self.validity_bools()
+      let validity = self.storage.validity()
       for i in 0..<buf.length() {
-        if valid[i] && buf[i].is_nan() {
+        if @buffer.Bitmap::is_valid_total(validity, i) && buf[i].is_nan() {
           return true
         }
       }
       false
     }
     (@types.DataType::Decimal, @column.ColumnData::Dec(buf)) => {
-      let valid = self.validity_bools()
+      let validity = self.storage.validity()
       for i in 0..<buf.length() {
-        if valid[i] && buf[i].is_nan() {
+        if @buffer.Bitmap::is_valid_total(validity, i) && buf[i].is_nan() {
           return true
         }
       }

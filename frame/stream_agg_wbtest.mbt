@@ -125,3 +125,19 @@ test "init_stream_runner streams median and quantile reductions" {
   }
   assert_eq(runner.finish(), df.group_by(keys).agg(exprs))
 }
+
+///|
+test "init_stream_runner streams AggregateAll len across batches" {
+  let full = DataFrame::DataFrame([
+    @series.Series::from_strings("k", ["a", "b", "a", "b", "a", "b", "c"]),
+    @series.Series::from_ints("v", [1L, 2L, 3L, 4L, 5L, 6L, 7L]),
+  ])
+  let keys = [@expr.col("k")]
+  let runner = match
+    init_stream_runner(full.slice(0, length=5), All(keys, LazyAggAll::Len)) {
+    Some(runner) => runner
+    None => fail("expected the row-count aggregation to stream")
+  }
+  runner.feed(full.slice(5, length=2))
+  assert_eq(runner.finish(), full.group_by(keys).len())
+}

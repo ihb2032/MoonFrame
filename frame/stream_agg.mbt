@@ -38,8 +38,9 @@ fn last_span_is_flow(below : Pipeline) -> Bool {
 }
 
 ///|
-/// Whether a convenience aggregation is one of the composable streaming
-/// reductions. The row count declines and keeps the blocking path.
+/// Whether a convenience aggregation is one of the streaming reductions:
+/// every `AggregateAll` op streams, the row count through the runner's
+/// per-group row counters and the rest through their column accumulators.
 fn agg_all_streamable(op : LazyAggAll) -> Bool {
   op is LazyAggAll::Sum ||
   op is LazyAggAll::Mean ||
@@ -52,7 +53,8 @@ fn agg_all_streamable(op : LazyAggAll) -> Bool {
   op is LazyAggAll::Count ||
   op is LazyAggAll::First ||
   op is LazyAggAll::Last ||
-  op is LazyAggAll::NUnique
+  op is LazyAggAll::NUnique ||
+  op is LazyAggAll::Len
 }
 
 ///|
@@ -340,14 +342,33 @@ priv struct StreamLeaf {
 ///|
 /// The state a streaming aggregation carries across batches: the shared
 /// cross-batch grouping, the key-column witnesses from the first batch, one
-/// incremental accumulator per aggregation leaf, and the output plans that
-/// project the leaves' finished cells.
+/// incremental accumulator per aggregation leaf, the output plans that
+/// project the leaves' finished cells, and the per-group row counters when
+/// the plan is the row-count convenience (`len`), which reads no column.
 priv struct StreamRunner {
   keys : Array[@expr.Expr]
   groups : @rowhash.StreamGroups
   witness : Array[Series]
   leaves : Array[StreamLeaf]
   outputs : Array[StreamOutputPlan]
+  group_rows : Array[Int64]?
+}
+
+///|
+/// Add one row to each group's row counter — `gids` is the batch's
+/// row-to-group map — growing the counters to the group count first.
+fn add_group_rows(
+  counts : Array[Int64],
+  gids : Array[Int32],
+  ng : Int32,
+) -> Unit {
+  while counts.length() < ng {
+    counts.push(0L)
+  }
+  for i in 0..<gids.length() {
+    let g = gids[i]
+    counts[g] = counts[g] + 1
+  }
 }
 
 ///|
@@ -379,6 +400,10 @@ fn StreamRunner::feed(
   let key_cols = materialize_key_columns(self.keys, frame, n, scope)
   let gids = self.groups.insert_batch(key_cols, n)
   let ng = self.groups.ngroups()
+  match self.group_rows {
+    Some(counts) => add_group_rows(counts, gids, ng)
+    None => ()
+  }
   for leaf in self.leaves {
     leaf.acc.push(leaf_operand(leaf.source, frame, scope), gids, ng)
   }
@@ -402,13 +427,23 @@ fn init_stream_runner(
   }
   let scope = identity_scope(n)
   let key_cols = materialize_key_columns(keys, frame, n, scope)
-  let exprs = match plan {
-    Explicit(_, exprs) => exprs
-    All(_, op) => agg_all_exprs(frame, key_cols, op)
+  // The row-count convenience reads no column: it plans no leaf and counts
+  // each group's rows per batch instead.
+  let len_mode = match plan {
+    All(_, op) => op is LazyAggAll::Len
+    Explicit(_, _) => false
   }
-  let planned = match plan_stream_aggs(exprs) {
-    Some(planned) => planned
-    None => return None
+  let planned = if len_mode {
+    { leaves: [], outputs: [], }
+  } else {
+    let exprs = match plan {
+      Explicit(_, exprs) => exprs
+      All(_, op) => agg_all_exprs(frame, key_cols, op)
+    }
+    match plan_stream_aggs(exprs) {
+      Some(planned) => planned
+      None => return None
+    }
   }
   let groups = @rowhash.StreamGroups::new(key_cols.length())
   let risk = batch_value_risk(frame)
@@ -448,6 +483,11 @@ fn init_stream_runner(
   }
   let gids = groups.insert_batch(key_cols, n)
   let ng = groups.ngroups()
+  let group_rows : Array[Int64]? = if len_mode { Some([]) } else { None }
+  match group_rows {
+    Some(counts) => add_group_rows(counts, gids, ng)
+    None => ()
+  }
   for i, leaf in leaves {
     leaf.acc.push(first_operands[i], gids, ng)
   }
@@ -457,6 +497,7 @@ fn init_stream_runner(
     witness: key_cols,
     leaves,
     outputs: planned.outputs,
+    group_rows,
   })
 }
 
@@ -465,7 +506,8 @@ fn init_stream_runner(
 /// and each aggregation output from its leaves' cells — a single leaf
 /// verbatim, or a compound output by evaluating its residual once over a
 /// frame of the finished leaf columns — using the same cell-derived
-/// witness fallback as the whole-frame aggregation.
+/// witness fallback as the whole-frame aggregation. A row-count plan
+/// appends the per-group row counts as the trailing `len` column.
 fn StreamRunner::finish(
   self : StreamRunner,
 ) -> DataFrame raise @types.DataError {
@@ -520,6 +562,10 @@ fn StreamRunner::finish(
         out_cols.push(scalars_to_series(witness, output.out_name, cells))
       }
     }
+  }
+  match self.group_rows {
+    Some(counts) => out_cols.push(Series::from_ints("len", counts))
+    None => ()
   }
   DataFrame::from_parts(out_cols, ng)
 }

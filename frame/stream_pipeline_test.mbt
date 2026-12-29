@@ -602,3 +602,40 @@ test "streaming AggregateAll median and quantile match eager" {
     },
   )
 }
+
+///|
+test "streaming AggregateAll len counts group rows across micro-batches" {
+  let df = stream_frame(5000)
+  let keep = @expr.col("v").gt(@expr.lit_int(-1000)) | @expr.col("v").is_null()
+  let keys = [@expr.col("g")]
+  let out = LazyFrame::LazyFrame(df).filter(keep).group_by(keys).len().collect()
+  let eager = df.filter(keep).group_by(keys).len()
+  assert_eq(out, eager)
+  assert_eq(out.check_invariants(), Ok(()))
+  // A filter that drops every row keeps the keys + empty len schema.
+  let none = @expr.col("v").gt(@expr.lit_int(100000))
+  let empty = LazyFrame::LazyFrame(df)
+    .filter(none)
+    .group_by(keys)
+    .len()
+    .collect()
+  let eager_empty = df.filter(none).group_by(keys).len()
+  assert_eq(empty, eager_empty)
+  assert_eq(empty.schema(), eager_empty.schema())
+  // A zero-row first micro-batch still streams the row counters.
+  let n = 5000
+  let base = stream_frame(n)
+  let ids = @series.Series::from_ints("id", Array::makei(n, i => i.to_int64()))
+  let with_id = DataFrame::DataFrame([
+    ids,
+    base.get_column("g"),
+    base.get_column("v"),
+  ])
+  let keep2 = @expr.col("id").gt(@expr.lit_int(4096L))
+  let out2 = LazyFrame::LazyFrame(with_id)
+    .filter(keep2)
+    .group_by(keys)
+    .len()
+    .collect()
+  assert_eq(out2, with_id.filter(keep2).group_by(keys).len())
+}

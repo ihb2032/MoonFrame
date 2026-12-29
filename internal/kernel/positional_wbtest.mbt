@@ -136,3 +136,19 @@ test "rolling integer sum slides over nulls and centred windows" {
     @types.Scalar::Int(-9_223_372_036_854_775_808L),
   ])
 }
+
+///|
+test "ewm_reader reads Int and Float buffers directly" {
+  let ints : Array[Int64] = [2L, -3L]
+  let floats : Array[Double] = [1.5, 2.5]
+  let read_i = ewm_reader(@column.ColumnData::I64(ints.exact_view()))
+  assert_eq(read_i(0), 2.0)
+  assert_eq(read_i(1), -3.0)
+  let read_f = ewm_reader(@column.ColumnData::F64(floats.exact_view()))
+  assert_eq(read_f(0), 1.5)
+  assert_eq(read_f(1), 2.5)
+  // The unreachable non-numeric arm reads zero rather than aborting.
+  let bools : Array[Bool] = [true]
+  let read_b = ewm_reader(@column.ColumnData::Bool(bools.exact_view()))
+  assert_eq(read_b(0), 0.0)
+}

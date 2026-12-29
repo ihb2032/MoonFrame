@@ -787,7 +787,7 @@ fn eval_expr(
 /// from the same code path by construction. Total.
 fn evaluate_column_free(expr : @expr.Expr) -> @types.Scalar? {
   let empty = DataFrame::DataFrame([]) catch { _ => return None }
-  eval_expr(expr, empty, []).to_scalars().get(0) catch {
+  Some(eval_expr(expr, empty, []).get(0)) catch {
     _ => None
   }
 }

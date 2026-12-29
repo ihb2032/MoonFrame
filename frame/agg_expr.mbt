@@ -201,7 +201,7 @@ pub fn GroupedDataFrame::agg(
           guard reduced.len() == 1 else {
             raise @types.DataError::LengthMismatch(1, reduced.len())
           }
-          cells.push(reduced.to_scalars()[0])
+          cells.push(reduced.get(0))
         }
         (() => eval_expr(expr, self.source, []).dtype(), cells)
       }

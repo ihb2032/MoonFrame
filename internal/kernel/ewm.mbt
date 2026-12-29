@@ -9,6 +9,21 @@
 // `Float`.
 
 ///|
+/// The typed numeric reader the EWM recurrence folds: `Int` widens to
+/// `Double`, `Float` reads directly. The caller's numeric-dtype gate makes
+/// those the buffers reached; any other buffer reads zero (an unreachable
+/// arm kept total for the reader's signature).
+fn ewm_reader(data : @column.ColumnData) -> (Int32) -> Double {
+  if data is @column.ColumnData::I64(a) {
+    i => a.unsafe_get(i).to_double()
+  } else if data is @column.ColumnData::F64(a) {
+    i => a.unsafe_get(i)
+  } else {
+    _ => 0.0
+  }
+}
+
+///|
 /// Evaluate one exponentially-weighted statistic over an operand column,
 /// keeping the operand's name (the naming verb renames through
 /// `output_name`). `alpha` must sit in `(0, 1]` and `min_samples` at or
@@ -59,11 +74,15 @@ fn eval_ewm(
   let mut q_prev = 0.0
   let mut seen = 0
   let out : Array[Double?] = []
-  for cell in operand.to_scalars() {
-    let x : Double? = match cell {
-      Int(v) => Some(v.to_double())
-      Float(v) => Some(v)
-      _ => None
+  let storage = operand.storage()
+  let validity = storage.validity()
+  let read = ewm_reader(storage.data())
+  let n = operand.len()
+  for i in 0..<n {
+    let x : Double? = if @buffer.Bitmap::is_valid_total(validity, i) {
+      Some(read(i))
+    } else {
+      None
     }
     match x {
       None =>

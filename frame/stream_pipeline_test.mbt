@@ -536,3 +536,69 @@ test "streaming AggregateAll n_unique matches eager over mixed dtypes" {
     mixed.filter(pos).group_by(kk).n_unique(),
   )
 }
+
+///|
+test "streaming aggregate streams median and quantile reductions" {
+  let df = stream_frame(5000)
+  let keep = @expr.col("v").gt(@expr.lit_int(-1000)) | @expr.col("v").is_null()
+  let keys = [@expr.col("g")]
+  let aggs = [
+    @expr.col("v").median().with_alias("med_v"),
+    @expr.col("f").median().with_alias("med_f"),
+    @expr.col("v").quantile(0.25).with_alias("q25_v"),
+    @expr.col("f")
+    .quantile(0.75, interpolation=@series.QuantileInterpolation::Linear)
+    .with_alias("q75_f"),
+    @expr.col("v")
+    .quantile(0.5, interpolation=@series.QuantileInterpolation::Midpoint)
+    .with_alias("q50_v"),
+    (@expr.col("v") + @expr.lit_int(1)).median().with_alias("shifted_med"),
+    (@expr.col("v").median() + @expr.col("f").median()).with_alias("med_sum"),
+  ]
+  let plan = LazyFrame::LazyFrame(df).filter(keep).group_by(keys).agg(aggs)
+  let eager = df.filter(keep).group_by(keys).agg(aggs)
+  let out = plan.collect()
+  assert_eq(out, eager)
+  assert_eq(out.check_invariants(), Ok(()))
+}
+
+///|
+test "streaming AggregateAll median and quantile match eager" {
+  let df = stream_frame(5000)
+  let keep = @expr.col("v").gt(@expr.lit_int(-1000)) | @expr.col("v").is_null()
+  let keys = [@expr.col("g")]
+  let eager_base = df.filter(keep).group_by(keys)
+  assert_eq(
+    LazyFrame::LazyFrame(df).filter(keep).group_by(keys).median().collect(),
+    eager_base.median(),
+  )
+  assert_eq(
+    LazyFrame::LazyFrame(df)
+    .filter(keep)
+    .group_by(keys)
+    .quantile(0.25)
+    .collect(),
+    eager_base.quantile(0.25),
+  )
+  assert_eq(
+    LazyFrame::LazyFrame(df)
+    .filter(keep)
+    .group_by(keys)
+    .quantile(0.75, interpolation=@series.QuantileInterpolation::Linear)
+    .collect(),
+    eager_base.quantile(
+      0.75,
+      interpolation=@series.QuantileInterpolation::Linear,
+    ),
+  )
+  // An out-of-range q declines streaming and surfaces the eager error.
+  let bad = LazyFrame::LazyFrame(df).filter(keep).group_by(keys).quantile(1.5)
+  assert_eq(
+    Ok(bad.collect()) catch {
+      e => Err(e)
+    },
+    Ok(eager_base.quantile(1.5)) catch {
+      e => Err(e)
+    },
+  )
+}

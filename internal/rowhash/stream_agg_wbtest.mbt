@@ -304,14 +304,34 @@ test "StreamAgg::create declines unsupported ops and physical dtypes" {
   let bools = @series.Series::from_bools("v", [true, false])
   let strings = @series.Series::from_strings("v", ["a", "b"])
   let dates = @series.Series::from_date_options("v", [Some(1L), Some(2L)])
-  // Median / quantile never stream yet.
-  let skipped : Array[@series.ReduceOp] = [
+  // Median / quantile stream on numeric columns; an out-of-range q and a
+  // non-numeric column decline to the buffered path's exact error.
+  let order_ops : Array[@series.ReduceOp] = [
     @series.ReduceOp::Median,
     @series.ReduceOp::Quantile(0.5, @series.QuantileInterpolation::Linear),
   ]
-  for op in skipped {
-    assert_true(StreamAgg::create(ints, op) is None)
+  for op in order_ops {
+    assert_true(StreamAgg::create(ints, op) is Some(_))
+    assert_true(StreamAgg::create(floats, op) is Some(_))
+    assert_true(StreamAgg::create(decs, op) is None)
+    assert_true(StreamAgg::create(bools, op) is None)
+    assert_true(StreamAgg::create(strings, op) is None)
+    assert_true(StreamAgg::create(dates, op) is None)
   }
+  assert_true(
+    StreamAgg::create(
+      ints,
+      @series.ReduceOp::Quantile(1.5, @series.QuantileInterpolation::Nearest),
+    )
+    is None,
+  )
+  assert_true(
+    StreamAgg::create(
+      ints,
+      @series.ReduceOp::Quantile(nan(), @series.QuantileInterpolation::Linear),
+    )
+    is None,
+  )
   // Distinct / arg / mode stream over every physical dtype.
   let total_ops : Array[@series.ReduceOp] = [
     @series.ReduceOp::NUnique,
@@ -834,4 +854,57 @@ test "DistinctKey hash_combine keeps canonical keys together" {
   h3.combine(c)
   assert_true(h1.finalize() != h3.finalize())
   assert_eq(Hash::hash(a), Hash::hash(b))
+}
+
+///|
+test "StreamAgg median and quantile match the eager reducers" {
+  let keys = @series.Series::from_ints("k", [1L, 1L, 1L, 2L, 2L, 2L, 3L, 3L, 4L])
+  let ints = @series.Series::from_int_options("v", [
+    Some(4L),
+    None,
+    Some(-2L),
+    Some(7L),
+    Some(5L),
+    Some(1L),
+    None,
+    None,
+    Some(0L),
+  ])
+  let floats = @series.Series::from_float_options("v", [
+    Some(1.5),
+    None,
+    Some(2.5),
+    Some(0.0),
+    Some(-0.0),
+    Some(nan()),
+    None,
+    None,
+    Some(-3.25),
+  ])
+  let no_nan = @series.Series::from_float_options("v", [
+    Some(3.0),
+    Some(1.0),
+    Some(2.0),
+    Some(10.0),
+    Some(20.0),
+    None,
+    Some(7.5),
+    Some(-1.5),
+    Some(4.0),
+  ])
+  let ops : Array[@series.ReduceOp] = [
+    @series.ReduceOp::Median,
+    @series.ReduceOp::Quantile(0.0, @series.QuantileInterpolation::Nearest),
+    @series.ReduceOp::Quantile(0.25, @series.QuantileInterpolation::Nearest),
+    @series.ReduceOp::Quantile(0.25, @series.QuantileInterpolation::Linear),
+    @series.ReduceOp::Quantile(0.75, @series.QuantileInterpolation::Lower),
+    @series.ReduceOp::Quantile(0.75, @series.QuantileInterpolation::Higher),
+    @series.ReduceOp::Quantile(0.5, @series.QuantileInterpolation::Midpoint),
+    @series.ReduceOp::Quantile(1.0, @series.QuantileInterpolation::Linear),
+  ]
+  for op in ops {
+    check_stream_agg_reducer(keys, ints, op)
+    check_stream_agg_reducer(keys, floats, op)
+    check_stream_agg_reducer(keys, no_nan, op)
+  }
 }

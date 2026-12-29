@@ -466,6 +466,110 @@ fn collect_present_skipping_nan(
 }
 
 ///|
+/// The median of an order-statistic window whose present non-NaN values are
+/// `vals`: the middle by order for an odd count, the mean of the two middles
+/// for an even one, as a `Scalar::Float` — `Int` widens to `Double`. A
+/// `saw_nan` window is `NaN` whatever the values, and an empty window is
+/// `Scalar::Null`. Reads `vals` in place through the order-statistic select.
+/// Shared by the `median` reducer and the streaming median accumulator so
+/// both read the same rule.
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn median_cell(vals : Array[Double], saw_nan : Bool) -> @types.Scalar {
+  if saw_nan {
+    @types.Scalar::Float(@double.not_a_number)
+  } else {
+    let m = vals.length()
+    if m == 0 {
+      @types.Scalar::Null
+    } else if m % 2 == 1 {
+      @types.Scalar::Float(@order.select_kth_double(vals, m / 2))
+    } else {
+      let lo = @order.select_kth_double(vals, m / 2 - 1)
+      let hi = @order.select_kth_double(vals, m / 2)
+      @types.Scalar::Float(@numeric.midpoint(lo, hi))
+    }
+  }
+}
+
+///|
+/// The `q`-th quantile of an order-statistic window whose present non-NaN
+/// values are `vals`, under `interpolation`, as a `Scalar::Float`: the
+/// sorted order read at `q * (m - 1)` under the interpolation's rule (and
+/// the median's midpoint overflow rule). A `saw_nan` window is `NaN`, an
+/// empty window is `Scalar::Null`. `q` must already lie in `[0, 1]` (the
+/// range `reduce_quantile` validates before handing a window here). Reads
+/// `vals` in place through the order-statistic select. Shared by the
+/// `quantile` reducer and the streaming quantile accumulator.
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn quantile_cell(
+  vals : Array[Double],
+  saw_nan : Bool,
+  q : Double,
+  interpolation : QuantileInterpolation,
+) -> @types.Scalar {
+  if saw_nan {
+    @types.Scalar::Float(@double.not_a_number)
+  } else {
+    let m = vals.length()
+    if m == 0 {
+      @types.Scalar::Null
+    } else if m == 1 {
+      @types.Scalar::Float(vals[0])
+    } else {
+      let pos = q * (m - 1).to_double()
+      let lo_idx = pos.floor().to_int()
+      let hi_idx = pos.ceil().to_int()
+      let lower = @order.select_kth_double(vals, lo_idx)
+      let higher = if hi_idx == lo_idx {
+        lower
+      } else {
+        @order.select_kth_double(vals, hi_idx)
+      }
+      @types.Scalar::Float(
+        match interpolation {
+          // The `x + 0.5` idiom rounds a `pos` one ulp below a half up
+          // as well — the addition's own rounding carries it onto the
+          // integer — so compare the exact fraction instead: halves
+          // round up, everything below them stays.
+          Nearest =>
+            if pos - lo_idx.to_double() >= 0.5 {
+              higher
+            } else {
+              lower
+            }
+          Linear => {
+            let frac = pos - lo_idx.to_double()
+            if frac == 0.0 {
+              lower
+            } else {
+              // The convex combination, not `lower + frac * (higher -
+              // lower)`: the difference of opposite-sign neighbours
+              // adds their magnitudes and can round to `+inf` before
+              // the fraction shrinks it, while each weighted term here
+              // stays within the larger magnitude and the sum of the
+              // two is the finite value between the neighbours — the
+              // median's overflow rule, spelled for the general
+              // fraction.
+              (1.0 - frac) * lower + frac * higher
+            }
+          }
+          Lower => lower
+          Higher => higher
+          Midpoint =>
+            if lo_idx == hi_idx {
+              lower
+            } else {
+              @numeric.midpoint(lower, higher)
+            }
+        },
+      )
+    }
+  }
+}
+
+///|
 /// `median` reducer over an index window: the middle of the sorted non-null
 /// cells, or the mean of the two middles for an even count, as a
 /// `Scalar::Float` — `Int` widens to `Double`, so a median always types
@@ -480,24 +584,8 @@ fn reduce_median(
   let present = reduce_present(storage)
   let read = numeric_double_reader(storage, "median")
   fn(n : Int32, at : (Int32) -> Int32) {
-    // Collect the present values, then sort: the median is the middle by
-    // order. A `NaN` anywhere in the window is the whole answer, so it is
-    // detected before the middles are read.
     let (vals, saw_nan) = collect_present_skipping_nan(n, at, present, read)
-    if saw_nan {
-      @types.Scalar::Float(@double.not_a_number)
-    } else {
-      let m = vals.length()
-      if m == 0 {
-        @types.Scalar::Null
-      } else if m % 2 == 1 {
-        @types.Scalar::Float(@order.select_kth_double(vals, m / 2))
-      } else {
-        let lo = @order.select_kth_double(vals, m / 2 - 1)
-        let hi = @order.select_kth_double(vals, m / 2)
-        @types.Scalar::Float(@numeric.midpoint(lo, hi))
-      }
-    }
+    median_cell(vals, saw_nan)
   }
 }
 
@@ -526,68 +614,8 @@ fn reduce_quantile(
   let present = reduce_present(storage)
   let read = numeric_double_reader(storage, "quantile")
   fn(n : Int32, at : (Int32) -> Int32) {
-    // Collect the present values, then sort: the quantile reads the sorted
-    // order at pos = q * (m - 1). A `NaN` anywhere in the window is the whole
-    // answer, so it is detected before positions are read — the median rule.
     let (vals, saw_nan) = collect_present_skipping_nan(n, at, present, read)
-    if saw_nan {
-      @types.Scalar::Float(@double.not_a_number)
-    } else {
-      let m = vals.length()
-      if m == 0 {
-        @types.Scalar::Null
-      } else if m == 1 {
-        @types.Scalar::Float(vals[0])
-      } else {
-        let pos = q * (m - 1).to_double()
-        let lo_idx = pos.floor().to_int()
-        let hi_idx = pos.ceil().to_int()
-        let lower = @order.select_kth_double(vals, lo_idx)
-        let higher = if hi_idx == lo_idx {
-          lower
-        } else {
-          @order.select_kth_double(vals, hi_idx)
-        }
-        @types.Scalar::Float(
-          match interpolation {
-            // The `x + 0.5` idiom rounds a `pos` one ulp below a half up
-            // as well — the addition's own rounding carries it onto the
-            // integer — so compare the exact fraction instead: halves
-            // round up, everything below them stays.
-            Nearest =>
-              if pos - lo_idx.to_double() >= 0.5 {
-                higher
-              } else {
-                lower
-              }
-            Linear => {
-              let frac = pos - lo_idx.to_double()
-              if frac == 0.0 {
-                lower
-              } else {
-                // The convex combination, not `lower + frac * (higher -
-                // lower)`: the difference of opposite-sign neighbours
-                // adds their magnitudes and can round to `+inf` before
-                // the fraction shrinks it, while each weighted term here
-                // stays within the larger magnitude and the sum of the
-                // two is the finite value between the neighbours — the
-                // median's overflow rule, spelled for the general
-                // fraction.
-                (1.0 - frac) * lower + frac * higher
-              }
-            }
-            Lower => lower
-            Higher => higher
-            Midpoint =>
-              if lo_idx == hi_idx {
-                lower
-              } else {
-                @numeric.midpoint(lower, higher)
-              }
-          },
-        )
-      }
-    }
+    quantile_cell(vals, saw_nan, q, interpolation)
   }
 }
 

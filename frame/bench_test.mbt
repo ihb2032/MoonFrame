@@ -328,3 +328,54 @@ test "join selective miss filter @ 100k" (b : @bench.T) {
     )
   })
 }
+
+///|
+test "optimizer: stacked filters, simplified predicates and streaming aggregation @ 100k" (
+  b : @bench.T,
+) {
+  let n = 100000
+  let df = fact_frame(n)
+  let p1 = @expr.col("value").gt(@expr.lit_int(25000L))
+  let p2 = @expr.col("value").lt(@expr.lit_int(75000L))
+  let p3 = @expr.col("key").lt(@expr.lit_int(800L))
+  let combined = p1 & p2 & p3
+  b.bench(name="optimizer/stacked-filters/\{n}", () => {
+    b.keep(
+      LazyFrame::LazyFrame(df).filter(p1).filter(p2).filter(p3).collect() catch {
+        _ => df
+      },
+    )
+  })
+  b.bench(name="optimizer/multi-predicate/\{n}", () => {
+    b.keep(
+      LazyFrame::LazyFrame(df).filter(combined).collect() catch {
+        _ => df
+      },
+    )
+  })
+  let simplified = @expr.col("value").eq(@expr.lit_int(50000L)).not() &
+    @expr.col("key").is_null().not()
+  b.bench(name="optimizer/simplified-filter/\{n}", () => {
+    b.keep(
+      LazyFrame::LazyFrame(df).filter(simplified).collect() catch {
+        _ => df
+      },
+    )
+  })
+  b.bench(name="optimizer/streaming-agg/\{n}", () => {
+    b.keep(
+      LazyFrame::LazyFrame(df)
+      .filter(p1)
+      .group_by([@expr.col("key")])
+      .agg([
+        @expr.col("value").sum(),
+        @expr.col("value").mean(),
+        @expr.col("value").n_unique(),
+        @expr.col("value").median(),
+      ])
+      .collect() catch {
+        _ => df
+      },
+    )
+  })
+}

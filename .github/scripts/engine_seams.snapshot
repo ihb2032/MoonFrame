@@ -37,7 +37,7 @@ series | doc_hidden internal_engine | pub fn Series::from_timestamp_options( nam
 series | doc_hidden internal_engine | pub fn Series::gather_series( self : Series, idx : ArrayView[Int32], ) -> Series raise @types.DataError | used by: frame,internal/kernel
 series | doc_hidden internal_engine | pub fn Series::gather_series_opt( self : Series, idx : FixedArray[Int32], out_name : String, ) -> Series raise @types.DataError | used by: frame
 series | doc_hidden internal_engine | pub fn Series::is_canonical(self : Series) -> Bool | used by: (no production caller outside series)
-series | doc_hidden internal_engine | pub fn Series::key_cells(self : Series) -> Array[KeyCell] | used by: frame,internal/kernel
+series | doc_hidden internal_engine | pub fn Series::key_cells(self : Series) -> Array[KeyCell] | used by: internal/kernel
 series | doc_hidden internal_engine | pub fn Series::mask_true_indices(self : Series) -> Array[Int32]? | used by: frame
 series | doc_hidden internal_engine | pub fn Series::mean_opt(self : Series) -> Double? | used by: frame
 series | doc_hidden internal_engine | pub fn Series::preserve_backend(self : Series, rebuilt : Series) -> Series | used by: frame

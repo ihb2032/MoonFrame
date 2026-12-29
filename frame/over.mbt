@@ -1,12 +1,12 @@
 // The window-function evaluator behind `Expr::over` — the one place a
 // frame-tall expression reads its own grouping. The keys evaluate against
-// the whole frame (identity scope), rows partition through the same
-// `KeyCell` map `group_by` builds (first-appearance order, a null key its
-// own group — invisible here, since the output stitches back in row
-// order), and the inner expression evaluates once per group through the
-// ordinary evaluator under the group's row scope. The stitch rule is the
-// length contract's window half: a group-length result lands cell-for-cell,
-// a length-1 result (an aggregation) broadcasts over the group, anything
+// the whole frame (identity scope), rows partition through the same row
+// table `group_by` builds (first-appearance order, a null key its own
+// group — invisible here, since the output stitches back in row order),
+// and the inner expression evaluates once per group through the ordinary
+// evaluator under the group's row scope. The stitch rule is the length
+// contract's window half: a group-length result lands cell-for-cell, a
+// length-1 result (an aggregation) broadcasts over the group, anything
 // else is the caller's shape error.
 
 ///|
@@ -55,19 +55,13 @@ fn eval_over(
     let probe = eval_expr(@expr.Expr::of_node(inner), df, identity)
     return scalars_to_series(probe.dtype(), probe.name(), [])
   }
-  // The partition: one pass over the rows building each group's row list,
-  // keyed by the row's key cells — the same key assembly `group_by` runs
-  // (`row_group_key`), so the null-key and NaN-folding rules cannot drift
-  // between the two.
-  let by_key : Map[Array[KeyCell], Array[Int32]] = Map([])
-  let per_column = key_columns.map(c => c.key_cells())
-  for i in 0..<n {
-    let row_key = row_group_key(per_column, i)
-    match by_key.get(row_key) {
-      Some(rows) => rows.push(i)
-      None => by_key[row_key] = [i]
-    }
-  }
+  // The partition: the same columnar row table `group_by` builds — group
+  // ids in first-appearance order, each group's rows in ascending row
+  // order — so the null-key and NaN-folding rules cannot drift between the
+  // two.
+  let table = @rowhash.RowTable::build(key_columns, n)
+  let groups = table.group_index()
+  let ng = table.ngroups()
   // Stitch: each group's result lands back at the group's own rows, a
   // length-1 result broadcast within the group. Groups evaluate the same
   // expression, but a `map` closure can answer a different dtype per
@@ -79,7 +73,14 @@ fn eval_over(
   let mut dtype = @types.DataType::Null
   let mut first = true
   let cells : Array[@types.Scalar] = Array::makei(n, _ => @types.Scalar::Null)
-  for _, rows in by_key {
+  let rows : Array[Int32] = []
+  for gid in 0..<ng {
+    rows.clear()
+    let mut row = groups.group_head(gid)
+    while row >= 0 {
+      rows.push(row)
+      row = groups.next_row(row)
+    }
     let part = eval_expr(@expr.Expr::of_node(inner), df, rows)
     let g = rows.length()
     if part.len() != g && part.len() != 1 {

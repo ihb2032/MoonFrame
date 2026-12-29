@@ -5,7 +5,7 @@
 // shared reduction dispatch (`reducer_for`) — are `Series` methods, reached
 // by dot syntax from anywhere the type is visible, so they need no binding
 // here. What the `using` import below binds are the pieces that are *not*
-// methods and cannot become them: the types `Series` / `KeyCell` / `ReduceOp`
+// methods and cannot become them: the types `Series` / `ReduceOp`
 // (method coherence pins a type's methods to its own package, but a bare name
 // for the type itself does not come with the import) and the shared reduction
 // projection (`scalars_to_series`, whose first argument is a dtype rather
@@ -22,4 +22,4 @@
 // `mask_true_indices`.
 
 ///|
-using @series {type Series, type KeyCell, type ReduceOp, scalars_to_series}
+using @series {type Series, type ReduceOp, scalars_to_series}

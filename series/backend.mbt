@@ -113,13 +113,13 @@ pub fn Series::preserve_backend(self : Series, rebuilt : Series) -> Series {
 /// would allocate — a `Numeric` column is present in every slot by
 /// construction, and a `Constant` is present in every slot or none.
 /// Equivalent to `storage.validity().to_bools()` but without the intermediate
-/// bitmap on the fast path. The row-level scanners (`sort` and `drop_nulls`;
-/// `group_by` and `join` build keys from `key_cells` instead) and the
-/// elementwise expression kernels (the frame evaluator and the kernel layer,
-/// whose operands are frequently `Numeric`) read the mask by plain index, so
-/// they share this instead of each repacking a throwaway bitmap for a
-/// `Numeric` or `Constant` column. Takes the `Series`, not its storage, so a
-/// caller reads a column's validity without naming the storage layer.
+/// bitmap on the fast path. The row-level scanners (`sort` and `drop_nulls`),
+/// the expression kernels (the frame evaluator and the kernel layer, whose
+/// operands are frequently `Numeric`) and the row-table grouping keys read
+/// the mask by plain index, so they share this instead of each repacking a
+/// throwaway bitmap for a `Numeric` or `Constant` column. Takes the
+/// `Series`, not its storage, so a caller reads a column's validity without
+/// naming the storage layer.
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn Series::validity_bools(self : Series) -> Array[Bool] {

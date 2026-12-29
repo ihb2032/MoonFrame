@@ -1,7 +1,7 @@
 ///|
 /// Which row of a set of duplicates `DataFrame::unique` keeps. Two rows are
-/// duplicates under the same composite
-/// `KeyCell` encoding `group_by` / `join` use (a `Float` `NaN` equals `NaN`,
+/// duplicates under the same canonical cell key
+/// `group_by` / `join` use (a `Float` `NaN` equals `NaN`,
 /// `-0.0` folds into `+0.0`, and a **null** cell is an ordinary value).
 ///
 /// - `First` keeps the earliest occurrence of each distinct row;
@@ -26,8 +26,8 @@ pub extend KeepStrategy with Debug::{to_repr}
 
 ///|
 /// Drop duplicate rows. Two rows are
-/// duplicates when every cell is equal under the same composite `KeyCell`
-/// encoding `group_by` and `join` use: a `Float`
+/// duplicates when every cell is equal under the same canonical cell key
+/// `group_by` and `join` use: a `Float`
 /// `NaN` equals `NaN`, `-0.0` folds into `+0.0`, and — like a `group_by` key — a
 /// **null** cell is an ordinary value, so two rows that are null in the same
 /// places (and equal elsewhere) are duplicates.
@@ -178,8 +178,8 @@ fn DataFrame::duplication_mask(
 /// A `Bool` cell per row marking rows that duplicate some other row —
 /// **every** occurrence of a repeated composite key is `true` (the
 /// row-level mask over all columns; there is no per-column spelling).
-/// Two rows are duplicates under the same composite
-/// `KeyCell` encoding `unique` / `group_by` use. Total — never fails.
+/// Two rows are duplicates under the same canonical cell key
+/// `unique` / `group_by` use. Total — never fails.
 pub fn DataFrame::is_duplicated(self : DataFrame) -> Series {
   self.duplication_mask("is_duplicated", true)
 }

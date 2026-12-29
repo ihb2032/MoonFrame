@@ -105,8 +105,8 @@ fn float_key_cell(v : Double) -> KeyCell {
 /// The whole column's key cells, read off the typed buffer directly — the
 /// same per-cell encoding a `Scalar` normalises to (the `float_key_cell`
 /// fold on the `F64` arm, raw `KInt` / `KBool` / `KStr` on the others),
-/// without materialising the boxed `Scalar` layer in between. The key
-/// builder of the group / join / unique paths: what was
+/// without materialising the boxed `Scalar` layer in between. The columnar
+/// key reader the expression distinct kernel partitions on: what was
 /// `column.to_scalars()` then per-cell normalisation becomes one pass
 /// here, sharing `count_distinct`'s reader arms so "one key cell" has one
 /// spelling per buffer across every consumer.

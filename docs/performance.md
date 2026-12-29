@@ -63,11 +63,11 @@ a validity bitmap: a broadcast literal or whole-frame aggregation, or an
 all-null fill that collapses to one scalar, costs `O(1)` storage whatever the
 row count.
 
-- **Metadata transforms.** `slice` / `head` / `tail` and `gather_selection`
-  (`All` / `Slice` / `Indices`) keep the constant backend and change only the
-  length; `take` validates its indices and returns the same constant at the
-  gathered length. A gather with a negative sentinel or out-of-range index
-  hardens to null cells and rebuilds through the dense path.
+- **Metadata transforms.** `slice` / `head` / `tail` keep the constant
+  backend and change only the length; `take` validates its indices and returns
+  the same constant at the gathered length. A gather with a negative sentinel
+  or out-of-range index hardens to null cells and rebuilds through the dense
+  path.
 - **Binary kernels.** Numeric arithmetic and comparison read the constant
   scalar once and run one tight loop over the other operand's buffer and
   validity bitmap, skipping the dense constant operand entirely. A whole-frame

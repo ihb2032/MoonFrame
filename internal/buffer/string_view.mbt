@@ -165,7 +165,7 @@ pub fn StringViewArray::len(self : StringViewArray) -> Int32 {
 ///|
 /// Byte length of cell `i` — read from the view's length field, without
 /// touching the payload buffer even for long cells.
-pub fn StringViewArray::byte_len(self : StringViewArray, i : Int32) -> Int32 {
+fn StringViewArray::byte_len(self : StringViewArray, i : Int32) -> Int32 {
   let slot = view_slot_offset(self.base + i)
   read_i32_le(self.views, slot)
 }

@@ -1,7 +1,7 @@
 // Whitebox word-layout tests for the validity `Bitmap`: the 64-bit and
 // 32-bit word packing, every partial head/tail mask, the all-valid
-// allocation-free marker, the mask combinators, and the set-bit traversal
-// paths (full word, zero word, sparse ctz, dense overwrite) against naive
+// allocation-free marker, the mask conjunction / complement, and the selected-index
+// traversal paths (full word, zero word, sparse ctz, dense overwrite) against naive
 // per-bit references.
 
 ///|
@@ -33,16 +33,8 @@ fn word_ref_window(
 }
 
 ///|
-fn word_ref_zip(a : Array[Bool], b : Array[Bool], op : Int32) -> Array[Bool] {
-  Array::makei(a.length(), i => {
-    if op == 0 {
-      a[i] && b[i]
-    } else if op == 1 {
-      a[i] || b[i]
-    } else {
-      a[i] && !b[i]
-    }
-  })
+fn word_ref_zip(a : Array[Bool], b : Array[Bool]) -> Array[Bool] {
+  Array::makei(a.length(), i => a[i] && b[i])
 }
 
 ///|
@@ -59,13 +51,6 @@ fn word_ref_indices(pattern : Array[Bool]) -> Array[Int32] {
 ///|
 fn word_mask_of(pattern : Array[Bool]) -> Bitmap {
   Bitmap::from_options(pattern.map(v => if v { Some(0) } else { None }))
-}
-
-///|
-fn word_collect_set_bits(bm : Bitmap) -> Array[Int32] {
-  let out : Array[Int32] = []
-  bm.for_each_set_bit(i => out.push(i))
-  out
 }
 
 ///|
@@ -122,7 +107,6 @@ test "word layout: lengths, offsets and partial words match per-bit references" 
           assert_eq(view.to_bools(), expected)
           assert_eq(view.count_ones(), word_ref_count(expected))
           assert_eq(view.null_count(), length - word_ref_count(expected))
-          assert_eq(word_collect_set_bits(view), expected_idx)
           let exact : Array[Int32] = Array::make(expected_idx.length(), -1)
           assert_eq(view.selected_indices_into(exact), expected_idx.length())
           for i in 0..<expected_idx.length() {
@@ -166,14 +150,9 @@ test "all-valid marker is allocation-free and combines without word arrays" {
     let b = word_mask_of(pattern)
     assert_eq(all.and_with(b).to_bools(), pattern)
     assert_eq(b.and_with(all).to_bools(), pattern)
-    assert_eq(all.or(b).to_bools(), Array::make(n, true))
-    assert_eq(b.or(all).to_bools(), Array::make(n, true))
     let inverted = pattern.map(v => !v)
-    assert_eq(all.and_not(b).to_bools(), inverted)
-    assert_eq(b.and_not(all).to_bools(), Array::make(n, false))
     assert_eq(all.not().to_bools(), Array::make(n, false))
     assert_eq(b.not().to_bools(), inverted)
-    assert_eq(word_collect_set_bits(all), Array::makei(n, i => i))
     let cut = if n > 2 { n - 2 } else { 0 }
     let dst : Array[Int32] = Array::make(cut, -1)
     assert_eq(all.selected_indices_into(dst), cut)
@@ -190,7 +169,7 @@ test "all-valid marker is allocation-free and combines without word arrays" {
 }
 
 ///|
-test "mask combinators over aligned words, shifted views and length mismatches" {
+test "mask conjunction and complement over aligned words, shifted views and length mismatches" {
   let lengths = [
     0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 1000,
   ]
@@ -199,9 +178,7 @@ test "mask combinators over aligned words, shifted views and length mismatches" 
     let b = word_ref_pattern(n, 4)
     let ba = word_mask_of(a)
     let bb = word_mask_of(b)
-    assert_eq(ba.and_with(bb).to_bools(), word_ref_zip(a, b, 0))
-    assert_eq(ba.or(bb).to_bools(), word_ref_zip(a, b, 1))
-    assert_eq(ba.and_not(bb).to_bools(), word_ref_zip(a, b, 2))
+    assert_eq(ba.and_with(bb).to_bools(), word_ref_zip(a, b))
     assert_eq(ba.not().to_bools(), a.map(v => !v))
     if n >= 5 {
       let length = n - 2
@@ -209,36 +186,22 @@ test "mask combinators over aligned words, shifted views and length mismatches" 
       let vb = bb.slice_view(2, length)
       let ea = word_ref_window(a, 1, length)
       let eb = word_ref_window(b, 2, length)
-      assert_eq(va.and_with(vb).to_bools(), word_ref_zip(ea, eb, 0))
-      assert_eq(va.or(vb).to_bools(), word_ref_zip(ea, eb, 1))
-      assert_eq(va.and_not(vb).to_bools(), word_ref_zip(ea, eb, 2))
+      assert_eq(va.and_with(vb).to_bools(), word_ref_zip(ea, eb))
       assert_eq(va.not().to_bools(), ea.map(v => !v))
       let aligned = ba.slice_view(0, length)
       let ealigned = word_ref_window(a, 0, length)
-      assert_eq(aligned.and_with(vb).to_bools(), word_ref_zip(ealigned, eb, 0))
-      assert_eq(aligned.or(vb).to_bools(), word_ref_zip(ealigned, eb, 1))
-      assert_eq(aligned.and_not(vb).to_bools(), word_ref_zip(ealigned, eb, 2))
+      assert_eq(aligned.and_with(vb).to_bools(), word_ref_zip(ealigned, eb))
     }
   }
   // Concrete zero-length masks exercise the empty word loop.
   let z1 = Bitmap::all_valid(0).take_view([])
   let z2 = Bitmap::all_valid(0).take_view([])
   assert_eq(z1.and_with(z2).to_bools(), [])
-  assert_eq(z1.or(z2).to_bools(), [])
-  assert_eq(z1.and_not(z2).to_bools(), [])
   assert_eq(z1.not().to_bools(), [])
   let x = word_mask_of([true, false, true])
   let y = word_mask_of([true, false])
   assert_true(
     (Ok(ignore(x.and_with(y))) catch { e => Err(e) })
-    is Err(@types.DataError::LengthMismatch(3, 2)),
-  )
-  assert_true(
-    (Ok(ignore(x.or(y))) catch { e => Err(e) })
-    is Err(@types.DataError::LengthMismatch(3, 2)),
-  )
-  assert_true(
-    (Ok(ignore(x.and_not(y))) catch { e => Err(e) })
     is Err(@types.DataError::LengthMismatch(3, 2)),
   )
 }
@@ -276,7 +239,6 @@ test "set-bit traversal: full words, zero words, sparse, dense and capacities" {
       128
     }
   })
-  assert_eq(word_collect_set_bits(mixed), mixed_idx)
   let dst : Array[Int32] = Array::make(65, -1)
   assert_eq(mixed.selected_indices_into(dst), 65)
   for i in 0..<65 {
@@ -301,7 +263,6 @@ test "set-bit traversal: full words, zero words, sparse, dense and capacities" {
   assert_eq(cut1[0], 0)
   // Sparse words walk ctz; a one-slot destination stops mid-word.
   let sparse = word_mask_of(Array::makei(100, i => i == 1 || i == 70))
-  assert_eq(word_collect_set_bits(sparse), [1, 70])
   let sparse_one : Array[Int32] = Array::make(1, -1)
   assert_eq(sparse.selected_indices_into(sparse_one), 1)
   assert_eq(sparse_one[0], 1)
@@ -316,7 +277,6 @@ test "set-bit traversal: full words, zero words, sparse, dense and capacities" {
     dense_idx.push(i)
   }
   dense_idx.push(40)
-  assert_eq(word_collect_set_bits(dense), dense_idx)
   let dense_exact : Array[Int32] = Array::make(17, -1)
   assert_eq(dense.selected_indices_into(dense_exact), 17)
   assert_eq(dense_exact, dense_idx)
@@ -329,5 +289,4 @@ test "set-bit traversal: full words, zero words, sparse, dense and capacities" {
   let empty = Bitmap::all_valid(0).take_view([])
   let no_room : Array[Int32] = []
   assert_eq(empty.selected_indices_into(no_room), 0)
-  assert_eq(word_collect_set_bits(empty), [])
 }

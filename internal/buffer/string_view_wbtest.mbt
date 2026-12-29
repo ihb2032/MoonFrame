@@ -351,3 +351,39 @@ test "take_view maps negative sentinel indices to empty placeholder cells" {
   assert_eq(nulls.len(), 2)
   assert_eq(nulls.to_strings(), ["", ""])
 }
+
+///|
+test "concat copies inline and payload cells in part order" {
+  let long_a = "a-long-payload-string-over-twelve-bytes"
+  let long_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  let a = StringViewArray::from_string_options([Some("ab"), None, Some(long_a)])
+  let b = StringViewArray::from_strings([long_b, "cd"])
+  let c = StringViewArray::empty()
+  let out = StringViewArray::concat([a, b, c])
+  assert_eq(out.len(), 5)
+  assert_eq(out.get(0), "ab")
+  assert_eq(out.byte_len(1), 0)
+  assert_eq(out.get(2), long_a)
+  assert_eq(out.get(3), long_b)
+  assert_eq(out.get(4), "cd")
+  // A sliced part keeps its shifted base offset.
+  let shifted = StringViewArray::concat([a.slice_view(1, 2)])
+  assert_eq(shifted.len(), 2)
+  assert_eq(shifted.get(0), "")
+  assert_eq(shifted.get(1), long_a)
+  let none : Array[StringViewArray] = []
+  assert_eq(StringViewArray::concat(none).len(), 0)
+}
+
+///|
+test "concat refuses a long-cell payload past its bound" {
+  let long = "a-long-payload-string-over-twelve-bytes"
+  let part = StringViewArray::from_strings([long, "x"])
+  assert_true(
+    (Ok(ignore(StringViewArray::concat_capped([part], 8L))) catch {
+      e => Err(e)
+    })
+    is Err(@types.DataError::InvalidOperation(_)),
+  )
+  assert_eq(StringViewArray::concat_capped([part], 1L << 20).get(0), long)
+}

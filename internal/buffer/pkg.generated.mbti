@@ -44,6 +44,7 @@ pub struct StringViewArray {
 pub fn StringViewArray::cell_bytes(Self, Int32) -> BytesView
 pub fn StringViewArray::cell_cmp(Self, Int32, Self, Int32) -> Int32
 pub fn StringViewArray::cell_eq(Self, Int32, Self, Int32) -> Bool
+pub fn StringViewArray::concat(ArrayView[Self]) -> Self raise @types.DataError
 pub fn StringViewArray::empty() -> Self
 pub fn StringViewArray::from_string_options(Array[String?]) -> Self raise @types.DataError
 pub fn StringViewArray::from_strings(Array[String]) -> Self raise @types.DataError

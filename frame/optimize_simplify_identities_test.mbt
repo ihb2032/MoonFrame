@@ -132,3 +132,55 @@ test "the Bool proof keeps dtype errors on non-Bool operands" {
     },
   )
 }
+
+///|
+test "boolean literal comparisons fold to the operand or its negation" {
+  let df = plan_sales_df()
+  let base = @expr.col("qty").gt(@expr.lit_int(50))
+  let positive : Array[@expr.Expr] = [
+    base.eq(@expr.lit_bool(true)),
+    @expr.lit_bool(true).eq(base),
+    base.ne(@expr.lit_bool(false)),
+    @expr.lit_bool(false).ne(base),
+  ]
+  for predicate in positive {
+    let plan = LazyFrame::LazyFrame(df).filter(predicate)
+    assert_eq(
+      plan.explain(optimized=true),
+      "FILTER (col(qty) > 50)\n  SCAN [4×3]",
+    )
+    assert_eq(plan.collect(), df.filter(predicate))
+    assert_eq(plan.collect(), df.filter(base))
+  }
+  let negated : Array[@expr.Expr] = [
+    base.eq(@expr.lit_bool(false)),
+    @expr.lit_bool(false).eq(base),
+    base.ne(@expr.lit_bool(true)),
+    @expr.lit_bool(true).ne(base),
+  ]
+  for predicate in negated {
+    let plan = LazyFrame::LazyFrame(df).filter(predicate)
+    assert_eq(
+      plan.explain(optimized=true),
+      "FILTER (not (col(qty) > 50))\n  SCAN [4×3]",
+    )
+    assert_eq(plan.collect(), df.filter(predicate))
+    assert_eq(plan.collect(), df.filter(base.not()))
+  }
+  // A non-Bool-valued operand keeps the comparison so its dtype error still
+  // surfaces exactly as the as-built plan reports it.
+  let bad_right = @expr.col("qty").eq(@expr.lit_bool(true))
+  let bad_left = @expr.lit_bool(true).eq(@expr.col("qty"))
+  for predicate in [bad_right, bad_left] {
+    let plan = LazyFrame::LazyFrame(df).filter(predicate)
+    assert_eq(plan.explain(optimized=true), plan.explain())
+    assert_eq(
+      Ok(plan.collect()) catch {
+        e => Err(e)
+      },
+      Ok(df.filter(predicate)) catch {
+        e => Err(e)
+      },
+    )
+  }
+}

@@ -225,7 +225,13 @@ fn bool_valued(node : @ir.ExprNode) -> Bool {
 ///   (`Ne` is true where `Eq` is false, on NaN too), and both spellings
 ///   run the same `compare` kernel so their errors are identical;
 /// - a `true` literal on either side of `And` (a `false` literal of `Or`)
-///   leaves a Bool-valued other operand unchanged.
+///   leaves a Bool-valued other operand unchanged;
+/// - a Bool literal compared for equality or inequality against a
+///   Bool-valued operand folds to the operand or its `Not`: `x == true` and
+///   `x != false` to `x`, `x == false` and `x != true` to `Not(x)`,
+///   either literal position alike — Kleene nullability, the evaluation
+///   order and the operand's own errors are unchanged, and `Not` on a
+///   Bool-valued operand is total.
 /// Each rewrite returns the replacement node, or `None` to keep the node.
 fn simplify_algebraic(node : @ir.ExprNode) -> @ir.ExprNode? {
   match node {
@@ -266,7 +272,55 @@ fn simplify_algebraic(node : @ir.ExprNode) -> @ir.ExprNode? {
     @ir.ExprNode::Binary(@ir.BinOp::And, left, right) =>
       simplify_and(left, right)
     @ir.ExprNode::Binary(@ir.BinOp::Or, left, right) => simplify_or(left, right)
+    @ir.ExprNode::Binary(@ir.BinOp::Eq, left, right) =>
+      simplify_bool_compare(left, right, true)
+    @ir.ExprNode::Binary(@ir.BinOp::Ne, left, right) =>
+      simplify_bool_compare(left, right, false)
     _ => None
+  }
+}
+
+///|
+/// The Bool-literal equality / inequality identities: comparing a
+/// Bool-valued operand against a `true` / `false` literal is the operand
+/// itself when the literal agrees with the polarity (`== true`, `!= false`)
+/// and its Kleene `Not` otherwise. Either literal position folds alike; a
+/// non-Bool-literal side or an unproven operand stays.
+fn simplify_bool_compare(
+  left : @ir.ExprNode,
+  right : @ir.ExprNode,
+  equal : Bool,
+) -> @ir.ExprNode? {
+  match (bool_literal_value(left), bool_literal_value(right)) {
+    (Some(flag), _) =>
+      if bool_valued(right) {
+        Some(bool_compare_result(right, flag, equal))
+      } else {
+        None
+      }
+    (_, Some(flag)) =>
+      if bool_valued(left) {
+        Some(bool_compare_result(left, flag, equal))
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
+/// The rewritten operand of a Bool-literal comparison: the operand itself
+/// when the literal equals the polarity's neutral flag (`true` for `Eq`,
+/// `false` for `Ne`), its `Not` otherwise. Total over the two flags.
+fn bool_compare_result(
+  operand : @ir.ExprNode,
+  flag : Bool,
+  equal : Bool,
+) -> @ir.ExprNode {
+  if flag == equal {
+    operand
+  } else {
+    @ir.ExprNode::Unary(@ir.UnOp::Not, operand)
   }
 }
 

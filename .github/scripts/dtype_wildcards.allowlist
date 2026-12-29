@@ -25,7 +25,6 @@ internal/column/storage.mbt <top> the wildcard is exhaustiveness only — the dt
 examples/sales_analysis/pipeline/pipeline.mbt is_widget_row the catch-all reads a present cell's as_string; the null arm above it is the example's point
 frame/dataframe.mbt typed_column_cells the catch-all decodes the cell or raises TypeMismatch — a new variant is refused, never silently coerced
 frame/null.mbt DataFrame::fill_null the catch-all compares dtypes (fills only when the scalar's dtype matches the column's) — a new variant simply does not fill
-frame/null.mbt DataFrame::fill_nan the catch-all is the identity pass-through: Float and Decimal cells are handled above, every other variant rides unchanged
 frame/pivot.mbt reshape_pivot the catch-all renders the cell for the pivot card — a new variant renders by its own to_string, as today's do
 internal/column/builtin_cast.mbt BuiltinColumn::to_int closure-parameter lines inside the cast's cell loops (i =>), not match arms — the scanner is deliberately lexical
 internal/column/builtin_cast.mbt BuiltinColumn::cast_date_to_timestamp closure-parameter lines inside the cast's cell loops (i => / b =>), not match arms — the scanner is deliberately lexical
@@ -148,3 +147,4 @@ expr/stats.mbt stats_node conservative pruning returns unknown (may match) when 
 expr/stats.mbt stats_node conservative pruning returns unknown (may match) for unsupported expression shapes
 expr/stats.mbt stats_column_comparison conservative pruning returns unknown (may match) when a bound is missing
 expr/stats.mbt stats_column_comparison conservative pruning returns unknown (may match) when nulls are not known to cover the group
+series/series.mbt Series::fill_nan_cells only Float and Decimal can hold NaN; every other dtype returns the column verbatim

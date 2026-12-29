@@ -53,7 +53,7 @@ pub fn DataFrame::fill_null(
       s
     }
   })
-  self.with_same_schema(new_cols, self.nrows)
+  DataFrame::from_parts(new_cols, self.nrows)
 }
 
 ///|
@@ -186,7 +186,6 @@ pub fn DataFrame::fill_nan(
   self : DataFrame,
   value : Double,
 ) -> DataFrame raise @types.DataError {
-  let dec_value = @types.Dec128::from_double(value)
   let new_cols = self.columns.map(s => {
     // Only a floating column can hold a `NaN`, and only a present cell
     // can hold one — `has_nan` scans the buffer directly (no boxing), so
@@ -195,27 +194,8 @@ pub fn DataFrame::fill_nan(
     if !s.has_nan() {
       s
     } else {
-      let cells = s
-        .to_scalars()
-        .map(c => {
-          match c {
-            @types.Scalar::Float(v) =>
-              if v.is_nan() {
-                @types.Scalar::Float(value)
-              } else {
-                c
-              }
-            @types.Scalar::Decimal(v) =>
-              if v.is_nan() {
-                @types.Scalar::Decimal(dec_value)
-              } else {
-                c
-              }
-            other => other
-          }
-        })
-      @series.scalars_to_series(s.dtype(), s.name(), cells)
+      s.fill_nan_cells(value)
     }
   })
-  self.with_same_schema(new_cols, self.nrows)
+  DataFrame::from_parts(new_cols, self.nrows)
 }

@@ -582,6 +582,59 @@ pub fn Series::has_nan(self : Series) -> Bool {
 }
 
 ///|
+/// Replace every present `NaN` cell with `value` in a floating column — a
+/// `Float` column's NaN cells or a `Decimal` column's NaN cells (converted
+/// through the correctly-rounded `from_double`), leaving nulls, finite
+/// values and ±∞ untouched. Any other column is returned as is. Reads the
+/// typed buffer and validity bitmap directly; the rebuilt column takes the
+/// usual gather-style backend canonicalisation (an all-valid numeric result
+/// lands on `Numeric`).
+#doc(hidden)
+#internal(engine, "MoonFrame execution engine API")
+pub fn Series::fill_nan_cells(self : Series, value : Double) -> Series {
+  match (self.dtype(), self.storage.data()) {
+    (@types.DataType::Float, @column.ColumnData::F64(buf)) => {
+      let validity = self.storage.validity()
+      let builder = @column.ColumnBuilder::new_f64(self.len())
+      for i in 0..<self.len() {
+        let present = @buffer.Bitmap::is_valid_total(validity, i)
+        let cell = if present { buf[i] } else { 0.0 }
+        @column.ColumnBuilder::push_f64(
+          builder,
+          if present && cell.is_nan() {
+            value
+          } else {
+            cell
+          },
+          present,
+        )
+      }
+      Series::from_builder(self.name, builder).try_column_to_numeric()
+    }
+    (@types.DataType::Decimal, @column.ColumnData::Dec(buf)) => {
+      let validity = self.storage.validity()
+      let dec_value = @types.Dec128::from_double(value)
+      let builder = @column.ColumnBuilder::new_decimal(self.len())
+      for i in 0..<self.len() {
+        let present = @buffer.Bitmap::is_valid_total(validity, i)
+        let cell = if present { buf[i] } else { @types.Dec128::nan() }
+        @column.ColumnBuilder::push_decimal(
+          builder,
+          if present && cell.is_nan() {
+            dec_value
+          } else {
+            cell
+          },
+          present,
+        )
+      }
+      Series::from_builder(self.name, builder).try_column_to_numeric()
+    }
+    (_, _) => self
+  }
+}
+
+///|
 /// Whether cell `i` is null. Out-of-bounds indices bubble the
 /// underlying `IndexOutOfBounds` error.
 pub fn Series::is_null(self : Series, i : Int32) -> Bool raise @types.DataError {

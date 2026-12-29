@@ -50,10 +50,11 @@ fn stack_frames(
         let top = first.get_column_at(i)
         let name = top.name()
         let dtype = top.dtype()
-        // The concatenated cells project through the shared series builder, so
-        // the output keeps the declared dtype and takes the gather-style backend
-        // canonicalisation — an all-valid numeric stack lands on `Numeric`.
-        let cells : Array[@types.Scalar] = []
+        // The stacking kernel copies each column's typed buffer straight into
+        // the shared builders, so the output keeps the declared dtype and
+        // takes the gather-style backend canonicalisation — an all-valid
+        // numeric stack lands on `Numeric`.
+        let parts : Array[Series] = []
         for frame in frames {
           let column = frame.get_column_at(i)
           if column.name() != name {
@@ -70,11 +71,9 @@ fn stack_frames(
               ),
             )
           }
-          for c in column.to_scalars() {
-            cells.push(c)
-          }
+          parts.push(column)
         }
-        cols.push(scalars_to_series(dtype, name, cells))
+        cols.push(@series.concat_series(parts, name, dtype))
       }
       DataFrame::from_parts(cols, height.to_int())
     }

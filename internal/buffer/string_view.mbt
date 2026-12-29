@@ -447,6 +447,69 @@ pub fn StringViewArray::take_view(
   }
 }
 
+///|
+/// Concatenate several view arrays into one: every cell's 16-byte view is
+/// copied in part order (inline slots verbatim), while long cells copy
+/// their payload into one fresh shared buffer. Refuses past the payload
+/// bound before allocating, the same refusal `from_strings` carries, with
+/// the same message. The parts are read, never retained.
+pub fn StringViewArray::concat(
+  parts : ArrayView[StringViewArray],
+) -> StringViewArray raise @types.DataError {
+  StringViewArray::concat_capped(parts, UTF8_MAX_PAYLOAD)
+}
+
+///|
+/// `concat` with the payload bound as a parameter: production passes
+/// `UTF8_MAX_PAYLOAD`; whitebox tests pass a small bound to reach the same
+/// refusal without multi-gigabyte strings.
+fn StringViewArray::concat_capped(
+  parts : ArrayView[StringViewArray],
+  cap : Int64,
+) -> StringViewArray raise @types.DataError {
+  let mut n = 0
+  let mut total : Int64 = 0L
+  for part in parts {
+    n = n + part.len
+    for i in 0..<part.len {
+      let len = part.byte_len(i)
+      if len > STRING_VIEW_INLINE_MAX {
+        total = total + len.to_int64()
+      }
+    }
+  }
+  if total > cap {
+    raise @types.DataError::InvalidOperation(
+      "string column construction would build \{total} payload bytes, past the \{cap} an Int32-offset column can index",
+    )
+  }
+  let views = FixedArray::make(n * STRING_VIEW_SLOT_BYTES, (0 : Byte))
+  let payload = FixedArray::make(total.to_int(), (0 : Byte))
+  let mut k = 0
+  let mut pool_at = 0
+  for part in parts {
+    for i in 0..<part.len {
+      let src = view_slot_offset(part.base + i)
+      let dst = view_slot_offset(k)
+      views.blit_from_bytes(dst, part.views, src, STRING_VIEW_SLOT_BYTES)
+      let len = part.byte_len(i)
+      if len > STRING_VIEW_INLINE_MAX {
+        payload.blit_from_bytesview(pool_at, part.cell_bytes(i))
+        write_i32_le(views, dst + 8, 0)
+        write_i32_le(views, dst + 12, pool_at)
+        pool_at = pool_at + len
+      }
+      k = k + 1
+    }
+  }
+  {
+    views: views.unsafe_reinterpret_as_bytes(),
+    base: 0,
+    buffers: [payload.unsafe_reinterpret_as_bytes()],
+    len: n,
+  }
+}
+
 // ── UTF-8 / WTF-8 encoding helpers ────────────────────────────────────
 
 ///|

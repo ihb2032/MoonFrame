@@ -42,3 +42,12 @@ test "key_cells keys a decimal buffer and KeyCell::is_null spots the null bucket
   assert_true(KNull.is_null())
   assert_false(KInt(1).is_null())
 }
+
+///|
+test "key_cells keys a Bool buffer with nulls" {
+  let s = Series::from_bool_options("b", [Some(true), None, Some(false)])
+  let keys = s.key_cells()
+  assert_true(keys[0] == KBool(true))
+  assert_true(keys[1] == KNull)
+  assert_true(keys[2] == KBool(false))
+}

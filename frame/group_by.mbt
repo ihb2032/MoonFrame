@@ -45,8 +45,8 @@ pub struct GroupedDataFrame {
 /// else leftmost column reference, else `"literal"`) and keeping its
 /// evaluated dtype.
 ///
-/// Group identity is the composite `KeyCell` tuple of the row's key cells,
-/// hashed on the native cell values, so:
+/// Group identity is the row's columnar key cells under the row table's
+/// canonical cell normalization (the same one `join` keys on), so:
 ///   * a `Float` `NaN` collapses into one group — `NaN` compares equal
 ///     for grouping (the same rule `join` keys on);
 ///     `-0.0` and `+0.0` likewise share a group;

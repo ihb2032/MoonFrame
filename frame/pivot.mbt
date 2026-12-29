@@ -238,8 +238,6 @@ fn reshape_pivot(
 ) -> DataFrame raise @types.DataError {
   let n = on_cols[0].len()
   let on_scalars = on_cols.map(c => c.to_scalars())
-  let on_key_cells = on_cols.map(c => c.key_cells())
-  let index_key_cells = index_cols.map(c => c.key_cells())
   // The names a card's column will finally carry — the single-value shape
   // names it by itself, the multi-value shape prefixes each value column —
   // and the index names they must not collide with. Both checked as the
@@ -253,54 +251,49 @@ fn reshape_pivot(
   let seen_names : @flat_map.FlatHashSet[String] = @flat_map.FlatHashSet::FlatHashSet([],
   )
   let multi_values = values_cols.length() > 1
-  // Row → (group id, on-value id), both ids first-appearance; the group's
-  // representative row and the card's rendered name record alongside.
-  let gid_of : Map[Array[KeyCell], Int32] = Map([])
-  let cid_of : Map[Array[KeyCell], Int32] = Map([])
-  let gids : Array[Int32] = Array::makei(n, _ => 0)
-  let cids : Array[Int32] = Array::makei(n, _ => 0)
-  let rep_rows : Array[Int32] = []
+  // Row → (group id, on-value id), both ids first-appearance; each group's
+  // representative row and each card's rendered name read off the two row
+  // tables after grouping — the same columnar key normalization `group_by`
+  // uses.
+  let index_table = @rowhash.RowTable::build(index_cols, n)
+  let on_table = @rowhash.RowTable::build(on_cols, n)
+  let gids = index_table.group_of_rows()
+  let cids = on_table.group_of_rows()
+  let groups = index_table.ngroups()
+  let cards = on_table.ngroups()
+  let rep_rows : Array[Int32] = Array::makei(groups, g => {
+    index_table.representative(g)
+  })
   let on_names : Array[String] = []
-  for i in 0..<n {
-    let gkey = row_group_key(index_key_cells, i)
-    if !gid_of.contains(gkey) {
-      gid_of[gkey] = rep_rows.length()
-      rep_rows.push(i)
-    }
-    gids[i] = gid_of[gkey]
-    let ckey = row_group_key(on_key_cells, i)
-    if !cid_of.contains(ckey) {
-      cid_of[ckey] = on_names.length()
-      // The card's name renders this row's on cells — unquoted for
-      // strings, the dtype's own display, multiple keys joined by `_`.
-      let card = on_scalars
-        .map(col => {
-          match col[i] {
-            @types.Scalar::Null => "null"
-            cell => cell.to_string()
-          }
-        })
-        .join("_")
-      if multi_values {
-        for v in values_cols {
-          let name = "\{v.name()}_\{card}"
-          if index_names.contains(name) || seen_names.contains(name) {
-            raise @types.DataError::DuplicateColumn(name)
-          }
-          ignore(seen_names.insert(name))
+  for c in 0..<cards {
+    // The card's name renders its first-appearing row's on cells —
+    // unquoted for strings, the dtype's own display, multiple keys joined
+    // by `_`.
+    let i = on_table.representative(c)
+    let card = on_scalars
+      .map(col => {
+        match col[i] {
+          @types.Scalar::Null => "null"
+          cell => cell.to_string()
         }
-      } else {
-        if index_names.contains(card) || seen_names.contains(card) {
-          raise @types.DataError::DuplicateColumn(card)
+      })
+      .join("_")
+    if multi_values {
+      for v in values_cols {
+        let name = "\{v.name()}_\{card}"
+        if index_names.contains(name) || seen_names.contains(name) {
+          raise @types.DataError::DuplicateColumn(name)
         }
-        ignore(seen_names.insert(card))
+        ignore(seen_names.insert(name))
       }
-      on_names.push(card)
+    } else {
+      if index_names.contains(card) || seen_names.contains(card) {
+        raise @types.DataError::DuplicateColumn(card)
+      }
+      ignore(seen_names.insert(card))
     }
-    cids[i] = cid_of[ckey]
+    on_names.push(card)
   }
-  let groups = rep_rows.length()
-  let cards = on_names.length()
   // Buckets: cells[group][card][value column], keyed sparsely — a
   // `(group, card)` pair that no row hits owns no array at all, so a
   // sparse long-table pivot (10⁴ groups × 10⁴ cards with 10⁵ rows) pays

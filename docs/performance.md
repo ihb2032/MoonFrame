@@ -197,8 +197,9 @@ group-local position of the first extremum, nulls and `NaN` skipped) and
 `mode` (the most frequent first-appearing value, nulls skipped),
 `median` / `quantile` (each group collects its present values across batches
 and reads the order statistic once at the drain, with a seen `NaN`
-propagating and the same interpolation rules as the reducers); the row-count
-convenience still takes the buffered path.
+propagating and the same interpolation rules as the reducers), and the
+`AggregateAll` row-count convenience (each group's row counter) as a
+trailing `len` column.
 
 ## Slicing
 

@@ -412,29 +412,22 @@ fn decimal_arith(
     ) else {
     return None
   }
-  let a = dec_cells(left)
-  let b = dec_cells(right)
-  let valid = combined_validity(left, right, min_len(left.len(), right.len()))
+  let n = min_len(left.len(), right.len())
+  let valid = combined_validity(left, right, n)
+  let builder = @column.ColumnBuilder::new_decimal(n)
   let op = match dec {
     Add => (x : @types.Dec128, y : @types.Dec128) => x.add(y)
     Sub => (x : @types.Dec128, y : @types.Dec128) => x.sub(y)
     Mul => (x : @types.Dec128, y : @types.Dec128) => x.mul(y)
   }
-  let la = a.length()
-  let lb = b.length()
-  let n = if la < lb { la } else { lb }
-  let builder = @column.ColumnBuilder::new_decimal(n)
-  for i in 0..<n {
-    if @buffer.Bitmap::is_valid_total(valid, i) {
-      @column.ColumnBuilder::push_decimal(
-        builder,
-        op(a.unsafe_get(i), b.unsafe_get(i)),
-        true,
-      )
-    } else {
-      @column.ColumnBuilder::push_decimal(builder, @types.Dec128::nan(), false)
-    }
-  }
+  decimal_arith_into(
+    builder,
+    left.storage().data(),
+    right.storage().data(),
+    valid,
+    n,
+    op,
+  )
   Some(Series::from_builder(left.name(), builder))
 }
 
@@ -448,24 +441,71 @@ fn decimal_eligible(d : @types.DataType) -> Bool {
 
 ///|
 #coverage.skip
-/// One side's cells as `Dec128` values — a Decimal column's own cells,
-/// an Int column's lifted exactly. Null cells read the NaN placeholder;
-/// the caller's validity mask is the one that decides nullness.
-fn dec_cells(s : Series) -> Array[@types.Dec128] {
-  let storage = s.storage()
-  let out : Array[@types.Dec128] = Array::make(s.len(), @types.Dec128::nan())
-  match storage.data() {
-    @column.ColumnData::Dec(a) =>
-      for i in 0..<s.len() {
-        out.unsafe_set(i, a.unsafe_get(i))
+/// Push `n` decimal arithmetic results into `builder`: each side is a
+/// dense `Dec` buffer or an `I64` buffer lifted exactly through
+/// `Dec128::of_int64`, valid slots through `op`, null slots as the NaN
+/// placeholder. The eligibility gate guarantees a `Decimal` side, so the
+/// pair is always one of the three arms; any other buffer pair is an
+/// invariant the builder leaves at its padded slots.
+fn decimal_arith_into(
+  builder : @column.ColumnBuilder,
+  left_data : @column.ColumnData,
+  right_data : @column.ColumnData,
+  valid : @buffer.Bitmap,
+  n : Int32,
+  op : (@types.Dec128, @types.Dec128) -> @types.Dec128,
+) -> Unit {
+  match (left_data, right_data) {
+    (@column.ColumnData::Dec(a), @column.ColumnData::Dec(b)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          @column.ColumnBuilder::push_decimal(
+            builder,
+            op(a.unsafe_get(i), b.unsafe_get(i)),
+            true,
+          )
+        } else {
+          @column.ColumnBuilder::push_decimal(
+            builder,
+            @types.Dec128::nan(),
+            false,
+          )
+        }
       }
-    @column.ColumnData::I64(a) =>
-      for i in 0..<s.len() {
-        out.unsafe_set(i, @types.Dec128::of_int64(a.unsafe_get(i)))
+    (@column.ColumnData::Dec(a), @column.ColumnData::I64(b)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          @column.ColumnBuilder::push_decimal(
+            builder,
+            op(a.unsafe_get(i), @types.Dec128::of_int64(b.unsafe_get(i))),
+            true,
+          )
+        } else {
+          @column.ColumnBuilder::push_decimal(
+            builder,
+            @types.Dec128::nan(),
+            false,
+          )
+        }
+      }
+    (@column.ColumnData::I64(a), @column.ColumnData::Dec(b)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          @column.ColumnBuilder::push_decimal(
+            builder,
+            op(@types.Dec128::of_int64(a.unsafe_get(i)), b.unsafe_get(i)),
+            true,
+          )
+        } else {
+          @column.ColumnBuilder::push_decimal(
+            builder,
+            @types.Dec128::nan(),
+            false,
+          )
+        }
       }
     _ => ()
   }
-  out
 }
 
 ///|
@@ -749,24 +789,17 @@ fn decimal_arith_gate(
     ) else {
     return None
   }
-  let a = dec_cells(left)
-  let b = dec_cells(right)
-  let valid = combined_validity(left, right, min_len(left.len(), right.len()))
-  let la = a.length()
-  let lb = b.length()
-  let n = if la < lb { la } else { lb }
+  let n = min_len(left.len(), right.len())
+  let valid = combined_validity(left, right, n)
   let builder = @column.ColumnBuilder::new_decimal(n)
-  for i in 0..<n {
-    if @buffer.Bitmap::is_valid_total(valid, i) {
-      @column.ColumnBuilder::push_decimal(
-        builder,
-        a.unsafe_get(i).div(b.unsafe_get(i)),
-        true,
-      )
-    } else {
-      @column.ColumnBuilder::push_decimal(builder, @types.Dec128::nan(), false)
-    }
-  }
+  decimal_arith_into(
+    builder,
+    left.storage().data(),
+    right.storage().data(),
+    valid,
+    n,
+    (x : @types.Dec128, y : @types.Dec128) => x.div(y),
+  )
   Some(Series::from_builder(left.name(), builder))
 }
 

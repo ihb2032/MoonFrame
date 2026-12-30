@@ -423,3 +423,25 @@ test "reshape: unpivot wide to long @ 100k rows x 4 on-columns" (b : @bench.T) {
     b.keep(wide.unpivot(index=[@expr.col("key")]) catch { _ => wide })
   })
 }
+
+///|
+test "window: over aggregation and over group-length transform @ 100k" (
+  b : @bench.T,
+) {
+  let n = 100000
+  let df = fact_frame(n)
+  let total = @expr.col("value")
+    .sum()
+    .over([@expr.col("key")])
+    .with_alias("total")
+  let cs = @expr.col("value")
+    .cum_sum()
+    .over([@expr.col("key")])
+    .with_alias("cs")
+  b.bench(name="window/over-sum/\{n}", () => {
+    b.keep(df.with_columns([total]) catch { _ => df })
+  })
+  b.bench(name="window/over-cum-sum/\{n}", () => {
+    b.keep(df.with_columns([cs]) catch { _ => df })
+  })
+}

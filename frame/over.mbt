@@ -63,16 +63,21 @@ fn eval_over(
   let groups = table.group_index()
   let ng = table.ngroups()
   // Stitch: each group's result lands back at the group's own rows, a
-  // length-1 result broadcast within the group. Groups evaluate the same
-  // expression, but a `map` closure can answer a different dtype per
-  // group — the stitch below promotes an `Int`/`Float` disagreement and
-  // nulls any other cell it cannot express, the grouped `agg` rule, so
-  // the first group's dtype survives only as the fallback's witness when
-  // the stitched cells name no dtype of their own (an empty list, a
-  // struct of nulls).
+  // length-1 result broadcast within the group. `output_rows` indexes the
+  // group results concatenated in group order — the typed stitch below
+  // gathers through it when every group answers one dtype. Groups
+  // evaluate the same expression, but a `map` closure can answer a
+  // different dtype per group — the boxed fallback then promotes an
+  // `Int`/`Float` disagreement and nulls any other cell it cannot
+  // express, the grouped `agg` rule, so the first group's dtype survives
+  // only as the fallback's witness when the stitched cells name no dtype
+  // of their own (an empty list, a struct of nulls).
   let mut dtype = @types.DataType::Null
   let mut first = true
-  let cells : Array[@types.Scalar] = Array::makei(n, _ => @types.Scalar::Null)
+  let mut uniform = true
+  let parts : Array[Series] = []
+  let output_rows : Array[Int32] = Array::make(n, 0)
+  let mut total = 0
   let rows : Array[Int32] = []
   for gid in 0..<ng {
     rows.clear()
@@ -91,11 +96,20 @@ fn eval_over(
     if first {
       dtype = part.dtype()
       first = false
+    } else if part.dtype() != dtype {
+      uniform = false
     }
-    let part_cells = part.to_scalars()
+    let broadcast = part.len() == 1
     for r = 0; r < g; r = r + 1 {
-      cells[rows[r]] = part_cells[if part.len() == 1 { 0 } else { r }]
+      output_rows[rows[r]] = total + (if broadcast { 0 } else { r })
     }
+    total = total + part.len()
+    parts.push(part)
+  }
+  let out_name = @expr.Expr::of_node(inner).output_name()
+  if uniform {
+    let stacked = @series.concat_series(parts, out_name, dtype)
+    return stacked.gather_series(output_rows)
   }
   // Cross-group dtype stitching rides the same promotion-and-projection
   // the grouped `agg` and `map` evaluators use: an `Int` group beside a
@@ -104,12 +118,24 @@ fn eval_over(
   // projection (`scalars_to_series`) nulls a minority cell it cannot
   // express — a `Decimal` cell beside cells of another dtype lands as
   // null, like `map`'s own mixed result does.
-  let cells = @kernel.promote_mixed_int_float(cells)
-  let witness = match @kernel.infer_cells_dtype(cells) {
-    Some(p) => p
-    None => dtype
+  let cells : Array[@types.Scalar] = Array::makei(n, _ => @types.Scalar::Null)
+  for gid in 0..<ng {
+    rows.clear()
+    let mut row = groups.group_head(gid)
+    while row >= 0 {
+      rows.push(row)
+      row = groups.next_row(row)
+    }
+    let part = parts[gid]
+    let g = rows.length()
+    let part_cells = part.to_scalars()
+    for r = 0; r < g; r = r + 1 {
+      cells[rows[r]] = part_cells[if part.len() == 1 { 0 } else { r }]
+    }
   }
-  scalars_to_series(witness, @expr.Expr::of_node(inner).output_name(), cells)
+  let cells = @kernel.promote_mixed_int_float(cells)
+  let witness = @kernel.infer_cells_dtype(cells).unwrap_or(dtype)
+  scalars_to_series(witness, out_name, cells)
 }
 
 ///|

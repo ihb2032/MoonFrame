@@ -217,7 +217,7 @@ pub fn ParquetSink::push(
     self.names = columns.map(c => c.name())
     // The footer spells every name through the core UTF-8 encoder,
     // which aborts on an unpaired surrogate. Cell values are guarded
-    // at `encode_plain_value`; names need the same refusal, before any
+    // by the page encoder; names need the same refusal, before any
     // page is written, so the failure is the `InvalidOperation` the
     // signature promises and never a half-written file.
     for name in self.names {
@@ -266,6 +266,32 @@ pub fn ParquetSink::push(
 }
 
 ///|
+/// The validity bitmap and typed `Decimal` buffer of a column whose mapped
+/// dtype is Decimal: the window checks and the PLAIN encoder read the cells
+/// straight off the typed buffer. A non-Decimal body answers the empty view;
+/// every caller gates the column's mapped dtype, so the fallback only
+/// completes the match.
+#coverage.skip
+fn decimal_cells(
+  column : @series.Series,
+) -> (@buffer.Bitmap, ArrayView[@types.Dec128]) {
+  let storage = column.storage()
+  let cells = match storage.data() {
+    @column.ColumnData::Dec(values) => values
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::F64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[@types.Dec128] = []
+      empty.exact_view()
+    }
+  }
+  (storage.validity(), cells)
+}
+
+///|
 /// The decimal columns' adaptive scale over the first batch: the one
 /// scale every cell honours — the most fraction digits any cell
 /// carries — named in the annotation and exact per cell. A NaN or ±∞
@@ -283,9 +309,12 @@ fn ParquetSink::decide_decimal_windows(
 ) -> Unit raise @types.DataError {
   for i in 0..<columns.length() {
     if self.maps[i].converted is Some(DecimalC) {
+      let (valid, cells) = decimal_cells(columns[i])
+      let n = columns[i].len()
       let mut scale = 0
-      for cell in columns[i].to_scalars() {
-        if cell is @types.Scalar::Decimal(v) {
+      for j in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, j) {
+          let v = cells.unsafe_get(j)
           if v.is_nan() || v.is_infinite() {
             raise @types.DataError::InvalidOperation(
               "cannot write column \"\{self.names[i]}\": a NaN or infinite decimal cell has no fixed-point interchange spelling",
@@ -302,8 +331,9 @@ fn ParquetSink::decide_decimal_windows(
       // coefficient and exponent once per cell.
       let mut int64_window = scale <= 18
       let mut flba_window = scale <= 38
-      for cell in columns[i].to_scalars() {
-        if cell is @types.Scalar::Decimal(v) {
+      for j in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, j) {
+          let v = cells.unsafe_get(j)
           if v.is_zero() {
             continue
           }
@@ -352,8 +382,11 @@ fn ParquetSink::check_decimal_windows(
     if self.maps[i].converted is Some(DecimalC) {
       let scale = self.maps[i].decimal_scale
       let precision = self.maps[i].decimal_precision
-      for cell in columns[i].to_scalars() {
-        if cell is @types.Scalar::Decimal(v) {
+      let (valid, cells) = decimal_cells(columns[i])
+      let n = columns[i].len()
+      for j in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, j) {
+          let v = cells.unsafe_get(j)
           if v.is_nan() || v.is_infinite() {
             raise @types.DataError::InvalidOperation(
               "cannot write column \"\{self.names[i]}\": a NaN or infinite decimal cell has no fixed-point interchange spelling",
@@ -492,41 +525,122 @@ fn encode_data_page(
   codec : Codec,
 ) -> (Bytes, Int64) raise @types.DataError {
   let n = column.len()
+  let storage = column.storage()
+  let valid = storage.validity()
   // The definition levels: 1 per present cell, 0 per null.
-  let valid = column.validity_bools()
-  let levels : Array[Int32] = Array::makei(n, i => if valid[i] { 1 } else { 0 })
+  let levels : Array[Int32] = Array::makei(n, i => {
+    if @buffer.Bitmap::is_valid_total(valid, i) {
+      1
+    } else {
+      0
+    }
+  })
   let level_bytes = rle_encode(levels, 1)
-  // The PLAIN payload over the present cells. BOOLEAN rides its own
-  // bit-packing — eight cells to a byte, LSB first, the tail padded
-  // with zeros — because a byte accumulates bits from up to eight
-  // cells, so the encoding carries state across the per-cell walk.
+  // The PLAIN payload over the present cells, read straight off the typed
+  // values buffer. BOOLEAN rides its own bit-packing — eight cells to a
+  // byte, LSB first, the tail padded with zeros — because a byte
+  // accumulates bits from up to eight cells, so the encoding carries
+  // state across the per-cell walk.
   let payload : Array[Byte] = []
-  let scalars = column.to_scalars()
-  if map.physical is Boolean {
-    let mut cur = 0
-    let mut filled = 0
-    for i in 0..<n {
-      if valid[i] {
-        if scalars[i] is @types.Scalar::Bool(true) {
-          cur = cur | (1 << filled)
-        }
-        filled = filled + 1
-        if filled == 8 {
-          payload.push(cur.to_byte())
-          cur = 0
-          filled = 0
+  match (map.physical, storage.data()) {
+    (Boolean, @column.ColumnData::Bool(values)) => {
+      let mut cur = 0
+      let mut filled = 0
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          if values.unsafe_get(i) {
+            cur = cur | (1 << filled)
+          }
+          filled = filled + 1
+          if filled == 8 {
+            payload.push(cur.to_byte())
+            cur = 0
+            filled = 0
+          }
         }
       }
-    }
-    if filled > 0 {
-      payload.push(cur.to_byte())
-    }
-  } else {
-    for i in 0..<n {
-      if valid[i] {
-        encode_plain_value(payload, scalars[i], map)
+      if filled > 0 {
+        payload.push(cur.to_byte())
       }
     }
+    (Int64P, @column.ColumnData::I64(values)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          push_le_i64(payload, values.unsafe_get(i))
+        }
+      }
+    (DoubleP, @column.ColumnData::F64(values)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          push_le_f64(payload, values.unsafe_get(i))
+        }
+      }
+    // Parquet's DATE is an INT32 day count; a day value outside that range
+    // cannot ride the annotation and refuses — the calendar years a
+    // rendering shows all sit far inside it.
+    (Int32P, @column.ColumnData::I64(values)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          let days = values.unsafe_get(i)
+          if days < -2147483648L || days > 2147483647L {
+            raise @types.DataError::InvalidOperation(
+              "parquet DATE day count \{days} leaves the INT32 annotation",
+            )
+          }
+          push_le_i32(payload, days.to_int())
+        }
+      }
+    (ByteArrayP, @column.ColumnData::Utf8(values)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          let bytes = values.cell_bytes(i)
+          // The encoded bytes carry a WTF-8 three-byte spelling for an
+          // unpaired UTF-16 surrogate; the UTF-8 PLAIN interchange has no
+          // such spelling, so the guard refuses before writing the cell.
+          if bytes_has_lone_surrogate(bytes) {
+            raise @types.DataError::InvalidOperation(
+              "cannot write a parquet string cell containing an unpaired UTF-16 surrogate: the UTF-8 encoding would not round-trip",
+            )
+          }
+          push_le_i32(payload, bytes.length())
+          for p in 0..<bytes.length() {
+            payload.push(bytes.at(p))
+          }
+        }
+      }
+    (Int64P, @column.ColumnData::Dec(values)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          // The cell lifted to the column's adaptive scale — exact by the
+          // write-side gate (the scale is the most fraction digits any
+          // cell carries), the magnitude inside Int64 by the same gate.
+          // The lift multiplies by 10^scale (the *unscaled* magnitude the
+          // annotation names), spelled as the value 1 × 10^-(-scale).
+          let lifted = values
+            .unsafe_get(i)
+            .mul(@types.Dec128::of_int64_scale(1L, scale=-map.decimal_scale))
+          match lifted.to_int64() {
+            Some(u) => push_le_i64(payload, u)
+            None =>
+              raise @types.DataError::InvalidOperation(
+                "cannot write a decimal cell past the INT64 interchange",
+              )
+          }
+        }
+      }
+    (FlbaP, @column.ColumnData::Dec(values)) =>
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          // The same lift, spelled over the 16-byte payload: the unscaled
+          // magnitude as big-endian two's complement, the width the
+          // write-side gate chose and the footer's type_length names.
+          push_flba16_decimal(payload, values.unsafe_get(i), map.decimal_scale)
+        }
+      }
+    _ =>
+      raise @types.DataError::InvalidOperation(
+        "parquet encoder met a \{map.dtype} column whose typed buffer has another physical shape",
+      )
   }
   let page_body : Array[Byte] = []
   // The V1 page's own shape: each level run opens with a 4-byte
@@ -574,72 +688,25 @@ fn encode_data_page(
 }
 
 ///|
-/// One present cell's PLAIN bytes.
-fn encode_plain_value(
-  buf : Array[Byte],
-  scalar : @types.Scalar,
-  map : DtypeMap,
-) -> Unit raise @types.DataError {
-  match (map.physical, scalar) {
-    (Int64P, Int(v)) => push_le_i64(buf, v)
-    (DoubleP, Float(v)) => push_le_f64(buf, v)
-    (ByteArrayP, String(s)) => {
-      // The core UTF-8 encoder aborts on an unpaired surrogate, so the
-      // guard runs first and refuses with the `DataError` the write
-      // signature promises instead of the abort escaping it.
-      match @text.find_unpaired_surrogate(s) {
-        Some(_) =>
-          raise @types.DataError::InvalidOperation(
-            "cannot write a parquet string cell containing an unpaired UTF-16 surrogate: the UTF-8 encoding would not round-trip",
-          )
-        None => ()
-      }
-      let bytes = @utf8.encode(s)
-      push_le_i32(buf, bytes.length())
-      for b in bytes {
-        buf.push(b)
+/// Whether a cell's WTF-8 bytes contain the three-byte spelling of an
+/// unpaired UTF-16 surrogate (ED A0..BF 80..BF). The plain UTF-8 PLAIN
+/// interchange has no such spelling, so the writer refuses the cell. No
+/// multi-byte sequence hides a lead byte at these positions: a
+/// continuation byte always starts with the bits 10.
+fn bytes_has_lone_surrogate(bytes : BytesView) -> Bool {
+  let n = bytes.length()
+  let mut i = 0
+  while i + 2 < n {
+    if bytes.at(i).to_int() == 0xED {
+      let b1 = bytes.at(i + 1).to_int()
+      let b2 = bytes.at(i + 2).to_int()
+      if b1 >= 0xA0 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF {
+        return true
       }
     }
-    (Int32P, Date(days)) => {
-      // Parquet's DATE is an INT32 day count; a day value outside that
-      // range cannot ride the annotation and refuses — the calendar
-      // years a rendering shows all sit far inside it.
-      if days < -2147483648L || days > 2147483647L {
-        raise @types.DataError::InvalidOperation(
-          "parquet DATE day count \{days} leaves the INT32 annotation",
-        )
-      }
-      push_le_i32(buf, days.to_int())
-    }
-    (Int64P, Timestamp(micros)) => push_le_i64(buf, micros)
-    (Int64P, Duration(micros)) => push_le_i64(buf, micros)
-    (Int64P, Decimal(v)) => {
-      // The cell lifted to the column's adaptive scale — exact by the
-      // write-side gate (the scale is the most fraction digits any cell
-      // carries), the magnitude inside Int64 by the same gate. The lift
-      // multiplies by 10^scale (the *unscaled* magnitude the annotation
-      // names), spelled as the value 1 × 10^-(-scale).
-      let lifted = v.mul(
-        @types.Dec128::of_int64_scale(1L, scale=-map.decimal_scale),
-      )
-      match lifted.to_int64() {
-        Some(u) => push_le_i64(buf, u)
-        None =>
-          raise @types.DataError::InvalidOperation(
-            "cannot write a decimal cell past the INT64 interchange",
-          )
-      }
-    }
-    (FlbaP, Decimal(v)) =>
-      // The same lift, spelled over the 16-byte payload: the unscaled
-      // magnitude as big-endian two's complement, the width the
-      // write-side gate chose and the footer's type_length names.
-      push_flba16_decimal(buf, v, map.decimal_scale)
-    _ =>
-      raise @types.DataError::InvalidOperation(
-        "parquet encoder met a \{scalar.dtype()} cell under a \{map.dtype} column",
-      )
+    i = i + 1
   }
+  false
 }
 
 ///|
@@ -672,23 +739,18 @@ fn column_group_stats(
   } else {
     return None
   }
+  let storage = column.storage()
+  let valid = storage.validity()
+  let n = column.len()
   let mut nulls = 0L
   let mut seen = 0L
-  let mut min_i = 0L
-  let mut max_i = 0L
-  let mut min_f = 0.0
-  let mut max_f = 0.0
-  let mut float_bounds = true
-  let mut min_b = false
-  let mut max_b = false
-  for cell in column.to_scalars() {
-    match cell {
-      @types.Scalar::Null => nulls = nulls + 1
-      @types.Scalar::Int(v)
-      | @types.Scalar::Date(v)
-      | @types.Scalar::Timestamp(v)
-      | @types.Scalar::Duration(v) =>
-        if kind == 1 {
+  match (kind, storage.data()) {
+    (1, @column.ColumnData::I64(values)) => {
+      let mut min_i = 0L
+      let mut max_i = 0L
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          let v = values.unsafe_get(i)
           if seen == 0L {
             min_i = v
             max_i = v
@@ -702,10 +764,27 @@ fn column_group_stats(
           }
           seen = seen + 1
         } else {
-          return None
+          nulls = nulls + 1
         }
-      @types.Scalar::Float(v) =>
-        if kind == 2 {
+      }
+      if seen == 0L {
+        Some({ min: None, max: None, null_count: nulls, })
+      } else {
+        let width = if map.physical is Int32P { 4 } else { 8 }
+        Some({
+          min: Some(stat_le_bytes(min_i, width)),
+          max: Some(stat_le_bytes(max_i, width)),
+          null_count: nulls,
+        })
+      }
+    }
+    (2, @column.ColumnData::F64(values)) => {
+      let mut min_f = 0.0
+      let mut max_f = 0.0
+      let mut float_bounds = true
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          let v = values.unsafe_get(i)
           if v.is_nan() || v == 0.0 {
             float_bounds = false
           }
@@ -722,10 +801,35 @@ fn column_group_stats(
           }
           seen = seen + 1
         } else {
-          return None
+          nulls = nulls + 1
         }
-      @types.Scalar::Bool(v) =>
-        if kind == 3 {
+      }
+      if seen == 0L || !float_bounds {
+        Some({ min: None, max: None, null_count: nulls, })
+      } else {
+        Some({
+          min: Some(
+            stat_le_bytes(
+              min_f.reinterpret_as_uint64().reinterpret_as_int64(),
+              8,
+            ),
+          ),
+          max: Some(
+            stat_le_bytes(
+              max_f.reinterpret_as_uint64().reinterpret_as_int64(),
+              8,
+            ),
+          ),
+          null_count: nulls,
+        })
+      }
+    }
+    (3, @column.ColumnData::Bool(values)) => {
+      let mut min_b = false
+      let mut max_b = false
+      for i in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, i) {
+          let v = values.unsafe_get(i)
           if seen == 0L {
             min_b = v
             max_b = v
@@ -735,46 +839,20 @@ fn column_group_stats(
           }
           seen = seen + 1
         } else {
-          return None
+          nulls = nulls + 1
         }
-      @types.Scalar::String(_)
-      | @types.Scalar::Decimal(_)
-      | @types.Scalar::List(_)
-      | @types.Scalar::Struct(_) => return None
+      }
+      if seen == 0L {
+        Some({ min: None, max: None, null_count: nulls, })
+      } else {
+        Some({
+          min: Some(Bytes::from_array([if min_b { b'\x01' } else { b'\x00' }])),
+          max: Some(Bytes::from_array([if max_b { b'\x01' } else { b'\x00' }])),
+          null_count: nulls,
+        })
+      }
     }
-  }
-  if kind == 1 {
-    if seen == 0L {
-      return Some({ min: None, max: None, null_count: nulls, })
-    }
-    let width = if map.physical is Int32P { 4 } else { 8 }
-    Some({
-      min: Some(stat_le_bytes(min_i, width)),
-      max: Some(stat_le_bytes(max_i, width)),
-      null_count: nulls,
-    })
-  } else if kind == 2 {
-    if seen == 0L || !float_bounds {
-      Some({ min: None, max: None, null_count: nulls, })
-    } else {
-      Some({
-        min: Some(
-          stat_le_bytes(min_f.reinterpret_as_uint64().reinterpret_as_int64(), 8),
-        ),
-        max: Some(
-          stat_le_bytes(max_f.reinterpret_as_uint64().reinterpret_as_int64(), 8),
-        ),
-        null_count: nulls,
-      })
-    }
-  } else if seen == 0L {
-    Some({ min: None, max: None, null_count: nulls, })
-  } else {
-    Some({
-      min: Some(Bytes::from_array([if min_b { b'\x01' } else { b'\x00' }])),
-      max: Some(Bytes::from_array([if max_b { b'\x01' } else { b'\x00' }])),
-      null_count: nulls,
-    })
+    _ => None
   }
 }
 

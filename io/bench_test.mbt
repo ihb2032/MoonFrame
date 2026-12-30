@@ -195,3 +195,15 @@ test "parquet scan predicate row-group pruning @ 100k" (b : @bench.T) {
     b.keep(@io.scan_parquet(path).filter(pred).collect() catch { _ => df })
   })
 }
+
+///|
+test "parquet write @ 100k" (b : @bench.T) {
+  let n = 100000
+  let df = low_card_parquet_frame(n)
+  let path = "_build/bench_parquet_write.parquet"
+  b.bench(name="write_parquet/low-card-strings/\{n}", () => {
+    @io.write_parquet(df, path) catch {
+      _ => ()
+    }
+  })
+}

@@ -9,16 +9,14 @@
 // ── direct pins of the guard arms ────────────────────────────────────
 
 ///|
-test "the scalar-to-column encoder refuses a mismatched cell" {
-  // An Int cell under a Double-mapped column: impossible through a
-  // Series (the column's own dtype fixes its cells), so the guard is
-  // pinned directly — it fires when a dtype lands without its encoder
-  // arm.
+test "the typed page encoder refuses a mismatched buffer" {
+  // An Int column under a Double-mapped column: impossible through a
+  // real write (the column's own dtype picks the map), so the typed
+  // encoder's mismatch guard is pinned directly — it fires when a dtype
+  // lands without its encoder arm.
   let float_map = dtype_map(@types.DataType::Float).unwrap()
-  let buf : Array[Byte] = []
-  let result = Ok(
-    ignore(encode_plain_value(buf, @types.Scalar::Int(1L), float_map)),
-  ) catch {
+  let column = @series.Series::from_ints("i", [1L])
+  let result = Ok(ignore(encode_data_page(column, float_map, Uncompressed))) catch {
     e => Err(e)
   }
   assert_true(result is Err(@types.DataError::InvalidOperation(_)))

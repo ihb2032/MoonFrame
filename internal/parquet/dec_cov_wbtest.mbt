@@ -52,10 +52,8 @@ test "the writer's decimal refusals name the exceptional cells" {
     flba_width: -1,
   }
   let huge = @types.Dec128::parse_opt("1E+30").unwrap()
-  let cell : Array[Byte] = []
-  let fence = Ok(
-    ignore(encode_plain_value(cell, @types.Scalar::Decimal(huge), int64_map)),
-  ) catch {
+  let column = @series.Series::from_decimals("d", [Some(huge)])
+  let fence = Ok(ignore(encode_data_page(column, int64_map, Uncompressed))) catch {
     e => Err(e)
   }
   assert_true(fence is Err(@types.DataError::InvalidOperation(_)))

@@ -57,11 +57,11 @@ test "a table with columns and no row keeps its columns, in order and with their
 
 ///|
 test "a column of nothing but missing values reads as nulls, never as the string \"null\"" {
-  let nothing = @series.Series::from_i64_options(
-    "nothing",
-    @types.DataType::Null,
-    [None, None, None],
-  )
+  let nothing_builder = @column.ColumnBuilder::new_i64(@types.DataType::Null, 3)
+  for _ in 0..<3 {
+    @column.ColumnBuilder::push_i64(nothing_builder, 0L, false)
+  }
+  let nothing = @series.Series::from_builder("nothing", nothing_builder)
   let (read, height) = read_xport_frame(write_xport_bytes([nothing]))
   assert_eq(height, 3)
   assert_eq(read[0].1.dtype(), @types.DataType::Float)

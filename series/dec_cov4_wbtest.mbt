@@ -6,12 +6,15 @@
 ///|
 test "a mislabeled Decimal dtype over an I64 buffer refuses the fill" {
   // A deliberately mislabeled shape: a Decimal dtype over an I64 buffer
-  // (Series::from_i64_options authors it). The Decimal fill value matches
+  // (the raw I64 constructor authors it). The Decimal fill value matches
   // the dtype, so the arm's own buffer guard refuses.
-  let mis = Series::from_i64_options("d", @types.DataType::Decimal, [
-    None,
-    Some(5L),
-  ])
+  let mis = Series::from_builtin(
+    "d",
+    @column.BuiltinColumn::from_i64_options(@types.DataType::Decimal, [
+      None,
+      Some(5L),
+    ]),
+  )
   assert_true(
     (Ok(ignore(mis.fill_null(@types.Scalar::Decimal(@types.Dec128::zero())))) catch {
       e => Err(e)

@@ -68,9 +68,12 @@ test "decimal kernels read the shorter left operand and reject mismatched buffer
   assert_eq(eval_div(b, a).len(), 1)
   // A defensive dtype/buffer mismatch falls through the mixed gate's
   // physical-shape match without aborting.
-  let wrong = @series.Series::from_i64_options("w", @types.DataType::Decimal, [
-    Some(1L),
-  ])
+  let wrong_builder = @column.ColumnBuilder::new_i64(
+    @types.DataType::Decimal,
+    1,
+  )
+  @column.ColumnBuilder::push_i64(wrong_builder, 1L, true)
+  let wrong = @series.Series::from_builder("w", wrong_builder)
   let float = @series.Series::from_floats("f", [1.0])
   assert_true(
     mixed_decimal_float_pair(wrong, float, (x, y) => x + y) is Some(_),

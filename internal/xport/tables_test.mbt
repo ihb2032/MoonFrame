@@ -28,6 +28,10 @@ fn repeated(text : String, count : Int32) -> String {
 /// Every dtype the codec carries, a missing cell of each, and a
 /// non-ASCII string: three observations.
 fn all_types() -> Array[@series.Series] raise @types.DataError {
+  let nothing_builder = @column.ColumnBuilder::new_i64(@types.DataType::Null, 3)
+  for _ in 0..<3 {
+    @column.ColumnBuilder::push_i64(nothing_builder, 0L, false)
+  }
   [
     @series.Series::from_scalars(
       "flag",
@@ -51,11 +55,7 @@ fn all_types() -> Array[@series.Series] raise @types.DataError {
       Some(-315619200000000L),
       Some(1709201696781250L),
     ]),
-    @series.Series::from_i64_options("nothing", @types.DataType::Null, [
-      None,
-      None,
-      None,
-    ]),
+    @series.Series::from_builder("nothing", nothing_builder),
   ]
 }
 

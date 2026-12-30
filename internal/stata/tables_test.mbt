@@ -27,11 +27,11 @@ fn long_text() -> String {
 /// no column, or neither.
 fn tables() -> Array[Table] raise @types.DataError {
   let n = 7
-  let vacant = @series.Series::from_i64_options(
-    "vacant",
-    @types.DataType::Null,
-    [None, None, None, None, None, None, None],
-  )
+  let vacant_builder = @column.ColumnBuilder::new_i64(@types.DataType::Null, n)
+  for _ in 0..<n {
+    @column.ColumnBuilder::push_i64(vacant_builder, 0L, false)
+  }
+  let vacant = @series.Series::from_builder("vacant", vacant_builder)
   let limit = 1.7976931348623157e308 / 2.0
   let far = 4503599627370496000L
   [

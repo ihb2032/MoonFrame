@@ -68,11 +68,11 @@ fn spelled(value : UInt64, width : Int32, big : Bool) -> Bytes {
 /// storage the writer spells, two rows — one of values, one of missing
 /// cells.
 fn pinned() -> Bytes raise @types.DataError {
-  let vacant = @series.Series::from_i64_options(
-    "vacant",
-    @types.DataType::Null,
-    [None, None],
-  )
+  let vacant_builder = @column.ColumnBuilder::new_i64(@types.DataType::Null, 2)
+  for _ in 0..<2 {
+    @column.ColumnBuilder::push_i64(vacant_builder, 0L, false)
+  }
+  let vacant = @series.Series::from_builder("vacant", vacant_builder)
   let columns : Array[@series.Series] = [
     @series.Series::from_scalars(
       "flag",

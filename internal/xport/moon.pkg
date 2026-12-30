@@ -10,6 +10,7 @@ import {
 }
 
 import {
+  "ihb2032/MoonFrame/internal/column",
   "moonbitlang/x/fs",
   "moonbitlang/core/bench",
   "moonbitlang/core/json",

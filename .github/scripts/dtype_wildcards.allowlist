@@ -103,7 +103,6 @@ internal/column/builtin_cast.mbt BuiltinColumn::to_decimal the F64 lift's exhaus
 internal/column/builtin_cast.mbt BuiltinColumn::to_decimal the Bool refusal's exhaustiveness arm — arm 391
 internal/column/builtin_cast.mbt BuiltinColumn::to_decimal the Utf8 parse refusal's exhaustiveness arm — arm 398
 internal/column/builtin_cast.mbt BuiltinColumn::to_decimal the Dec identity refusal arm — arm 411
-internal/kernel/numeric.mbt dec_cells the dtype gate admitted only Int and Decimal before the call, so the wildcard is the exhaustiveness fence for a buffer the dtype excludes
 internal/kernel/numeric.mbt decimal_unary the eval dispatch routes a Decimal dtype here whose Dec buffer the match names — the wildcard is the fence for a mislabeled buffer no public constructor builds
 internal/kernel/predicate.mbt try_fast_is_in the Bool member group's cross-dtype union — a member of any dtype other than Bool abandons the fast path, and Decimal joined the union with the reshape
 series/reduce.mbt reduce_arg_extremum the arg-extremum folds' union over every buffer — the Dec arm joined with the reshape — arm 623
@@ -148,3 +147,4 @@ expr/stats.mbt stats_node conservative pruning returns unknown (may match) for u
 expr/stats.mbt stats_column_comparison conservative pruning returns unknown (may match) when a bound is missing
 expr/stats.mbt stats_column_comparison conservative pruning returns unknown (may match) when nulls are not known to cover the group
 series/series.mbt Series::fill_nan_cells only Float and Decimal can hold NaN; every other dtype returns the column verbatim
+internal/kernel/numeric.mbt decimal_arith_into the dtype gate admitted only Int and Decimal before the call, so the wildcard is the exhaustiveness fence for a buffer the dtype excludes

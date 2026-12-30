@@ -257,6 +257,51 @@ test "unpivot unifies Int / Float to Float and refuses other mixes" {
 }
 
 ///|
+test "unpivot keeps nulls and row alignment across an Int/Float mix" {
+  let df = DataFrame::DataFrame([
+    Series::from_bool_options("flag", [Some(true), None]),
+    Series::from_int_options("i", [Some(1L), None]),
+    Series::from_float_options("f", [None, Some(2.5)]),
+  ])
+  let r = df.unpivot(index=[@expr.col("flag")])
+  assert_eq(r.shape(), (4, 3))
+  assert_eq(r.get_column("flag").to_scalars(), [
+    @types.Scalar::Bool(true),
+    @types.Scalar::Null,
+    @types.Scalar::Bool(true),
+    @types.Scalar::Null,
+  ])
+  assert_eq(r.get_column("variable").to_scalars(), [
+    @types.Scalar::String("i"),
+    @types.Scalar::String("i"),
+    @types.Scalar::String("f"),
+    @types.Scalar::String("f"),
+  ])
+  assert_eq(r.get_column("value").to_scalars(), [
+    @types.Scalar::Float(1.0),
+    @types.Scalar::Null,
+    @types.Scalar::Null,
+    @types.Scalar::Float(2.5),
+  ])
+}
+
+///|
+test "unpivot on a 0-row frame keeps the schema without rows" {
+  let empty = DataFrame::empty(
+    @types.Schema::Schema([
+      @types.Field::Field("k", @types.DataType::Int),
+      @types.Field::Field("i", @types.DataType::Int),
+      @types.Field::Field("f", @types.DataType::Float),
+    ]),
+  )
+  let r = empty.unpivot(index=[@expr.col("k")])
+  assert_eq(r.shape(), (0, 3))
+  assert_eq(r.columns(), ["k", "variable", "value"])
+  assert_eq(r.get_column("k").dtype(), @types.DataType::Int)
+  assert_eq(r.get_column("value").dtype(), @types.DataType::Float)
+}
+
+///|
 test "a duplicate on-name is rejected before any reshape work" {
   // The str op's output name is its leftmost column — "q" again — so the
   // second key collides with the first.

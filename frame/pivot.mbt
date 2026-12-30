@@ -489,28 +489,28 @@ pub fn DataFrame::unpivot(
   // blocks below: the row at output position `j * n + i` carries source
   // row `i`'s index cells, so the index and value columns stay aligned.
   let out_cols : Array[Series] = []
+  let rep_rows : Array[Int32] = Array::makei(n * k, t => t % n)
   for c in index_cols {
-    let repeated : Array[@types.Scalar] = []
-    let cells = c.to_scalars()
-    for _ in 0..<k {
-      for i in 0..<n {
-        repeated.push(cells[i])
-      }
-    }
-    out_cols.push(@series.scalars_to_series(c.dtype(), c.name(), repeated))
+    out_cols.push(c.gather_series(rep_rows))
   }
   let variables : Array[String] = []
-  let values : Array[@types.Scalar] = []
   for c in on_cols {
     for _ in 0..<n {
       variables.push(c.name())
     }
-    for cell in c.to_scalars() {
-      values.push(widen_unpivot_cell(cell, value_dtype))
-    }
   }
+  // Value blocks stack the on columns straight off their typed buffers; an
+  // Int column beside a Float one widens through the cast verb before the
+  // stack.
+  let widened : Array[Series] = on_cols.map(c => {
+    if c.dtype() == value_dtype {
+      c
+    } else {
+      c.cast(value_dtype)
+    }
+  })
   out_cols.push(Series::from_strings(variable_name, variables))
-  out_cols.push(@series.scalars_to_series(value_dtype, value_name, values))
+  out_cols.push(@series.concat_series(widened, value_name, value_dtype))
   DataFrame::from_parts(out_cols, n * k)
 }
 
@@ -529,19 +529,4 @@ fn dedupe_series_by_name(columns : Array[Series]) -> Array[Series] {
     }
   }
   out
-}
-
-///|
-/// Widen one cell into the unified value dtype — the `Int` → `Float` half
-/// of unpivot's dtype rule; every other cell passes through (the columns
-/// agreed, or the unify would have raised).
-fn widen_unpivot_cell(
-  cell : @types.Scalar,
-  value_dtype : @types.DataType,
-) -> @types.Scalar {
-  match (cell, value_dtype) {
-    (@types.Scalar::Int(i), @types.DataType::Float) =>
-      @types.Scalar::Float(i.to_double())
-    _ => cell
-  }
 }

@@ -1,11 +1,13 @@
 // The codec's dependencies: the value types it maps to, the series
-// constructors it builds columns through, the shared UTF-16 guard its
-// string cells pass before encoding, the byte / gzip cores its page work
-// rides, and the zstd frame codec a foreign writer's pages ride.
+// constructors it builds columns through, the validity bitmaps and encoded
+// string views its typed page encoder reads, the shared UTF-16 guard its
+// names pass before encoding, the byte / gzip cores its page work rides,
+// and the zstd frame codec a foreign writer's pages ride.
 import {
   "ihb2032/MoonFrame/types",
   "ihb2032/MoonFrame/series",
   "ihb2032/MoonFrame/internal/column",
+  "ihb2032/MoonFrame/internal/buffer",
   "ihb2032/MoonFrame/internal/text",
   "ihb2032/MoonFrame/internal/wire",
   "moonbitlang/core/compress/gzip",

@@ -370,6 +370,15 @@ null count and Boolean structure prove it cannot. Comparisons prune when the
 bound and the literal share one scalar kind; unsupported expressions, dtypes
 and absent statistics keep the group.
 
+The writer's PLAIN page encoder, adaptive decimal-window checks and
+statistics walk read each column's typed buffer and validity bitmap
+directly: present cells are encoded without projecting a scalar array,
+string cells are copied from their encoded byte views (the three-byte
+WTF-8 unpaired-surrogate spelling is refused before any bytes are emitted),
+and numeric bounds read the raw buffers. A dictionary or constant backend
+is materialised once through the data view, the same projection the scalar
+path performed.
+
 ## JSON / CSV quote scanning
 
 The JSON nesting pre-scan (`json_nesting_violation`, `json_depth_within`) and

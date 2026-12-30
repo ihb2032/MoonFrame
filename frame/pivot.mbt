@@ -237,7 +237,6 @@ fn reshape_pivot(
   agg : PivotAgg?,
 ) -> DataFrame raise @types.DataError {
   let n = on_cols[0].len()
-  let on_scalars = on_cols.map(c => c.to_scalars())
   // The names a card's column will finally carry — the single-value shape
   // names it by itself, the multi-value shape prefixes each value column —
   // and the index names they must not collide with. Both checked as the
@@ -270,9 +269,9 @@ fn reshape_pivot(
     // unquoted for strings, the dtype's own display, multiple keys joined
     // by `_`.
     let i = on_table.representative(c)
-    let card = on_scalars
+    let card = on_cols
       .map(col => {
-        match col[i] {
+        match col.get(i) {
           @types.Scalar::Null => "null"
           cell => cell.to_string()
         }
@@ -294,30 +293,20 @@ fn reshape_pivot(
     }
     on_names.push(card)
   }
-  // Buckets: cells[group][card][value column], keyed sparsely — a
-  // `(group, card)` pair that no row hits owns no array at all, so a
-  // sparse long-table pivot (10⁴ groups × 10⁴ cards with 10⁵ rows) pays
-  // for the pairs that exist, not the full grid. The slot reader below
-  // answers an absent pair with the empty bucket.
-  let buckets : Map[Int64, Array[Array[@types.Scalar]]] = Map([])
-  fn bucket_at(g : Int32, c : Int32) -> Array[Array[@types.Scalar]] {
-    let key = g.to_int64() * cards.to_int64() + c.to_int64()
-    match buckets.get(key) {
-      Some(bucket) => bucket
-      None => {
-        let fresh = Array::makei(values_cols.length(), _ => [])
-        buckets[key] = fresh
-        fresh
-      }
-    }
-  }
-  let value_scalars = values_cols.map(c => c.to_scalars())
+  // Buckets: each `(group, card)` slot holds its row indices, keyed
+  // sparsely — a pair that no row hits owns no array at all, so a sparse
+  // long-table pivot (10⁴ groups × 10⁴ cards with 10⁵ rows) pays for the
+  // pairs that exist, not the full grid. The reductions below gather the
+  // rows off each value column directly, so no per-value cell is boxed.
+  let buckets : Map[Int64, Array[Int32]] = Map([])
   for i in 0..<n {
-    let bucket = bucket_at(gids[i], cids[i])
-    for v in 0..<values_cols.length() {
-      bucket[v].push(value_scalars[v][i])
+    let key = gids[i].to_int64() * cards.to_int64() + cids[i].to_int64()
+    match buckets.get(key) {
+      Some(rows) => rows.push(i)
+      None => buckets[key] = [i]
     }
   }
+  let no_rows : Array[Int32] = []
   // Index columns head the output: one representative cell per group (the
   // group's first row, `agg`'s key-column rule).
   let out_cols = index_cols.map(c => c.gather_series(rep_rows))
@@ -340,14 +329,14 @@ fn reshape_pivot(
       }
       let cells : Array[@types.Scalar] = []
       for g in 0..<groups {
-        // An absent pair is the empty bucket — the reader hardens the miss
+        // An absent pair is the empty slot — the reader hardens the miss
         // rather than the writer pre-materialising the grid.
-        let slot = match
+        let rows = match
           buckets.get(g.to_int64() * cards.to_int64() + card.to_int64()) {
-          Some(bucket) => bucket[v]
-          None => []
+          Some(rows) => rows
+          None => no_rows
         }
-        cells.push(reduce_pivot_slot(slot, agg, probe))
+        cells.push(reduce_pivot_slot(values_cols[v], rows, agg))
       }
       out_cols.push(@series.scalars_to_series(probe, name, cells))
     }
@@ -356,55 +345,48 @@ fn reshape_pivot(
 }
 
 ///|
-/// Collapse one pivot slot's cells under the aggregation: `None` raises on
-/// a multi-cell slot (the default strictness), `Len` counts rows, and
-/// the reductions go through a same-dtype series — the caller gates the
-/// dtypes `Mean` / `Median` need, since the probe here projects rather
-/// than coerces — so every rule the reduction family documents applies
-/// verbatim. An empty slot is a `Null` cell under every aggregation.
+/// Collapse one pivot slot's rows under the aggregation: `None` raises on
+/// a multi-row slot (the default strictness), `Len` counts rows, and the
+/// reductions gather the slot's rows off the value column directly — the
+/// caller gates the dtypes `Mean` / `Median` need — so every rule the
+/// reduction family documents applies verbatim. An empty slot is a `Null`
+/// cell under every aggregation.
 fn reduce_pivot_slot(
-  cells : Array[@types.Scalar],
+  column : Series,
+  rows : Array[Int32],
   agg : PivotAgg?,
-  probe : @types.DataType,
 ) -> @types.Scalar raise @types.DataError {
-  if cells.is_empty() {
+  if rows.is_empty() {
     return @types.Scalar::Null
-  }
-  // A `Float` probe over `Int` cells (the mean / median / unified-value
-  // shape) widens first — the probe projects, it does not coerce.
-  let as_series = () => {
-    @series.scalars_to_series(
-      probe,
-      "slot",
-      cells.map(c => widen_unpivot_cell(c, probe)),
-    )
   }
   match agg {
     None =>
-      if cells.length() > 1 {
+      if rows.length() > 1 {
         raise @types.DataError::InvalidOperation(
-          "pivot slot holds \{cells.length()} values; pass an aggregate_function",
+          "pivot slot holds \{rows.length()} values; pass an aggregate_function",
         )
       } else {
-        cells[0]
+        column.get(rows[0])
       }
-    Some(Len) => @types.Scalar::Int(cells.length().to_int64())
-    Some(First) => cells[0]
-    Some(Last) => cells[cells.length() - 1]
-    Some(Sum) => as_series().sum()
-    Some(Min) => as_series().min()
-    Some(Max) => as_series().max()
+    Some(Len) => @types.Scalar::Int(rows.length().to_int64())
+    Some(First) => column.get(rows[0])
+    Some(Last) => column.get(rows[rows.length() - 1])
+    Some(Sum) => column.gather_series(rows).sum()
+    Some(Min) => column.gather_series(rows).min()
+    Some(Max) => column.gather_series(rows).max()
     Some(Mean) =>
-      match as_series().mean_opt() {
+      match column.gather_series(rows).mean_opt() {
         Some(m) => @types.Scalar::Float(m)
         None => @types.Scalar::Null
       }
-    Some(Median) =>
-      if as_series().count() == 0 {
+    Some(Median) => {
+      let gathered = column.gather_series(rows)
+      if gathered.count() == 0 {
         @types.Scalar::Null
       } else {
-        @types.Scalar::Float(as_series().median())
+        @types.Scalar::Float(gathered.median())
       }
+    }
   }
 }
 

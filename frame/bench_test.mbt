@@ -260,6 +260,30 @@ test "frame strings: short vs long distribution @ 100k" (b : @bench.T) {
   b.bench(name="sort/strings-long/\{n}", () => {
     b.keep(long.sort(sort_key) catch { _ => long })
   })
+  let short_members : Array[@types.Scalar] = Array::makei(8, i => {
+    @types.Scalar::String("c" + (i * 8).to_string())
+  })
+  let long_members : Array[@types.Scalar] = Array::makei(8, i => {
+    @types.Scalar::String(
+      "region-name-" +
+      (i * 8).to_string() +
+      "-with-a-long-padding-suffix-0123456789",
+    )
+  })
+  b.bench(name="filter/string-in/short/\{n}", () => {
+    b.keep(
+      short.filter(@expr.col("label").is_in(short_members)) catch {
+        _ => short
+      },
+    )
+  })
+  b.bench(name="filter/string-in/long/\{n}", () => {
+    b.keep(
+      long.filter(@expr.col("label").is_in(long_members)) catch {
+        _ => long
+      },
+    )
+  })
 }
 
 ///|

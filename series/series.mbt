@@ -642,11 +642,11 @@ pub fn Series::get(
 /// (`scalar_of`), so an `I64`-riding dtype like `Date` surfaces its own
 /// `Scalar` variant, not the buffer's.
 pub fn Series::to_scalars(self : Series) -> Array[@types.Scalar] {
-  let valid = self.validity_bools()
+  let validity = self.storage.validity()
   let data = self.storage.data()
   let dtype = self.dtype()
-  Array::makei(valid.length(), i => {
-    if valid[i] {
+  Array::makei(self.len(), i => {
+    if @buffer.Bitmap::is_valid_total(validity, i) {
       @column.scalar_of(dtype, data, i)
     } else {
       @types.Scalar::Null
@@ -667,14 +667,14 @@ pub fn Series::to_scalars(self : Series) -> Array[@types.Scalar] {
 /// cell, nulls included.
 pub fn Series::iter(self : Series) -> Iter[@types.Scalar] {
   let len = self.len()
-  let valid = self.validity_bools()
+  let validity = self.storage.validity()
   let data = self.storage.data()
   let dtype = self.dtype()
   let mut i = 0
   Iter(
     fn() {
       guard i < len else { None }
-      let cell = if valid[i] {
+      let cell = if @buffer.Bitmap::is_valid_total(validity, i) {
         @column.scalar_of(dtype, data, i)
       } else {
         @types.Scalar::Null
@@ -688,10 +688,9 @@ pub fn Series::iter(self : Series) -> Iter[@types.Scalar] {
 
 ///|
 /// Expose the underlying `ColumnStorage`. The one caller outside this package
-/// is the kernel layer, which walks `data()` — alongside the mask
-/// `validity_bools` hands it — to run a
-/// column pass without `Scalar` boxing; `frame` and above never call it — they
-/// hold the `Series`.
+/// is the kernel layer, which walks `data()` alongside the validity bitmap to
+/// run a column pass without `Scalar` boxing; `frame` and above never call it —
+/// they hold the `Series`.
 /// The type handed back is `ColumnStorage` rather than a bare
 /// `BuiltinColumn`; the `data()` / `validity()` surface is the same either
 /// way, so a column-reading call site does not care which backend it got.

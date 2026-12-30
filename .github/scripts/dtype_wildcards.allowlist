@@ -6,7 +6,6 @@
 # that was safe for the variants that existed when it was written. Re-read the
 # reason, not just the line, when the variant set grows.
 series/nested_order.mbt cmp_scalar_total documented invariant — two cells of one column share a dtype, so every same-shape pair hits a concrete arm; the wildcard is the cross-shape pair, ordered by dtype name so the order is total where a column never produces one
-frame/pivot.mbt widen_unpivot_cell documented invariant — the unify raised unless the cells pass through unchanged
 internal/column/builtin.mbt BuiltinColumn::from_scalars off-type cell projects to null; the outer DataType match is the compile-forced gate
 internal/kernel/predicate.mbt try_fast_is_in fast path declines to the general Scalar-comparing path for buffers it does not accelerate
 internal/kernel/predicate.mbt hash_set_is_in non-Null members go through key_of, which declines the fast path for an off-type member

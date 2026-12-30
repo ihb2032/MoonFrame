@@ -379,3 +379,23 @@ test "optimizer: stacked filters, simplified predicates and streaming aggregatio
     )
   })
 }
+
+///|
+test "reshape: unpivot wide to long @ 100k rows x 4 on-columns" (b : @bench.T) {
+  let n = 100000
+  let keys = Array::makei(n, i => (i % 1000).to_int64())
+  let a = Array::makei(n, i => i.to_int64())
+  let c1 = Array::makei(n, i => (i * 3).to_int64())
+  let c2 = Array::makei(n, i => (i * 5).to_int64())
+  let c3 = Array::makei(n, i => (i * 7).to_int64())
+  let wide = DataFrame::DataFrame([
+    Series::from_ints("key", keys),
+    Series::from_ints("a", a),
+    Series::from_ints("b", c1),
+    Series::from_ints("c", c2),
+    Series::from_ints("d", c3),
+  ])
+  b.bench(name="unpivot/100000x4", () => {
+    b.keep(wide.unpivot(index=[@expr.col("key")]) catch { _ => wide })
+  })
+}

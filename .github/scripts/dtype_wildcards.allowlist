@@ -147,3 +147,4 @@ expr/stats.mbt stats_column_comparison conservative pruning returns unknown (may
 expr/stats.mbt stats_column_comparison conservative pruning returns unknown (may match) when nulls are not known to cover the group
 series/series.mbt Series::fill_nan_cells only Float and Decimal can hold NaN; every other dtype returns the column verbatim
 internal/kernel/numeric.mbt decimal_arith_into the dtype gate admitted only Int and Decimal before the call, so the wildcard is the exhaustiveness fence for a buffer the dtype excludes
+internal/kernel/predicate.mbt string_is_in non-Null members go through the String arm, which declines the fast path for an off-dtype member

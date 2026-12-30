@@ -73,7 +73,7 @@ fn try_fast_is_in_dictionary(
   operand : Series,
   d : @column.DictionaryColumn,
   members : ArrayView[@types.Scalar],
-) -> Series? {
+) -> Series? raise @types.DataError {
   let k = d.dictionary_len()
   let dtype = operand.dtype()
   let data = d.dictionary_data()
@@ -119,6 +119,79 @@ fn try_fast_is_in_dictionary(
 }
 
 ///|
+/// FNV-1a over a cell's encoded bytes — the zero-copy hash of the Utf8
+/// membership table. Members and cells hash their byte views with the same
+/// walk, so a prefix/suffix mismatch is rejected by the hash before
+/// `cell_eq` reads the payload.
+fn string_view_hash(buf : @buffer.StringViewArray, i : Int32) -> UInt64 {
+  let view = buf.cell_bytes(i)
+  let mut h : UInt64 = 0xCBF29CE484222325UL
+  for p in 0..<view.length() {
+    h = (h ^ view.at(p).to_uint64()) * 0x100000001b3UL
+  }
+  h
+}
+
+///|
+/// String membership over a Utf8 column: members are encoded once into a
+/// small view array, then each present cell probes an open-addressed table
+/// keyed by the byte hash and verified by `cell_eq` — no per-cell `String`
+/// decode. A member whose dtype is not String abandons the fast path, and a
+/// null member is skipped, matching `hash_set_is_in`.
+fn string_is_in(
+  name : String,
+  buf : @buffer.StringViewArray,
+  valid : @buffer.Bitmap,
+  members : ArrayView[@types.Scalar],
+) -> Series? raise @types.DataError {
+  let member_strings : Array[String] = []
+  for m in members {
+    match m {
+      @types.Scalar::Null => ()
+      @types.Scalar::String(v) => member_strings.push(v)
+      _ => return None
+    }
+  }
+  let member_view = @buffer.StringViewArray::from_strings(member_strings)
+  let m = member_view.len()
+  let mut cap = 1
+  while cap < m * 2 {
+    cap = cap * 2
+  }
+  let slots : Array[Int32] = Array::make(cap, -1)
+  let slot_hashes : Array[UInt64] = Array::make(cap, 0UL)
+  let mask = cap - 1
+  for j in 0..<m {
+    let h = string_view_hash(member_view, j)
+    let mut slot = h.to_int() & mask
+    while slots[slot] >= 0 {
+      slot = (slot + 1) & mask
+    }
+    slots[slot] = j
+    slot_hashes[slot] = h
+  }
+  let n = buf.len()
+  let builder = @column.ColumnBuilder::new_bool(n)
+  for i in 0..<n {
+    let present = @buffer.Bitmap::is_valid_total(valid, i)
+    let mut found = false
+    if present {
+      let h = string_view_hash(buf, i)
+      let mut slot = h.to_int() & mask
+      while slots[slot] >= 0 {
+        if slot_hashes[slot] == h && buf.cell_eq(i, member_view, slots[slot]) {
+          found = true
+          break
+        }
+        slot = (slot + 1) & mask
+      }
+    }
+    @column.ColumnBuilder::push_bool(builder, found, present)
+  }
+  Some(Series::from_builder(name, builder))
+}
+
+///|
 /// Fast `is_in` for the dtypes where membership is plain equality:
 /// a `String`, `Bool`, `Int`, `Float`, `Date`, `Timestamp`, or `Decimal`
 /// column whose members are **all** of that same dtype. Builds an exact
@@ -137,7 +210,7 @@ fn try_fast_is_in_dictionary(
 fn try_fast_is_in(
   operand : Series,
   members : ArrayView[@types.Scalar],
-) -> Series? {
+) -> Series? raise @types.DataError {
   if operand.storage() is @column.ColumnStorage::Dictionary(d) {
     return try_fast_is_in_dictionary(operand, d, members)
   }
@@ -148,15 +221,9 @@ fn try_fast_is_in(
       // A nested column takes the general path, whose cell comparison
       // (`eval_compare`'s nested arms) is the membership test itself.
       None
-    // Decoded once per side: cell membership reads materialised Strings.
-    @column.ColumnData::Utf8(buf) =>
-      hash_set_is_in(name, buf.to_strings(), valid, members, m => {
-        if m is @types.Scalar::String(v) {
-          Some(v)
-        } else {
-          None
-        }
-      })
+    // Zero-copy: cells probe a hash table of encoded members straight off
+    // their byte views, so no per-cell String is materialised.
+    @column.ColumnData::Utf8(buf) => string_is_in(name, buf, valid, members)
     // Dtype-gated: a Date column is I64-typed, but its cells must not match
     // Int members through the fast path — the general path compares Scalars,
     // which keep the dtypes distinct.

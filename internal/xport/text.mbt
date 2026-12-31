@@ -17,16 +17,6 @@ fn decode_utf8(
 }
 
 ///|
-/// The UTF-8 bytes of `text`. A lone UTF-16 surrogate half has no UTF-8
-/// spelling, so it is `Err`: the index of the first such code unit.
-fn utf8_bytes(text : String) -> Result[Bytes, Int32] {
-  match @text.find_unpaired_surrogate(text) {
-    Some(at) => Err(at)
-    None => Ok(@utf8.encode(text))
-  }
-}
-
-///|
 /// Whether `text` spells a name a variable of the transport format can
 /// carry: one to eight characters, each an ASCII letter, a digit or an
 /// underscore, and not a digit first.

@@ -1,16 +1,18 @@
 // The codec's dependencies: the value types its columns map to, the
-// series constructors it builds columns through, the shared UTF-16 guard
-// its string cells pass before encoding, and the UTF-8 codec its character
-// data is decoded and encoded with.
+// series constructors it builds columns through, the typed buffers and
+// validity bitmaps its writer reads, the shared UTF-16 guard its string
+// cells pass before encoding, and the UTF-8 codec its character data is
+// decoded and encoded with.
 import {
   "ihb2032/MoonFrame/types",
   "ihb2032/MoonFrame/series",
+  "ihb2032/MoonFrame/internal/column",
+  "ihb2032/MoonFrame/internal/buffer",
   "ihb2032/MoonFrame/internal/text",
   "moonbitlang/core/encoding/utf8",
 }
 
 import {
-  "ihb2032/MoonFrame/internal/column",
   "moonbitlang/x/fs",
   "moonbitlang/core/bench",
   "moonbitlang/core/json",

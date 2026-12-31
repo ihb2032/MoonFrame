@@ -12,8 +12,9 @@
 #   internal/kernel   how a column is computed: one vectorized pass per operator
 #   frame and above   what a verb means: row sets, scheduling, schema, errors
 #
-# `series`, `internal/kernel`, `internal/rowhash`, `internal/parquet` and `io` (the
-# quote-free CSV column build) import `internal/column`; nothing else does.
+# `series`, `internal/kernel`, `internal/rowhash`, `internal/parquet`,
+# `internal/xport` and `io` (the quote-free CSV column build) import
+# `internal/column`; nothing else does.
 # Note the two relations that the four-line stack above blurs together:
 # `internal/kernel` *depends on* `series` — it takes and returns columns — but
 # is its *peer in storage access*, because a vectorized pass needs the
@@ -75,7 +76,7 @@ cd "$root"
 
 snapshot=".github/scripts/layering.snapshot"
 module="ihb2032/MoonFrame"
-column_importers="series internal/kernel internal/rowhash internal/parquet io"
+column_importers="series internal/kernel internal/rowhash internal/parquet internal/xport io"
 kernel_importers="frame"
 public_packages="chart expr frame io series types"
 
@@ -107,7 +108,7 @@ allowed_internal_avro="types series internal/text internal/wire"
 allowed_internal_orc="types series internal/wire"
 allowed_internal_fwf="types"
 allowed_internal_stata="types series internal/text"
-allowed_internal_xport="types series internal/text"
+allowed_internal_xport="types series internal/column internal/buffer internal/text"
 allowed_internal_sas7bdat="types series internal/text"
 allowed_internal_spss="types series"
 allowed_internal_ods="types internal/text"

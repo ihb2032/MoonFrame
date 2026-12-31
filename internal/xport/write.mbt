@@ -288,6 +288,98 @@ fn push_bits(out : Array[Byte], bits : UInt64) -> Unit {
 }
 
 ///|
+#coverage.skip
+/// The `I64` buffer of the `Int` / `Date` / `Timestamp` columns — every caller
+/// gates the dtype, so the empty fallback only completes the match.
+fn xport_i64_data(series : @series.Series) -> ArrayView[Int64] {
+  match series.storage().data() {
+    @column.ColumnData::I64(values) => values
+    @column.ColumnData::F64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[Int64] = []
+      empty.exact_view()
+    }
+  }
+}
+
+///|
+#coverage.skip
+/// The `Double` buffer of a `Float` column; the dtype gate makes the empty
+/// fallback unreachable.
+fn xport_f64_data(series : @series.Series) -> ArrayView[Double] {
+  match series.storage().data() {
+    @column.ColumnData::F64(values) => values
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[Double] = []
+      empty.exact_view()
+    }
+  }
+}
+
+///|
+#coverage.skip
+/// The `Bool` buffer of a `Bool` column; the dtype gate makes the empty
+/// fallback unreachable.
+fn xport_bool_data(series : @series.Series) -> ArrayView[Bool] {
+  match series.storage().data() {
+    @column.ColumnData::Bool(values) => values
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::F64(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[Bool] = []
+      empty.exact_view()
+    }
+  }
+}
+
+///|
+#coverage.skip
+/// The encoded string views of a `String` column; the dtype gate makes the
+/// empty fallback unreachable.
+fn xport_utf8_data(series : @series.Series) -> @buffer.StringViewArray {
+  match series.storage().data() {
+    @column.ColumnData::Utf8(values) => values
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::F64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => @buffer.StringViewArray::empty()
+  }
+}
+
+///|
+/// Whether a cell's WTF-8 bytes contain the three-byte spelling of an unpaired
+/// UTF-16 surrogate (`ED A0..BF 80..BF`); such a cell has no UTF-8 spelling.
+fn xport_lone_surrogate_bytes(bytes : BytesView) -> Bool {
+  let n = bytes.length()
+  let mut i = 0
+  while i + 2 < n {
+    if bytes.at(i).to_int() == 0xED {
+      let b1 = bytes.at(i + 1).to_int()
+      let b2 = bytes.at(i + 2).to_int()
+      if b1 >= 0xA0 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF {
+        return true
+      }
+    }
+    i = i + 1
+  }
+  false
+}
+
+///|
 /// The plan for a column whose cells are numbers or counts: a missing
 /// cell is `.`, and every other cell is `count` applied to the count it
 /// carries.
@@ -297,29 +389,21 @@ fn numeric_plan(
   count : Count,
 ) -> Plan raise @types.DataError {
   let name = series.name()
+  let valid = series.storage().validity()
+  let values = xport_i64_data(series)
   let data : Array[Byte] = []
-  for row, cell in series.to_scalars() {
+  for row in 0..<series.len() {
     // A missing cell carries no count, so each rule leaves it to the
     // missing spelling.
-    let bits = match count {
-      Plain =>
-        if cell is @types.Scalar::Int(value) {
-          int_bits(name, row, value)
-        } else {
-          MISSING
-        }
-      Days =>
-        if cell is @types.Scalar::Date(days) {
-          date_bits(name, row, days)
-        } else {
-          MISSING
-        }
-      Seconds =>
-        if cell is @types.Scalar::Timestamp(micros) {
-          timestamp_bits(name, row, micros)
-        } else {
-          MISSING
-        }
+    let bits = if @buffer.Bitmap::is_valid_total(valid, row) {
+      let value = values.unsafe_get(row)
+      match count {
+        Plain => int_bits(name, row, value)
+        Days => date_bits(name, row, value)
+        Seconds => timestamp_bits(name, row, value)
+      }
+    } else {
+      MISSING
     }
     push_bits(data, bits)
   }
@@ -333,24 +417,33 @@ fn plan_column(series : @series.Series) -> Plan raise @types.DataError {
   let name = series.name()
   match series.dtype() {
     Bool => {
+      let valid = series.storage().validity()
+      let values = xport_bool_data(series)
       let data : Array[Byte] = []
-      for cell in series.to_scalars() {
-        if cell is @types.Scalar::Null {
-          push_bits(data, MISSING)
+      for row in 0..<series.len() {
+        if @buffer.Bitmap::is_valid_total(valid, row) {
+          push_bits(data, if values.unsafe_get(row) { ONE } else { 0UL })
         } else {
-          push_bits(data, if cell.as_bool() { ONE } else { 0UL })
+          push_bits(data, MISSING)
         }
       }
       { name, numeric: true, format: "", width: 8, data, }
     }
     Int => numeric_plan(series, "", Plain)
     Float => {
+      let valid = series.storage().validity()
+      let values = xport_f64_data(series)
       let data : Array[Byte] = []
-      for row, cell in series.to_scalars() {
-        if cell is @types.Scalar::Null || cell.as_float().is_nan() {
+      for row in 0..<series.len() {
+        if !@buffer.Bitmap::is_valid_total(valid, row) {
           push_bits(data, MISSING)
         } else {
-          push_bits(data, number_bits(name, row, cell.as_float()))
+          let value = values.unsafe_get(row)
+          if value.is_nan() {
+            push_bits(data, MISSING)
+          } else {
+            push_bits(data, number_bits(name, row, value))
+          }
         }
       }
       { name, numeric: true, format: "", width: 8, data, }
@@ -365,37 +458,40 @@ fn plan_column(series : @series.Series) -> Plan raise @types.DataError {
       { name, numeric: true, format: "", width: 8, data, }
     }
     String => {
-      let texts : Array[Bytes] = []
+      let valid = series.storage().validity()
+      let values = xport_utf8_data(series)
+      let n = series.len()
       let mut width = 1
-      for row, cell in series.to_scalars() {
-        if cell is @types.Scalar::Null {
-          texts.push([])
-        } else {
-          match utf8_bytes(cell.as_string()) {
-            Ok(encoded) => {
-              if encoded.length() > LONGEST_TEXT {
-                raise @types.DataError::InvalidOperation(
-                  "xport: cannot write column \"\{name}\": the String cell at row \{row + 1} is \{encoded.length()} bytes in UTF-8, and a character variable of the Version 5 transport format holds at most \{LONGEST_TEXT}",
-                )
-              }
-              if encoded.length() > width {
-                width = encoded.length()
-              }
-              texts.push(encoded)
-            }
-            Err(_) =>
-              raise @types.DataError::InvalidOperation(
-                "xport: cannot write column \"\{name}\": the String cell at row \{row + 1} holds an unpaired surrogate, which has no UTF-8 spelling",
-              )
+      for row in 0..<n {
+        if @buffer.Bitmap::is_valid_total(valid, row) {
+          let encoded = values.cell_bytes(row)
+          if xport_lone_surrogate_bytes(encoded) {
+            raise @types.DataError::InvalidOperation(
+              "xport: cannot write column \"\{name}\": the String cell at row \{row + 1} holds an unpaired surrogate, which has no UTF-8 spelling",
+            )
+          }
+          if encoded.length() > LONGEST_TEXT {
+            raise @types.DataError::InvalidOperation(
+              "xport: cannot write column \"\{name}\": the String cell at row \{row + 1} is \{encoded.length()} bytes in UTF-8, and a character variable of the Version 5 transport format holds at most \{LONGEST_TEXT}",
+            )
+          }
+          if encoded.length() > width {
+            width = encoded.length()
           }
         }
       }
       let data : Array[Byte] = []
-      for encoded in texts {
-        for byte in encoded {
-          data.push(byte)
+      for row in 0..<n {
+        let length = if @buffer.Bitmap::is_valid_total(valid, row) {
+          let encoded = values.cell_bytes(row)
+          for p in 0..<encoded.length() {
+            data.push(encoded.at(p))
+          }
+          encoded.length()
+        } else {
+          0
         }
-        for _ in encoded.length()..<width {
+        for _ in length..<width {
           data.push(b' ')
         }
       }

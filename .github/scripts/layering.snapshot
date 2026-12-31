@@ -76,6 +76,8 @@ internal/stata -> internal/text
 internal/stata -> series
 internal/stata -> types
 internal/xls -> types
+internal/xport -> internal/buffer
+internal/xport -> internal/column
 internal/xport -> internal/text
 internal/xport -> series
 internal/xport -> types

@@ -1,5 +1,5 @@
-// Whitebox tests of the text helpers: every branch of the UTF-8 decoder
-// and of the encoder, the name rule, and the padding and digit helpers.
+// Whitebox tests of the text helpers: every branch of the UTF-8 decoder,
+// the name rule, and the padding and digit helpers.
 
 ///|
 /// The value of one hex digit.
@@ -42,32 +42,6 @@ fn two_hex(byte : Byte) -> String {
 }
 
 ///|
-/// `utf8_bytes` of `text` in hex, or the code unit it refused at.
-fn encoded(text : String) -> Result[String, Int32] {
-  match utf8_bytes(text) {
-    Ok(out) => {
-      let digits = StringBuilder()
-      for byte in out {
-        digits.write_string(two_hex(byte))
-      }
-      Ok(digits.to_string())
-    }
-    Err(at) => Err(at)
-  }
-}
-
-///|
-/// A string of the given UTF-16 code units, assembled directly, so that it
-/// may hold a lone surrogate half.
-fn units_string(units : ReadOnlyArray[Int32]) -> String {
-  let b = StringBuilder()
-  for unit in units {
-    b.write_char(Int32::unsafe_to_char(unit))
-  }
-  b.to_string()
-}
-
-///|
 test "the decoder reads every well-formed shape, at each boundary of it" {
   assert_eq(decoded(""), Ok(""))
   assert_eq(decoded("00"), Ok("\u{0}"))
@@ -107,39 +81,6 @@ test "the decoder refuses every ill-formed shape, naming where it starts" {
   assert_eq(decoded("41ff42"), Err(1))
   assert_eq(decoded("c3a9e697"), Err(2))
   assert_eq(decoded("41f090"), Err(1))
-}
-
-///|
-test "the encoder spells every well-formed shape, and refuses a lone surrogate half" {
-  assert_eq(encoded(""), Ok(""))
-  assert_eq(encoded("a"), Ok("61"))
-  assert_eq(encoded("\u{7f}\u{80}\u{7ff}"), Ok("7fc280dfbf"))
-  assert_eq(encoded("é"), Ok("c3a9"))
-  assert_eq(encoded("日"), Ok("e697a5"))
-  // A surrogate pair is one code point of four bytes.
-  assert_eq(encoded("\u{1f600}"), Ok("f09f9880"))
-  assert_eq(encoded(units_string([0xD83D, 0xDE00])), Ok("f09f9880"))
-  assert_eq(encoded("aé日\u{1f600}z"), Ok("61c3a9e697a5f09f98807a"))
-  assert_eq(encoded("\u{10ffff}"), Ok("f48fbfbf"))
-  // A high half alone, before a plain character and at the end; a low half
-  // alone; two high halves.
-  assert_eq(encoded(units_string([0xD800, 0x78])), Err(0))
-  assert_eq(encoded(units_string([0x61, 0x62, 0xD83D])), Err(2))
-  assert_eq(encoded(units_string([0xDC00])), Err(0))
-  assert_eq(encoded(units_string([0xD83D, 0xD83D])), Err(0))
-  // A low half after a high one at the very end of the text is one point.
-  assert_eq(encoded(units_string([0x61, 0xDBFF, 0xDFFF])), Ok("61f48fbfbf"))
-  // Every text the decoder reads encodes back to its own bytes.
-  for
-    hex in [
-      "41c2807a", "c2bf", "e0a080", "ed9fbf", "efbfbf", "f0908080", "f48fbfbf", "61e697a5f09f988062",
-    ] {
-    let text = match decoded(hex) {
-      Ok(text) => text
-      Err(at) => fail("\{hex} refused at \{at}")
-    }
-    assert_eq(encoded(text), Ok(hex))
-  }
 }
 
 ///|

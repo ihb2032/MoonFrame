@@ -269,11 +269,62 @@ fn compare_with_missing(
 }
 
 ///|
+/// Whether a key is one the multi-key radix passes order: a fixed-width
+/// buffer (or a dictionary's dense code rank) with a 64-bit order key.
+fn SortKey::radix_sortable(self : SortKey) -> Bool {
+  match self {
+    Int(_, _, _, _)
+    | Float(_, _, _, _)
+    | Bool(_, _, _, _)
+    | Dictionary(_, _, _, _, _) => true
+    String(_, _, _, _) | Dec(_, _, _, _) | Nested(_, _, _, _) => false
+  }
+}
+
+///|
+/// One stable pass of the multi-key radix sort over `order`: `Some` for a
+/// fixed-width key, `None` for the keys only the comparator sort orders.
+fn sort_order_by_radix_key(
+  order : Array[Int32],
+  key : SortKey,
+) -> Array[Int32]? {
+  match key {
+    Int(data, valid, descending, nulls_last) =>
+      Some(
+        @order.sort_order_i64_indices(
+          order, data, valid, descending, nulls_last,
+        ),
+      )
+    Float(data, valid, descending, nulls_last) =>
+      Some(
+        @order.sort_order_f64_indices(
+          order, data, valid, descending, nulls_last,
+        ),
+      )
+    Bool(data, valid, descending, nulls_last) =>
+      Some(
+        @order.sort_order_bool_indices(
+          order, data, valid, descending, nulls_last,
+        ),
+      )
+    Dictionary(codes, rank, valid, descending, nulls_last) =>
+      Some(
+        @order.sort_order_dictionary_indices(
+          order, codes, rank, valid, descending, nulls_last,
+        ),
+      )
+    String(_, _, _, _) | Dec(_, _, _, _) | Nested(_, _, _, _) => None
+  }
+}
+
+///|
 /// The row permutation for one or more resolved sort keys. A single
 /// `Int` / `Float` / `Bool` key runs the typed radix/insertion permutation
-/// directly from its buffer; every other shape (one String / Decimal /
-/// nested key, or several keys) falls back to the stable merge sort over
-/// `compare_one_key`.
+/// directly from its buffer; a multi-key list whose keys all have a 64-bit
+/// order key runs one stable pass per key, from the last key to the first
+/// (the same insertion/radix core each pass); every other shape (one
+/// String / Decimal / nested key, or a key list naming one) falls back to
+/// the stable merge sort over `compare_one_key`.
 #doc(hidden)
 #internal(engine, "MoonFrame execution engine API")
 pub fn sort_keys_permutation(keys : Array[SortKey], n : Int32) -> Array[Int32] {
@@ -294,6 +345,12 @@ pub fn sort_keys_permutation(keys : Array[SortKey], n : Int32) -> Array[Int32] {
           keys[0].compare_one_key(i, j)
         })
     }
+  } else if keys.all(key => key.radix_sortable()) {
+    let mut order : Array[Int32] = Array::makei(n, i => i)
+    for k = keys.length() - 1; k >= 0; k = k - 1 {
+      order = sort_order_by_radix_key(order, keys[k]).unwrap_or(order)
+    }
+    order
   } else {
     @order.stable_mergesort_indices(n, (i, j) => {
       for k in 0..<keys.length() {

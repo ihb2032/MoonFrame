@@ -176,6 +176,131 @@ fn sort_by_u64_key(
 }
 
 ///|
+/// Stable reorder of an existing row permutation by one 64-bit-keyed column:
+/// the valid rows are sorted by their complemented-when-descending `key_at`
+/// key and the null rows keep their relative order before or after them per
+/// `nulls_last`. Chaining passes from the last key of a multi-key sort to the
+/// first yields the stable lexicographic order of the key list.
+fn sort_order_by_u64_key(
+  order : Array[Int32],
+  valid : @buffer.Bitmap,
+  descending : Bool,
+  nulls_last : Bool,
+  key_at : (Int32) -> UInt64,
+) -> Array[Int32] {
+  let n = order.length()
+  let idx = Array::make(n, 0)
+  let keys = Array::make(n, 0UL)
+  let mut m = 0
+  for p in 0..<n {
+    let row = order.unsafe_get(p)
+    if @buffer.Bitmap::is_valid_total(valid, row) {
+      let base = key_at(row)
+      idx.unsafe_set(m, row)
+      keys.unsafe_set(m, if descending { base.lnot() } else { base })
+      m = m + 1
+    }
+  }
+  if m <= INSERTION_LIMIT {
+    insertion_sort_pairs(keys, idx, m)
+  } else {
+    radix_sort_pairs(keys, idx, m)
+  }
+  let out = Array::make(n, 0)
+  let mut pos = 0
+  if !nulls_last {
+    for p in 0..<n {
+      let row = order.unsafe_get(p)
+      if !@buffer.Bitmap::is_valid_total(valid, row) {
+        out.unsafe_set(pos, row)
+        pos = pos + 1
+      }
+    }
+  }
+  for k in 0..<m {
+    out.unsafe_set(pos, idx.unsafe_get(k))
+    pos = pos + 1
+  }
+  if nulls_last {
+    for p in 0..<n {
+      let row = order.unsafe_get(p)
+      if !@buffer.Bitmap::is_valid_total(valid, row) {
+        out.unsafe_set(pos, row)
+        pos = pos + 1
+      }
+    }
+  }
+  out
+}
+
+///|
+/// One stable pass of a multi-key sort over an `Int64`-backed key (Int and
+/// the day / instant / duration riders), reordering `order` under the key's
+/// direction and null placement.
+pub fn sort_order_i64_indices(
+  order : Array[Int32],
+  data : ArrayView[Int64],
+  valid : @buffer.Bitmap,
+  descending : Bool,
+  nulls_last : Bool,
+) -> Array[Int32] {
+  sort_order_by_u64_key(order, valid, descending, nulls_last, row => {
+    data.unsafe_get(row).reinterpret_as_uint64() ^ SIGN_BIT
+  })
+}
+
+///|
+/// One stable pass of a multi-key sort over a `Double` key (the IEEE total
+/// order), reordering `order` under the key's direction and null placement.
+pub fn sort_order_f64_indices(
+  order : Array[Int32],
+  data : ArrayView[Double],
+  valid : @buffer.Bitmap,
+  descending : Bool,
+  nulls_last : Bool,
+) -> Array[Int32] {
+  sort_order_by_u64_key(order, valid, descending, nulls_last, row => {
+    f64_order_key(data.unsafe_get(row))
+  })
+}
+
+///|
+/// One stable pass of a multi-key sort over a `Bool` key (`false < true`),
+/// reordering `order` under the key's direction and null placement.
+pub fn sort_order_bool_indices(
+  order : Array[Int32],
+  data : ArrayView[Bool],
+  valid : @buffer.Bitmap,
+  descending : Bool,
+  nulls_last : Bool,
+) -> Array[Int32] {
+  sort_order_by_u64_key(order, valid, descending, nulls_last, row => {
+    if data.unsafe_get(row) {
+      1UL
+    } else {
+      0UL
+    }
+  })
+}
+
+///|
+/// One stable pass of a multi-key sort over a dictionary-encoded key: each
+/// row's key is its code's dense ascending rank, reordering `order` under the
+/// key's direction and null placement.
+pub fn sort_order_dictionary_indices(
+  order : Array[Int32],
+  codes : ArrayView[Int32],
+  rank_of_code : ArrayView[Int32],
+  valid : @buffer.Bitmap,
+  descending : Bool,
+  nulls_last : Bool,
+) -> Array[Int32] {
+  sort_order_by_u64_key(order, valid, descending, nulls_last, row => {
+    rank_of_code.unsafe_get(codes.unsafe_get(row)).to_uint64()
+  })
+}
+
+///|
 /// Stable permutation of an `Int64`-backed column (Int and the day / instant
 /// / duration riders) under the column's direction and null placement.
 pub fn sort_i64_indices(

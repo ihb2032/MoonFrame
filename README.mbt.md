@@ -462,7 +462,7 @@ tests: a cross-package call is not counted by `moon coverage analyze`
 types/      value types, errors (DataError), schemas
 internal/buffer/   the raw buffer primitives — the Arrow validity bitmap and the UTF-8 (bytes + offsets) string buffer every columnar layout flattens from
 internal/scan/     the scan-driver seam — what one readable source (CSV, NDJSON, JSON, Parquet, Arrow IPC, ORC, SQL) implements so the lazy engine executes, narrows, and renders it format-agnostically
-internal/column/   Arrow-style storage — validity bitmap + Builtin/Numeric/Constant/Dictionary backends; wrapped by Series and read by internal/kernel plus the parquet and xport codecs and the quote-free CSV column build (which packages may name it is enforced by check_layering.sh)
+internal/column/   Arrow-style storage — validity bitmap + Builtin/Numeric/Constant/Dictionary backends; wrapped by Series and read by internal/kernel plus the parquet, xport and stata codecs and the quote-free CSV column build (which packages may name it is enforced by check_layering.sh)
 internal/rowhash/  the columnar row-key engine — open-addressed row table over raw column buffers, canonical cell hashing / equality and SoA group member chains; consumed by group_by and join
 internal/kernel/   the vectorized expression kernels — Series broadcasting, arithmetic / logic / comparison / string ops, ternary, map, and the dtype inference behind a computed column; called by frame's evaluator
 internal/text/     shared text primitives — lexicographic compare, debug escaping, decimal and plain-float literal parsing, Unicode case / whitespace mapping, WTF-8 / surrogate and UTF-8 / UTF-16 error-offset helpers, and JSON error / nesting helpers
@@ -508,7 +508,7 @@ Two different relations are stacked there, and it helps to keep them apart:
 `internal/kernel` **depends on** `series` (it takes columns and hands columns
 back), while being its **peer in storage access** — both may name the physical
 column, because a vectorized pass needs the representation to keep the numeric
-fast paths, and the parquet and xport codecs and the quote-free CSV fast path name it for the
+fast paths, and the parquet, xport and stata codecs and the quote-free CSV fast path name it for the
 same reason — writing typed buffers through `ColumnBuilder` and wrapping them
 as series.
 So a new vectorized operator goes in `internal/kernel` — where

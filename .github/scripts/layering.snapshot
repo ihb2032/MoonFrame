@@ -72,7 +72,8 @@ internal/scan -> series
 internal/scan -> types
 internal/spss -> series
 internal/spss -> types
-internal/stata -> internal/text
+internal/stata -> internal/buffer
+internal/stata -> internal/column
 internal/stata -> series
 internal/stata -> types
 internal/xls -> types

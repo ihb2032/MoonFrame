@@ -64,7 +64,7 @@ let reserved_words : ReadOnlyArray[String] = [
 priv enum Cells {
   Integers(Array[Int64])
   Doubles(Array[Double])
-  Texts(Array[Bytes])
+  Texts(Array[BytesView])
   Keys(Array[UInt64], Bytes)
 }
 
@@ -113,6 +113,14 @@ fn push_bytes(out : Array[Byte], text : Bytes) -> Unit {
 }
 
 ///|
+/// Append the bytes a `BytesView` ranges over.
+fn push_bytes_view(out : Array[Byte], view : BytesView) -> Unit {
+  for i in 0..<view.length() {
+    out.push(view.at(i))
+  }
+}
+
+///|
 /// Append a string's UTF-8 bytes.
 fn push_text(out : Array[Byte], text : String) -> Unit {
   push_bytes(out, @utf8.encode(text))
@@ -148,21 +156,96 @@ fn patch_le64(out : Array[Byte], at : Int32, value : Int32) -> Unit {
 }
 
 ///|
-/// The UTF-8 bytes of one string cell. A cell holding an unpaired UTF-16
-/// surrogate refuses, naming the column and row: the encoder aborts
-/// on one, and it has no UTF-8 spelling to round-trip.
-fn encode_cell(
-  name : String,
-  row : Int32,
-  text : String,
-) -> Bytes raise @types.DataError {
-  match @text.find_unpaired_surrogate(text) {
-    None => @utf8.encode(text)
-    Some(_) =>
-      raise @types.DataError::InvalidOperation(
-        "cannot write column \"\{name}\": the String cell at row \{row + 1} holds an unpaired UTF-16 surrogate, which has no UTF-8 spelling",
-      )
+#coverage.skip
+/// The `Bool` buffer of a `Bool` column; the dtype gate makes the empty
+/// fallback unreachable.
+fn stata_bool_data(column : @series.Series) -> ArrayView[Bool] {
+  match column.storage().data() {
+    @column.ColumnData::Bool(raw) => raw
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::F64(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[Bool] = []
+      empty.exact_view()
+    }
   }
+}
+
+///|
+#coverage.skip
+/// The `I64` buffer of the `Int` / `Date` / `Timestamp` columns; the dtype
+/// gate makes the empty fallback unreachable.
+fn stata_i64_data(column : @series.Series) -> ArrayView[Int64] {
+  match column.storage().data() {
+    @column.ColumnData::I64(raw) => raw
+    @column.ColumnData::F64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[Int64] = []
+      empty.exact_view()
+    }
+  }
+}
+
+///|
+#coverage.skip
+/// The `Double` buffer of a `Float` column; the dtype gate makes the empty
+/// fallback unreachable.
+fn stata_f64_data(column : @series.Series) -> ArrayView[Double] {
+  match column.storage().data() {
+    @column.ColumnData::F64(raw) => raw
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[Double] = []
+      empty.exact_view()
+    }
+  }
+}
+
+///|
+#coverage.skip
+/// The encoded string views of a `String` column; the dtype gate makes the
+/// empty fallback unreachable.
+fn stata_utf8_data(column : @series.Series) -> @buffer.StringViewArray {
+  match column.storage().data() {
+    @column.ColumnData::Utf8(raw) => raw
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::F64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => @buffer.StringViewArray::empty()
+  }
+}
+
+///|
+/// Whether a cell's WTF-8 bytes contain the three-byte spelling of an
+/// unpaired UTF-16 surrogate (`ED A0..BF 80..BF`); such a cell has no UTF-8
+/// spelling to round-trip.
+fn stata_lone_surrogate_bytes(bytes : BytesView) -> Bool {
+  let n = bytes.length()
+  let mut i = 0
+  while i + 2 < n {
+    if bytes.at(i).to_int() == 0xED {
+      let b1 = bytes.at(i + 1).to_int()
+      let b2 = bytes.at(i + 2).to_int()
+      if b1 >= 0xA0 && b1 <= 0xBF && b2 >= 0x80 && b2 <= 0xBF {
+        return true
+      }
+    }
+    i = i + 1
+  }
+  false
 }
 
 ///|
@@ -239,13 +322,15 @@ fn check_name(
 ///|
 /// The plan for a `Bool` column: a `byte` holding 1, 0 or the code for
 /// `.`.
-fn plan_flag(column : @series.Series) -> ColumnPlan raise @types.DataError {
+fn plan_flag(column : @series.Series) -> ColumnPlan {
+  let valid = column.storage().validity()
+  let data = stata_bool_data(column)
   let values : Array[Int64] = []
-  for cell in column.to_scalars() {
-    if cell is @types.Scalar::Null {
-      values.push(BYTE_MISSING)
+  for row in 0..<column.len() {
+    if @buffer.Bitmap::is_valid_total(valid, row) {
+      values.push(if data.unsafe_get(row) { 1L } else { 0L })
     } else {
-      values.push(if cell.as_bool() { 1L } else { 0L })
+      values.push(BYTE_MISSING)
     }
   }
   ColumnPlan::{
@@ -265,23 +350,25 @@ fn plan_int(
   name : String,
   column : @series.Series,
 ) -> ColumnPlan raise @types.DataError {
-  let cells = column.to_scalars()
+  let valid = column.storage().validity()
+  let data = stata_i64_data(column)
+  let n = column.len()
   let mut narrow = true
-  for cell in cells {
-    if cell is @types.Scalar::Int(v) {
+  for row in 0..<n {
+    if @buffer.Bitmap::is_valid_total(valid, row) {
+      let v = data.unsafe_get(row)
       if v < LONG_LEAST || v > LONG_MOST {
         narrow = false
       }
     }
   }
   if narrow {
-    let values = cells.map(cell => {
-      if cell is @types.Scalar::Null {
-        LONG_MISSING
-      } else {
-        cell.as_int()
+    let values : Array[Int64] = Array::make(n, LONG_MISSING)
+    for row in 0..<n {
+      if @buffer.Bitmap::is_valid_total(valid, row) {
+        values.unsafe_set(row, data.unsafe_get(row))
       }
-    })
+    }
     return ColumnPlan::{
       code: 65528,
       width: 4,
@@ -290,12 +377,12 @@ fn plan_int(
     }
   }
   let values : Array[Double] = []
-  for row, cell in cells {
-    if cell is @types.Scalar::Null {
+  for row in 0..<n {
+    if !@buffer.Bitmap::is_valid_total(valid, row) {
       values.push(double_missing())
       continue
     }
-    let v = cell.as_int()
+    let v = data.unsafe_get(row)
     if !double_holds(v) {
       raise @types.DataError::InvalidOperation(
         "cannot write column \"\{name}\": the Int cell at row \{row + 1} (\{v}) is too large for the format's double storage to hold exactly",
@@ -320,13 +407,15 @@ fn plan_float(
   name : String,
   column : @series.Series,
 ) -> ColumnPlan raise @types.DataError {
+  let valid = column.storage().validity()
+  let data = stata_f64_data(column)
   let values : Array[Double] = []
-  for row, cell in column.to_scalars() {
-    if cell is @types.Scalar::Null {
+  for row in 0..<column.len() {
+    if !@buffer.Bitmap::is_valid_total(valid, row) {
       values.push(double_missing())
       continue
     }
-    let v = cell.as_float()
+    let v = data.unsafe_get(row)
     if v.is_nan() {
       values.push(double_missing())
     } else if v.is_inf() {
@@ -358,19 +447,22 @@ fn plan_date(
   name : String,
   column : @series.Series,
 ) -> ColumnPlan raise @types.DataError {
+  let valid = column.storage().validity()
+  let data = stata_i64_data(column)
   let values : Array[Int64] = []
-  for row, cell in column.to_scalars() {
-    let mut stored = LONG_MISSING
-    if cell is @types.Scalar::Date(days) {
+  for row in 0..<column.len() {
+    if @buffer.Bitmap::is_valid_total(valid, row) {
+      let days = data.unsafe_get(row)
       // The bounds are spelled before the shift, so no sum overflows.
       if days < LONG_LEAST - EPOCH_DAYS || days > LONG_MOST - EPOCH_DAYS {
         raise @types.DataError::InvalidOperation(
           "cannot write column \"\{name}\": the Date cell at row \{row + 1} (day \{days} since 1970-01-01) leaves the long storage's valid range",
         )
       }
-      stored = days + EPOCH_DAYS
+      values.push(days + EPOCH_DAYS)
+    } else {
+      values.push(LONG_MISSING)
     }
-    values.push(stored)
   }
   ColumnPlan::{
     code: 65528,
@@ -390,28 +482,31 @@ fn plan_timestamp(
   name : String,
   column : @series.Series,
 ) -> ColumnPlan raise @types.DataError {
+  let valid = column.storage().validity()
+  let data = stata_i64_data(column)
   let values : Array[Double] = []
-  for row, cell in column.to_scalars() {
-    let mut stored = double_missing()
-    if cell is @types.Scalar::Timestamp(micros) {
-      if micros % 1000L != 0L {
-        raise @types.DataError::InvalidOperation(
-          "cannot write column \"\{name}\": the Timestamp cell at row \{row + 1} (\{micros} microseconds since 1970-01-01) is not a whole number of milliseconds",
-        )
-      }
-      // A microsecond count is at most 2^63, so its milliseconds, and
-      // their shift, both fit. The reader converts a `%tc` cell only while
-      // its milliseconds lie within 2^53, where every whole number is a
-      // double; past that the same cell would read back as `Float`.
-      let shifted = micros / 1000L + EPOCH_MILLIS
-      if shifted < -EXACT_MILLIS || shifted > EXACT_MILLIS {
-        raise @types.DataError::InvalidOperation(
-          "cannot write column \"\{name}\": the Timestamp cell at row \{row + 1} (\{micros} microseconds since 1970-01-01) is too far from the epoch for the double storage to hold its milliseconds exactly",
-        )
-      }
-      stored = shifted.to_double()
+  for row in 0..<column.len() {
+    if !@buffer.Bitmap::is_valid_total(valid, row) {
+      values.push(double_missing())
+      continue
     }
-    values.push(stored)
+    let micros = data.unsafe_get(row)
+    if micros % 1000L != 0L {
+      raise @types.DataError::InvalidOperation(
+        "cannot write column \"\{name}\": the Timestamp cell at row \{row + 1} (\{micros} microseconds since 1970-01-01) is not a whole number of milliseconds",
+      )
+    }
+    // A microsecond count is at most 2^63, so its milliseconds, and
+    // their shift, both fit. The reader converts a `%tc` cell only while
+    // its milliseconds lie within 2^53, where every whole number is a
+    // double; past that the same cell would read back as `Float`.
+    let shifted = micros / 1000L + EPOCH_MILLIS
+    if shifted < -EXACT_MILLIS || shifted > EXACT_MILLIS {
+      raise @types.DataError::InvalidOperation(
+        "cannot write column \"\{name}\": the Timestamp cell at row \{row + 1} (\{micros} microseconds since 1970-01-01) is too far from the epoch for the double storage to hold its milliseconds exactly",
+      )
+    }
+    values.push(shifted.to_double())
   }
   ColumnPlan::{
     code: 65526,
@@ -433,15 +528,23 @@ fn plan_string(
   index : Int32,
   column : @series.Series,
 ) -> ColumnPlan raise @types.DataError {
-  let cells = column.to_scalars()
-  let texts : Array[Bytes] = []
+  let valid = column.storage().validity()
+  let views = stata_utf8_data(column)
+  let n = column.len()
+  let empty_view : BytesView = b"".exact_view()
+  let texts : Array[BytesView] = []
   let mut longest = 0
-  for row, cell in cells {
-    if cell is @types.Scalar::Null {
-      texts.push(b"")
+  for row in 0..<n {
+    if !@buffer.Bitmap::is_valid_total(valid, row) {
+      texts.push(empty_view)
       continue
     }
-    let encoded = encode_cell(name, row, cell.as_string())
+    let encoded = views.cell_bytes(row)
+    if stata_lone_surrogate_bytes(encoded) {
+      raise @types.DataError::InvalidOperation(
+        "cannot write column \"\{name}\": the String cell at row \{row + 1} holds an unpaired UTF-16 surrogate, which has no UTF-8 spelling",
+      )
+    }
     texts.push(encoded)
     if encoded.length() > longest {
       longest = encoded.length()
@@ -459,12 +562,12 @@ fn plan_string(
   let keys : Array[UInt64] = []
   let blob : Array[Byte] = []
   let seen : Map[String, UInt64] = Map([])
-  for row, cell in cells {
-    if cell is @types.Scalar::Null {
+  for row in 0..<n {
+    if !@buffer.Bitmap::is_valid_total(valid, row) {
       keys.push(0UL)
       continue
     }
-    let text = cell.as_string()
+    let text = views.get(row)
     if text == "" {
       keys.push(0UL)
       continue
@@ -477,12 +580,13 @@ fn plan_string(
         // column and six of row.
         let fresh = (index + 1).to_uint64() | ((row + 1).to_uint64() << 16)
         seen[text] = fresh
+        let encoded = texts[row]
         push_bytes(blob, b"GSO")
         push_le(blob, (index + 1).to_uint64(), 4)
         push_le(blob, (row + 1).to_uint64(), 8)
         push_le(blob, 130UL, 1)
-        push_le(blob, (texts[row].length() + 1).to_uint64(), 4)
-        push_bytes(blob, texts[row])
+        push_le(blob, (encoded.length() + 1).to_uint64(), 4)
+        push_bytes_view(blob, encoded)
         push_le(blob, 0UL, 1)
         fresh
       }
@@ -545,7 +649,7 @@ fn push_row(out : Array[Byte], plans : Array[ColumnPlan], row : Int32) -> Unit {
         push_le(out, values[row].reinterpret_as_uint64(), plan.width)
       Doubles(values) => push_le(out, values[row].reinterpret_as_uint64(), 8)
       Texts(values) => {
-        push_bytes(out, values[row])
+        push_bytes_view(out, values[row])
         push_zeros(out, plan.width - values[row].length())
       }
       Keys(values, _) => push_le(out, values[row], 8)

@@ -24,6 +24,14 @@ pub fn sort_f64_indices(ArrayView[Double], @buffer.Bitmap, Bool, Bool) -> Array[
 
 pub fn sort_i64_indices(ArrayView[Int64], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
 
+pub fn sort_order_bool_indices(Array[Int32], ArrayView[Bool], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
+
+pub fn sort_order_dictionary_indices(Array[Int32], ArrayView[Int32], ArrayView[Int32], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
+
+pub fn sort_order_f64_indices(Array[Int32], ArrayView[Double], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
+
+pub fn sort_order_i64_indices(Array[Int32], ArrayView[Int64], @buffer.Bitmap, Bool, Bool) -> Array[Int32]
+
 pub fn stable_mergesort_indices(Int32, (Int32, Int32) -> Int32) -> Array[Int32]
 
 pub fn stable_top_k_indices(Int32, Int32, (Int32, Int32) -> Int32) -> Array[Int32]

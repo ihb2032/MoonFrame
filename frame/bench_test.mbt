@@ -445,3 +445,21 @@ test "window: over aggregation and over group-length transform @ 100k" (
     b.keep(df.with_columns([cs]) catch { _ => df })
   })
 }
+
+///|
+test "frame multi-key sort @ 100k" (b : @bench.T) {
+  let n = 100000
+  let df = fact_frame(n)
+  let two = [(@expr.col("key"), false, true), (@expr.col("value"), true, true)]
+  let three = [
+    (@expr.col("key"), false, true),
+    (@expr.col("fvalue"), false, true),
+    (@expr.col("value"), true, true),
+  ]
+  b.bench(name="sort/two-keys/\{n}", () => {
+    b.keep(df.sort(two) catch { _ => df })
+  })
+  b.bench(name="sort/three-keys/\{n}", () => {
+    b.keep(df.sort(three) catch { _ => df })
+  })
+}

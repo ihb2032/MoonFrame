@@ -647,3 +647,107 @@ test "parse_csv_str ∘ format_csv: a pinned rider column round-trips losslessly
     }
   }
 }
+
+///|
+fn csv_dictionary_series(
+  name : String,
+  dtype : @types.DataType,
+  values : Array[@types.Scalar],
+  slots : Array[(Int32, Bool)],
+) -> @series.Series raise @types.DataError {
+  let dict = @column.BuiltinColumn::from_scalars(dtype, values, name~)
+  let builder = @column.DictionaryBuilder::new(dict, slots.length())
+  for slot in slots {
+    let (code, valid) = slot
+    builder.push(code, valid)
+  }
+  @series.Series::from_dictionary(name, builder.finish())
+}
+
+///|
+test "format_csv: dictionary and constant backed columns render like their dense twins" {
+  let dict = @frame.DataFrame::DataFrame([
+    csv_dictionary_series(
+      "i",
+      @types.DataType::Int,
+      [@types.Scalar::Int(10), @types.Scalar::Int(20)],
+      [(0, true), (1, false), (1, true)],
+    ),
+    csv_dictionary_series(
+      "f",
+      @types.DataType::Float,
+      [@types.Scalar::Float(1.5), @types.Scalar::Float(-0.25)],
+      [(1, true), (0, false), (0, true)],
+    ),
+    csv_dictionary_series(
+      "b",
+      @types.DataType::Bool,
+      [@types.Scalar::Bool(true), @types.Scalar::Bool(false)],
+      [(0, true), (1, true), (1, false)],
+    ),
+    csv_dictionary_series(
+      "s",
+      @types.DataType::String,
+      [@types.Scalar::String("x, y"), @types.Scalar::String("z")],
+      [(0, true), (1, false), (1, true)],
+    ),
+  ])
+  let dense = @frame.DataFrame::DataFrame([
+    @series.Series::from_int_options("i", [Some(10L), None, Some(20L)]),
+    @series.Series::from_float_options("f", [Some(-0.25), None, Some(1.5)]),
+    @series.Series::from_bool_options("b", [Some(true), Some(false), None]),
+    @series.Series::from_string_options("s", [Some("x, y"), None, Some("z")]),
+  ])
+  assert_eq(@io.format_csv(dict), @io.format_csv(dense))
+  let constant = @frame.DataFrame::DataFrame([
+    @series.Series::from_constant(
+      "i",
+      @types.DataType::Int,
+      @types.Scalar::Int(7),
+      3,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "f",
+      @types.DataType::Float,
+      @types.Scalar::Float(2.5),
+      3,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "b",
+      @types.DataType::Bool,
+      @types.Scalar::Bool(true),
+      3,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "s",
+      @types.DataType::String,
+      @types.Scalar::String("k"),
+      3,
+    ).unwrap(),
+  ])
+  assert_eq(
+    @io.format_csv(constant),
+    "i,f,b,s\n7,2.5,true,k\n7,2.5,true,k\n7,2.5,true,k\n",
+  )
+  let all_null = @frame.DataFrame::DataFrame([
+    @series.Series::from_constant(
+      "n",
+      @types.DataType::Int,
+      @types.Scalar::Null,
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "m",
+      @types.DataType::String,
+      @types.Scalar::Null,
+      2,
+    ).unwrap(),
+  ])
+  assert_eq(
+    @io.format_csv(
+      all_null,
+      options=@io.CsvWriteOptions::CsvWriteOptions(null_value="NA"),
+    ),
+    "n,m\nNA,NA\nNA,NA\n",
+  )
+}

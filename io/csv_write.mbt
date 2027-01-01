@@ -180,40 +180,210 @@ pub fn format_csv(
     buf.write_string(options.line_terminator)
   }
   let nrows = df.nrows()
-  // Materialise the whole frame once (column-major) through the shared
-  // `to_scalar_matrix`; `cols[c][r]` is then a plain in-bounds read, so no
-  // per-cell `item` raise.
-  let cols = df.to_scalar_matrix()
+  // Read each column straight off its typed buffers: the dtypes whose text
+  // this writer spells itself — `Int`, `Float`, `Bool`, `String`, `Null` —
+  // never build a `Scalar` matrix, while the rider and nested dtypes take
+  // their text from `Scalar::to_string`, materialised once per such column.
+  let cols = df.column_series().map(column => csv_cells(column))
   for r in 0..<nrows {
     for c in 0..<names.length() {
       if c > 0 {
         buf.write_char(options.delimiter)
       }
-      let scalar = cols[c][r]
-      // Integers write straight into the shared builder through the
-      // two-digit LUT: no per-cell String, and no delimiter/quote/line
-      // break can occur in a decimal integer.
-      if scalar is @types.Scalar::Int(v) {
-        @text.write_i64(buf, v)
-      } else {
-        let rendered = render_csv_scalar(
-          scalar,
-          options.null_value,
-          options.sanitize_formulas,
-        )
-        write_quoted(
-          buf,
-          rendered,
-          options.delimiter,
-          force_empty_quote=single_column,
-          // With no header row the first data cell sits at byte 0 of the file.
-          file_start=!options.header && r == 0 && c == 0,
-        )
-      }
+      // With no header row the first data cell sits at byte 0 of the file.
+      let file_start = !options.header && r == 0 && c == 0
+      write_csv_cell(buf, cols[c], r, options, single_column, file_start~)
     }
     buf.write_string(options.line_terminator)
   }
   buf.to_string()
+}
+
+///|
+/// One column as the CSV renderer reads it: a typed buffer with its
+/// validity bitmap for the dtypes the renderer spells itself, or the
+/// column's cells for the dtypes whose text is `Scalar::to_string`'s.
+priv enum CsvCells {
+  Ints(ArrayView[Int64], @buffer.Bitmap)
+  Floats(ArrayView[Double], @buffer.Bitmap)
+  Bools(ArrayView[Bool], @buffer.Bitmap)
+  Strs(@buffer.StringViewArray, @buffer.Bitmap)
+  Scalars(Array[@types.Scalar])
+}
+
+///|
+/// Decide how a column renders. `storage().data()` materialises a
+/// `Dictionary` / `Constant` column densely (null slots carrying the
+/// placeholder) and `storage().validity()` normalises every backend to one
+/// bitmap, so each arm reads the same dense typed layout.
+fn csv_cells(column : @series.Series) -> CsvCells {
+  let valid = column.storage().validity()
+  match column.dtype() {
+    @types.DataType::Int => CsvCells::Ints(csv_i64_data(column), valid)
+    @types.DataType::Float => CsvCells::Floats(csv_f64_data(column), valid)
+    @types.DataType::Bool => CsvCells::Bools(csv_bool_data(column), valid)
+    @types.DataType::String => CsvCells::Strs(csv_utf8_data(column), valid)
+    @types.DataType::Date
+    | @types.DataType::Timestamp
+    | @types.DataType::Decimal
+    | @types.DataType::Duration
+    | @types.DataType::Null
+    | @types.DataType::List(_)
+    | @types.DataType::Struct(_) => CsvCells::Scalars(column.to_scalars())
+  }
+}
+
+///|
+#coverage.skip
+/// The `I64` buffer of an `Int` column; the dtype gate makes the empty
+/// fallback unreachable.
+fn csv_i64_data(column : @series.Series) -> ArrayView[Int64] {
+  match column.storage().data() {
+    @column.ColumnData::I64(raw) => raw
+    @column.ColumnData::F64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[Int64] = []
+      empty.exact_view()
+    }
+  }
+}
+
+///|
+#coverage.skip
+/// The `Double` buffer of a `Float` column; the dtype gate makes the empty
+/// fallback unreachable.
+fn csv_f64_data(column : @series.Series) -> ArrayView[Double] {
+  match column.storage().data() {
+    @column.ColumnData::F64(raw) => raw
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[Double] = []
+      empty.exact_view()
+    }
+  }
+}
+
+///|
+#coverage.skip
+/// The `Bool` buffer of a `Bool` column; the dtype gate makes the empty
+/// fallback unreachable.
+fn csv_bool_data(column : @series.Series) -> ArrayView[Bool] {
+  match column.storage().data() {
+    @column.ColumnData::Bool(raw) => raw
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::F64(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[Bool] = []
+      empty.exact_view()
+    }
+  }
+}
+
+///|
+#coverage.skip
+/// The encoded string views of a `String` column; the dtype gate makes the
+/// empty fallback unreachable.
+fn csv_utf8_data(column : @series.Series) -> @buffer.StringViewArray {
+  match column.storage().data() {
+    @column.ColumnData::Utf8(raw) => raw
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::F64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Dec(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => @buffer.StringViewArray::empty()
+  }
+}
+
+///|
+/// Render row `r` of one column into `buf`. A null cell renders
+/// `options.null_value`; a present `Int` writes straight into the shared
+/// builder through the two-digit LUT (no per-cell String, and no
+/// delimiter/quote/line break can occur in a decimal integer); a present
+/// `Float` / `Bool` renders its `to_string()` spelling, a `String` passes
+/// the formula guard, and a rider or nested cell renders through
+/// `Scalar::to_string` — each then quoted by `write_quoted`'s rule.
+fn write_csv_cell(
+  buf : StringBuilder,
+  cells : CsvCells,
+  r : Int32,
+  options : CsvWriteOptions,
+  single_column : Bool,
+  file_start~ : Bool,
+) -> Unit {
+  match cells {
+    Ints(data, valid) =>
+      if @buffer.Bitmap::is_valid_total(valid, r) {
+        @text.write_i64(buf, data[r])
+      } else {
+        write_quoted(
+          buf,
+          options.null_value,
+          options.delimiter,
+          force_empty_quote=single_column,
+          file_start~,
+        )
+      }
+    Floats(data, valid) =>
+      write_quoted(
+        buf,
+        if @buffer.Bitmap::is_valid_total(valid, r) {
+          data[r].to_string()
+        } else {
+          options.null_value
+        },
+        options.delimiter,
+        force_empty_quote=single_column,
+        file_start~,
+      )
+    Bools(data, valid) =>
+      write_quoted(
+        buf,
+        if @buffer.Bitmap::is_valid_total(valid, r) {
+          data[r].to_string()
+        } else {
+          options.null_value
+        },
+        options.delimiter,
+        force_empty_quote=single_column,
+        file_start~,
+      )
+    Strs(views, valid) =>
+      write_quoted(
+        buf,
+        if @buffer.Bitmap::is_valid_total(valid, r) {
+          render_csv_string(views.get(r), options.sanitize_formulas)
+        } else {
+          options.null_value
+        },
+        options.delimiter,
+        force_empty_quote=single_column,
+        file_start~,
+      )
+    Scalars(cells) =>
+      write_quoted(
+        buf,
+        render_csv_scalar(
+          cells[r],
+          options.null_value,
+          options.sanitize_formulas,
+        ),
+        options.delimiter,
+        force_empty_quote=single_column,
+        file_start~,
+      )
+  }
 }
 
 ///|
@@ -248,15 +418,7 @@ fn render_csv_scalar(
 ) -> String {
   match scalar {
     @types.Scalar::Null => null_value
-    @types.Scalar::String(value) =>
-      if sanitize_formulas && starts_spreadsheet_formula(value) {
-        let buf = StringBuilder()
-        buf.write_string("'")
-        buf.write_string(value)
-        buf.to_string()
-      } else {
-        value
-      }
+    @types.Scalar::String(value) => render_csv_string(value, sanitize_formulas)
     @types.Scalar::Int(_)
     | @types.Scalar::Float(_)
     | @types.Scalar::Bool(_)
@@ -270,6 +432,18 @@ fn render_csv_scalar(
     // line break. CSV names no dtype for it, so a written-back nested
     // column reads as `String`.
     @types.Scalar::List(_) | @types.Scalar::Struct(_) => scalar.to_string()
+  }
+}
+
+///|
+/// The rendered text of one present `String` cell: the opt-in formula
+/// guard prefixes a spreadsheet-trigger spelling with an apostrophe, so a
+/// spreadsheet reads it as text; the default leaves it verbatim.
+fn render_csv_string(value : String, sanitize_formulas : Bool) -> String {
+  if sanitize_formulas && starts_spreadsheet_formula(value) {
+    "'" + value
+  } else {
+    value
   }
 }
 

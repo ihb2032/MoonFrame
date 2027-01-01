@@ -23,3 +23,16 @@ test "cell adapters: a missing cell is null, probes nothing, renders empty" {
   assert_eq(cell_text(None), "")
   assert_eq(cell_text(Some("x")), "x")
 }
+
+///|
+test "render_csv_scalar: a String cell passes the formula guard, a null renders the token" {
+  assert_eq(
+    render_csv_scalar(@types.Scalar::String("=1+1"), "NA", true),
+    "'=1+1",
+  )
+  assert_eq(
+    render_csv_scalar(@types.Scalar::String("=1+1"), "NA", false),
+    "=1+1",
+  )
+  assert_eq(render_csv_scalar(@types.Scalar::Null, "NA", false), "NA")
+}

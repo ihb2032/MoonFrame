@@ -9,9 +9,12 @@ These are analytical notes on complexity and layout; for measured throughput a
 
 - **Column-oriented.** A `DataFrame` is an array of typed `Series` columns.
   Row-oriented work reads each column in bulk rather than cell-by-cell: the
-  JSON / CSV / NDJSON record emitters take one whole-frame
-  `to_scalar_matrix()` read, while table rendering (`to_markdown` /
-  `to_html`) scalarises only the visible row window, per column.
+  JSON / NDJSON record emitters take one whole-frame
+  `to_scalar_matrix()` read, the CSV writer reads each column's typed buffers
+  and validity bitmap directly (building `Scalar` cells only for the rider
+  and nested dtypes whose text `Scalar::to_string` spells), while table
+  rendering (`to_markdown` / `to_html`) scalarises only the visible row
+  window, per column.
 - **Validity bitmap.** Nulls live in a bit-packed bitmap (1 bit per row,
   `1 = valid`) kept separate from the data buffer — Arrow's representation.
   The backing words are 64-bit on `wasm` / `wasm-gc` / `native` and 32-bit on
@@ -242,7 +245,8 @@ Each row reuses the symbols in its own line — `k` is the surviving rows of a
 | `unpivot` | `O(n · k)` over the `k` on-columns (`O(n · (k + i))` with `i` index columns) | `O(n · k · (i + 2))` | the output holds `n · k` rows before any column is touched |
 | `sum` / `mean` / `min` / `max` | `O(n)` per column | `O(c)` | single pass; `Numeric` skips validity |
 | `count` | `O(1)` on `Numeric`, `O(n)` bits on `Builtin` | `O(c)` | non-null count: a `Numeric` column has none, a `Builtin` one scans its packed bitmap (`n / 8` bytes) |
-| `format_*` (JSON / CSV / NDJSON) | — | `O(n · c)` | one whole-frame `to_scalar_matrix` read |
+| `format_csv` | — | `O(n · c)` | one typed pass per column (`Int` / `Float` / `Bool` / `String` read straight off the buffers); a rider or nested column materialises its `Scalar` cells once |
+| `format_json` / `format_ndjson` | — | `O(n · c)` | one whole-frame `to_scalar_matrix` read |
 | `to_markdown` / `to_html` | — | `O(shown · c)` | scalarises only the rows shown — a row cap touches `shown`, not `n` |
 | `to_latex` | — | `O(n · c)` | every row rendered — an export, not a preview |
 

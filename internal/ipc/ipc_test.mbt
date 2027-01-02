@@ -518,3 +518,232 @@ test "a compressed payload under heavier corruption reads or refuses, and never 
     }
   }
 }
+
+///|
+test "write_ipc_bytes round-trips flat dtypes straight off their typed buffers" {
+  let columns = [
+    @series.Series::from_float_options("f", [Some(1.5), None, Some(-0.25)]),
+    @series.Series::from_bool_options("b", [Some(true), Some(false), None]),
+    @series.Series::from_int_options("i", [Some(10L), None, Some(20L)]),
+    @series.Series::from_string_options("s", [Some("héllo"), None, Some("")]),
+    @series.Series::from_date_options("d", [Some(0L), None, Some(19723L)]),
+    @series.Series::from_timestamp_options("t", [
+      Some(1000000L),
+      None,
+      Some(-1L),
+    ]),
+    @series.Series::from_duration_options("du", [
+      Some(1500000L),
+      None,
+      Some(-1L),
+    ]),
+  ]
+  for file in [true, false] {
+    let bytes = @ipc.write_ipc_bytes(columns, None, file~)
+    let (frame, rows) = @ipc.read_ipc_frame(bytes, None)
+    assert_eq(rows, 3L)
+    assert_eq(frame.map(pair => pair.0), ["f", "b", "i", "s", "d", "t", "du"])
+    for i, (_, series) in frame {
+      assert_eq(series.dtype(), columns[i].dtype())
+      assert_eq(series.to_scalars(), columns[i].to_scalars())
+    }
+  }
+}
+
+///|
+test "write_ipc_bytes round-trips nested flat dtype children through the cell walk" {
+  let columns = [
+    @series.Series::from_scalars(
+      "lf",
+      [lv([@types.Scalar::Float(1.5), @types.Scalar::Null]), lv([])],
+      dtype=@types.DataType::List(@types.DataType::Float),
+    ),
+    @series.Series::from_scalars(
+      "lb",
+      [lv([@types.Scalar::Bool(true), @types.Scalar::Null]), lv([])],
+      dtype=@types.DataType::List(@types.DataType::Bool),
+    ),
+    @series.Series::from_scalars(
+      "ld",
+      [lv([@types.Scalar::Date(0), @types.Scalar::Null]), lv([])],
+      dtype=@types.DataType::List(@types.DataType::Date),
+    ),
+    @series.Series::from_scalars(
+      "lt",
+      [lv([@types.Scalar::Timestamp(-1), @types.Scalar::Null]), lv([])],
+      dtype=@types.DataType::List(@types.DataType::Timestamp),
+    ),
+    @series.Series::from_scalars(
+      "lu",
+      [lv([@types.Scalar::Duration(5), @types.Scalar::Null]), lv([])],
+      dtype=@types.DataType::List(@types.DataType::Duration),
+    ),
+  ]
+  let bytes = @ipc.write_ipc_bytes(columns, None, file=false)
+  let (frame, rows) = @ipc.read_ipc_frame(bytes, None)
+  assert_eq(rows, 2L)
+  for i, (_, series) in frame {
+    assert_eq(series.dtype(), columns[i].dtype())
+    assert_eq(series.to_scalars(), columns[i].to_scalars())
+  }
+}
+
+///|
+fn ipc_dictionary_column(
+  name : String,
+  dtype : @types.DataType,
+  values : Array[@types.Scalar],
+  slots : Array[(Int32, Bool)],
+) -> @series.Series raise @types.DataError {
+  let dict = @column.BuiltinColumn::from_scalars(dtype, values, name~)
+  let builder = @column.DictionaryBuilder::new(dict, slots.length())
+  for slot in slots {
+    let (code, valid) = slot
+    builder.push(code, valid)
+  }
+  @series.Series::from_dictionary(name, builder.finish())
+}
+
+///|
+test "write_ipc_bytes: dictionary and constant backed columns write the same bytes as dense twins" {
+  let dict = [
+    ipc_dictionary_column(
+      "i",
+      @types.DataType::Int,
+      [@types.Scalar::Int(10), @types.Scalar::Int(20)],
+      [(0, true), (1, false), (1, true)],
+    ),
+    ipc_dictionary_column(
+      "f",
+      @types.DataType::Float,
+      [@types.Scalar::Float(1.5), @types.Scalar::Float(-0.25)],
+      [(1, true), (0, false), (0, true)],
+    ),
+    ipc_dictionary_column(
+      "b",
+      @types.DataType::Bool,
+      [@types.Scalar::Bool(true), @types.Scalar::Bool(false)],
+      [(0, true), (1, true), (1, false)],
+    ),
+    ipc_dictionary_column(
+      "s",
+      @types.DataType::String,
+      [@types.Scalar::String("x"), @types.Scalar::String("y")],
+      [(0, true), (1, false), (1, true)],
+    ),
+    ipc_dictionary_column(
+      "d",
+      @types.DataType::Date,
+      [@types.Scalar::Date(0), @types.Scalar::Date(19723)],
+      [(0, true), (1, true), (0, false)],
+    ),
+    ipc_dictionary_column(
+      "t",
+      @types.DataType::Timestamp,
+      [@types.Scalar::Timestamp(0), @types.Scalar::Timestamp(-1)],
+      [(0, true), (1, false), (1, true)],
+    ),
+    ipc_dictionary_column(
+      "du",
+      @types.DataType::Duration,
+      [@types.Scalar::Duration(1500000), @types.Scalar::Duration(-1)],
+      [(0, true), (1, false), (1, true)],
+    ),
+  ]
+  let dense = [
+    @series.Series::from_int_options("i", [Some(10L), None, Some(20L)]),
+    @series.Series::from_float_options("f", [Some(-0.25), None, Some(1.5)]),
+    @series.Series::from_bool_options("b", [Some(true), Some(false), None]),
+    @series.Series::from_string_options("s", [Some("x"), None, Some("y")]),
+    @series.Series::from_date_options("d", [Some(0L), Some(19723L), None]),
+    @series.Series::from_timestamp_options("t", [Some(0L), None, Some(-1L)]),
+    @series.Series::from_duration_options("du", [
+      Some(1500000L),
+      None,
+      Some(-1L),
+    ]),
+  ]
+  assert_eq(
+    @ipc.write_ipc_bytes(dict, None, file=false),
+    @ipc.write_ipc_bytes(dense, None, file=false),
+  )
+  let constant = [
+    @series.Series::from_constant(
+      "i",
+      @types.DataType::Int,
+      @types.Scalar::Int(7),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "f",
+      @types.DataType::Float,
+      @types.Scalar::Float(2.5),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "b",
+      @types.DataType::Bool,
+      @types.Scalar::Bool(true),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "s",
+      @types.DataType::String,
+      @types.Scalar::String("k"),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "d",
+      @types.DataType::Date,
+      @types.Scalar::Date(1),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "t",
+      @types.DataType::Timestamp,
+      @types.Scalar::Timestamp(1000000),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "du",
+      @types.DataType::Duration,
+      @types.Scalar::Duration(5),
+      2,
+    ).unwrap(),
+  ]
+  let twin = [
+    @series.Series::from_ints("i", [7, 7]),
+    @series.Series::from_floats("f", [2.5, 2.5]),
+    @series.Series::from_bools("b", [true, true]),
+    @series.Series::from_strings("s", ["k", "k"]),
+    @series.Series::from_date_options("d", [Some(1L), Some(1L)]),
+    @series.Series::from_timestamp_options("t", [Some(1000000L), Some(1000000L)]),
+    @series.Series::from_duration_options("du", [Some(5L), Some(5L)]),
+  ]
+  assert_eq(
+    @ipc.write_ipc_bytes(constant, None, file=false),
+    @ipc.write_ipc_bytes(twin, None, file=false),
+  )
+}
+
+///|
+test "write_ipc_bytes: a bool-first frame and a nested date outside int32" {
+  let bools = [@series.Series::from_bools("b", [true, false])]
+  let bytes = @ipc.write_ipc_bytes(bools, None, file=false)
+  let (frame, rows) = @ipc.read_ipc_frame(bytes, None)
+  assert_eq(rows, 2L)
+  assert_eq(frame[0].1.to_scalars(), bools[0].to_scalars())
+  let nested = [
+    @series.Series::from_scalars(
+      "ld",
+      [lv([@types.Scalar::Date(3000000000)])],
+      dtype=@types.DataType::List(@types.DataType::Date),
+    ),
+  ]
+  assert_refusal(
+    "cannot write Arrow IPC: column \"ld\" holds a day count 3000000000, outside the int a date32 rides",
+    fn() -> Unit raise @types.DataError {
+      ignore(@ipc.write_ipc_bytes(nested, None, file=false))
+    },
+  )
+}

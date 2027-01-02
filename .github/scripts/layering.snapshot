@@ -33,6 +33,8 @@ internal/hdf5 -> types
 internal/iceberg -> internal/text
 internal/iceberg -> internal/wire
 internal/iceberg -> types
+internal/ipc -> internal/buffer
+internal/ipc -> internal/column
 internal/ipc -> internal/text
 internal/ipc -> series
 internal/ipc -> types

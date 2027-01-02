@@ -751,14 +751,14 @@ fn batch_metadata(w : BodyWriter, rows : Int32, body : Bytes) -> Bytes {
 /// One record batch of a frame's columns.
 fn write_batch(
   types : Array[(String, ArrowType)],
-  columns : Array[Array[@types.Scalar]],
+  plans : Array[IpcCells],
   height : Int32,
   codec : BodyCodec?,
 ) -> (Bytes, Bytes) raise @types.DataError {
   let w = BodyWriter::new(codec)
-  let rows = if columns.is_empty() { height } else { columns[0].length() }
+  let rows = if plans.is_empty() { height } else { ipc_plan_len(plans[0]) }
   for i, arrow in types {
-    encode_column(w, arrow.1, columns[i], arrow.0)
+    encode_planned_column(w, arrow.1, plans[i], arrow.0)
   }
   // The body is padded first: the metadata names the padded length.
   let body = w.finish()
@@ -872,7 +872,7 @@ pub fn IpcSink::push(
   columns : Array[@series.Series],
   height~ : Int32 = 0,
 ) -> Unit raise @types.DataError {
-  let cells = columns.map(column => column.to_scalars())
+  let plans = columns.map(column => ipc_cells(column))
   if self.started {
     if columns.length() != self.names.length() {
       raise cannot_write(
@@ -900,10 +900,11 @@ pub fn IpcSink::push(
       self.dtypes.push(column.dtype())
     }
     for i, _ in columns {
+      let cells = ipc_plan_cells(plans[i])
       self.types.push(
         (
           self.names[i],
-          arrow_type_of(self.dtypes[i], cells[i], self.names[i], None),
+          arrow_type_of(self.dtypes[i], cells, self.names[i], None),
         ),
       )
     }
@@ -913,16 +914,12 @@ pub fn IpcSink::push(
   // that is the plan just made, and for a later one the check that its
   // decimals sit inside the first batch's windows.
   for i, _ in columns {
+    let cells = ipc_plan_cells(plans[i])
     ignore(
-      arrow_type_of(
-        self.dtypes[i],
-        cells[i],
-        self.names[i],
-        Some(self.types[i].1),
-      ),
+      arrow_type_of(self.dtypes[i], cells, self.names[i], Some(self.types[i].1)),
     )
   }
-  let (meta, body) = write_batch(self.types, cells, height, self.codec)
+  let (meta, body) = write_batch(self.types, plans, height, self.codec)
   let offset = self.message(meta, body)
   self.blocks.push({
     offset,

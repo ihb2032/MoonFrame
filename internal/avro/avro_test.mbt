@@ -926,3 +926,210 @@ test "corruption and garbage read or refuse, and never abort" {
     ),
   )
 }
+
+///|
+test "the writer round-trips nested lists and structs of the remaining flat dtypes" {
+  let struct_ty = @types.DataType::Struct(
+    @types.Schema::Schema([
+      @types.Field::Field("b", @types.DataType::Bool),
+      @types.Field::Field("f", @types.DataType::Float),
+      @types.Field::Field("d", @types.DataType::Date),
+      @types.Field::Field("t", @types.DataType::Timestamp),
+    ]),
+  )
+  let columns = [
+    @series.Series::from_scalars(
+      "lb",
+      [
+        list([@types.Scalar::Bool(true), @types.Scalar::Null]),
+        @types.Scalar::Null,
+      ],
+      dtype=@types.DataType::List(@types.DataType::Bool),
+    ),
+    @series.Series::from_scalars(
+      "lf",
+      [
+        list([@types.Scalar::Float(1.5)]),
+        list([@types.Scalar::Null, @types.Scalar::Float(-0.25)]),
+      ],
+      dtype=@types.DataType::List(@types.DataType::Float),
+    ),
+    @series.Series::from_scalars(
+      "ld",
+      [
+        list([@types.Scalar::Date(0), @types.Scalar::Date(19723)]),
+        @types.Scalar::Null,
+      ],
+      dtype=@types.DataType::List(@types.DataType::Date),
+    ),
+    @series.Series::from_scalars(
+      "lt",
+      [list([@types.Scalar::Timestamp(-1)]), list([])],
+      dtype=@types.DataType::List(@types.DataType::Timestamp),
+    ),
+    @series.Series::from_scalars(
+      "rs",
+      [
+        @types.Scalar::Struct(
+          @types.StructValue::StructValue([
+            @types.FieldValue::FieldValue("b", @types.Scalar::Bool(false)),
+            @types.FieldValue::FieldValue("f", @types.Scalar::Float(2.5)),
+            @types.FieldValue::FieldValue("d", @types.Scalar::Date(5)),
+            @types.FieldValue::FieldValue("t", @types.Scalar::Timestamp(6)),
+          ]),
+        ),
+        @types.Scalar::Null,
+      ],
+      dtype=struct_ty,
+    ),
+  ]
+  let bytes = write_avro_bytes(columns, names_of(columns), Codec::Null)
+  let (frame, records) = read_avro_frame(bytes, None)
+  assert_eq(records, 2)
+  for pair in frame {
+    let wanted = columns.filter(c => c.name() == pair.0)[0]
+    assert_eq(pair.1.to_scalars(), wanted.to_scalars())
+    assert_eq(pair.1.dtype(), wanted.dtype())
+  }
+}
+
+///|
+fn avro_dictionary_column(
+  name : String,
+  dtype : @types.DataType,
+  values : Array[@types.Scalar],
+  slots : Array[(Int32, Bool)],
+) -> @series.Series raise @types.DataError {
+  let dict = @column.BuiltinColumn::from_scalars(dtype, values, name~)
+  let builder = @column.DictionaryBuilder::new(dict, slots.length())
+  for slot in slots {
+    let (code, valid) = slot
+    builder.push(code, valid)
+  }
+  @series.Series::from_dictionary(name, builder.finish())
+}
+
+///|
+test "the writer's dictionary and constant backed columns write the same file as their dense twins" {
+  let dict = [
+    avro_dictionary_column(
+      "i",
+      @types.DataType::Int,
+      [@types.Scalar::Int(10), @types.Scalar::Int(20)],
+      [(0, true), (1, false), (1, true)],
+    ),
+    avro_dictionary_column(
+      "f",
+      @types.DataType::Float,
+      [@types.Scalar::Float(1.5), @types.Scalar::Float(-0.25)],
+      [(1, true), (0, false), (0, true)],
+    ),
+    avro_dictionary_column(
+      "b",
+      @types.DataType::Bool,
+      [@types.Scalar::Bool(true), @types.Scalar::Bool(false)],
+      [(0, true), (1, true), (1, false)],
+    ),
+    avro_dictionary_column(
+      "s",
+      @types.DataType::String,
+      [@types.Scalar::String("x"), @types.Scalar::String("y")],
+      [(0, true), (1, false), (1, true)],
+    ),
+    avro_dictionary_column(
+      "d",
+      @types.DataType::Date,
+      [@types.Scalar::Date(0), @types.Scalar::Date(19723)],
+      [(0, true), (1, true), (0, false)],
+    ),
+    avro_dictionary_column(
+      "t",
+      @types.DataType::Timestamp,
+      [@types.Scalar::Timestamp(0), @types.Scalar::Timestamp(-1)],
+      [(0, true), (1, false), (1, true)],
+    ),
+  ]
+  let dense = [
+    @series.Series::from_int_options("i", [Some(10L), None, Some(20L)]),
+    @series.Series::from_float_options("f", [Some(-0.25), None, Some(1.5)]),
+    @series.Series::from_bool_options("b", [Some(true), Some(false), None]),
+    @series.Series::from_string_options("s", [Some("x"), None, Some("y")]),
+    @series.Series::from_date_options("d", [Some(0L), Some(19723L), None]),
+    @series.Series::from_timestamp_options("t", [Some(0L), None, Some(-1L)]),
+  ]
+  assert_eq(
+    write_avro_bytes(dict, names_of(dict), Codec::Deflate),
+    write_avro_bytes(dense, names_of(dense), Codec::Deflate),
+  )
+  let constant = [
+    @series.Series::from_constant(
+      "i",
+      @types.DataType::Int,
+      @types.Scalar::Int(7),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "f",
+      @types.DataType::Float,
+      @types.Scalar::Float(2.5),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "b",
+      @types.DataType::Bool,
+      @types.Scalar::Bool(true),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "s",
+      @types.DataType::String,
+      @types.Scalar::String("k"),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "d",
+      @types.DataType::Date,
+      @types.Scalar::Date(1),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "t",
+      @types.DataType::Timestamp,
+      @types.Scalar::Timestamp(1000000),
+      2,
+    ).unwrap(),
+  ]
+  let twin = [
+    @series.Series::from_ints("i", [7, 7]),
+    @series.Series::from_floats("f", [2.5, 2.5]),
+    @series.Series::from_bools("b", [true, true]),
+    @series.Series::from_strings("s", ["k", "k"]),
+    @series.Series::from_date_options("d", [Some(1L), Some(1L)]),
+    @series.Series::from_timestamp_options("t", [Some(1000000L), Some(1000000L)]),
+  ]
+  assert_eq(
+    write_avro_bytes(constant, names_of(constant), Codec::Null),
+    write_avro_bytes(twin, names_of(twin), Codec::Null),
+  )
+}
+
+///|
+test "a date element outside the int range inside a list is refused" {
+  let columns = [
+    @series.Series::from_scalars(
+      "ld",
+      [list([@types.Scalar::Date(3000000000)]), list([@types.Scalar::Date(0)])],
+      dtype=@types.DataType::List(@types.DataType::Date),
+    ),
+  ]
+  let outcome : Result[Bytes, @types.DataError] = Ok(
+    write_avro_bytes(columns, names_of(columns), Codec::Null),
+  ) catch {
+    e => Err(e)
+  }
+  assert_true(
+    outcome is Err(@types.DataError::InvalidOperation(m)) &&
+    m ==
+    "column \"ld\" holds a day count 3000000000, outside the int a date rides",
+  )
+}

@@ -1,10 +1,13 @@
 // The codec's dependencies: the value types it maps to, the series
-// constructors it builds columns through, the JSON the schema is written
-// in, the shared UTF-16 guard its string cells pass before encoding, and
-// the block codecs the container rides.
+// constructors it builds columns through, the typed buffers the writer
+// reads its flat columns off, the JSON the schema is written in, the
+// shared UTF-16 guard its string cells pass before encoding, and the
+// block codecs the container rides.
 import {
   "ihb2032/MoonFrame/types",
   "ihb2032/MoonFrame/series",
+  "ihb2032/MoonFrame/internal/column",
+  "ihb2032/MoonFrame/internal/buffer",
   "ihb2032/MoonFrame/internal/text",
   "ihb2032/MoonFrame/internal/wire",
   "moonbitlang/core/json",

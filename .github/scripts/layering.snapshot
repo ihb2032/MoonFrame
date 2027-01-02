@@ -14,6 +14,8 @@ frame -> internal/scan
 frame -> internal/text
 frame -> series
 frame -> types
+internal/avro -> internal/buffer
+internal/avro -> internal/column
 internal/avro -> internal/text
 internal/avro -> internal/wire
 internal/avro -> series

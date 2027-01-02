@@ -397,10 +397,6 @@ test "StreamAgg variance rescue and scalar helpers cover their edge branches" {
   std_acc.push(huge, gids, groups.ngroups())
   let std_cells = std_acc.finish(groups.ngroups())
   assert_true(std_cells[0] is @types.Scalar::Float(v) && v == @double.infinity)
-  // The NaN probe ignores non-floating cells.
-  assert_false(is_nan_scalar(@types.Scalar::Int(1L)))
-  assert_true(is_nan_scalar(@types.Scalar::Decimal(@types.Dec128::nan())))
-  assert_false(is_nan_scalar(@types.Scalar::Decimal(dec_of("1.0"))))
 }
 
 ///|

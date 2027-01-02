@@ -327,19 +327,6 @@ fn[T] ensure_groups(arr : Array[T], len : Int32, fill : T) -> Unit {
 }
 
 ///|
-/// Whether a cell is a non-finite-flavoured NaN that `min` / `max` skip:
-/// only `Float` and `Decimal` cells can be NaN.
-fn is_nan_scalar(cell : @types.Scalar) -> Bool {
-  if cell is @types.Scalar::Float(v) {
-    v.is_nan()
-  } else if cell is @types.Scalar::Decimal(v) {
-    v.is_nan()
-  } else {
-    false
-  }
-}
-
-///|
 /// Whether the column's physical data reads as numeric doubles: an `I64`
 /// buffer whose logical dtype is numeric, or an `F64` buffer. The gate the
 /// numeric streaming accumulators (mean, variance / std, median, quantile)
@@ -462,22 +449,7 @@ pub fn StreamAgg::push(
     Extrema(want_min, best, seen) => {
       ensure_groups(best, ngroups, @types.Scalar::Null)
       ensure_groups(seen, ngroups, false)
-      for i in 0..<n {
-        let cell = @column.storage_get_total(storage, i)
-        if cell is @types.Scalar::Null || is_nan_scalar(cell) {
-          continue
-        }
-        let g = group_of[i]
-        if !seen[g] {
-          seen[g] = true
-          best[g] = cell
-        } else {
-          let c = @series.cmp_scalar_total(cell, best[g])
-          if (want_min && c < 0) || (!want_min && c > 0) {
-            best[g] = cell
-          }
-        }
-      }
+      push_extrema(storage, group_of, want_min, best, seen)
     }
     SumInts(sums) => {
       ensure_groups(sums, ngroups, 0L)
@@ -576,25 +548,7 @@ pub fn StreamAgg::push(
       ensure_groups(best, ngroups, @types.Scalar::Null)
       ensure_groups(best_ks, ngroups, -1L)
       ensure_groups(row_counts, ngroups, 0L)
-      for i in 0..<n {
-        let g = group_of[i]
-        let k = row_counts[g]
-        row_counts[g] = k + 1
-        let cell = @column.storage_get_total(storage, i)
-        if cell is @types.Scalar::Null || is_nan_scalar(cell) {
-          continue
-        }
-        if best_ks[g] < 0 {
-          best[g] = cell
-          best_ks[g] = k
-        } else {
-          let c = @series.cmp_scalar_total(cell, best[g])
-          if (want_min && c < 0) || (!want_min && c > 0) {
-            best[g] = cell
-            best_ks[g] = k
-          }
-        }
-      }
+      push_arg_extrema(storage, group_of, want_min, best, best_ks, row_counts)
     }
     NUnique(counts, seen) => {
       ensure_groups(counts, ngroups, 0L)

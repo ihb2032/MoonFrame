@@ -691,3 +691,170 @@ test "the ledger driver satisfies the whole contract" {
   assert_eq(db.bracket, ["begin", "commit", "begin", "rollback", "close"])
   assert_eq(ledger_statements(db), ["insert", "select"])
 }
+
+///|
+fn sql_dictionary_column(
+  name : String,
+  dtype : @types.DataType,
+  values : Array[@types.Scalar],
+  slots : Array[(Int32, Bool)],
+) -> @series.Series raise @types.DataError {
+  let dict = @column.BuiltinColumn::from_scalars(dtype, values, name~)
+  let builder = @column.DictionaryBuilder::new(dict, slots.length())
+  for slot in slots {
+    let (code, valid) = slot
+    builder.push(code, valid)
+  }
+  @series.Series::from_dictionary(name, builder.finish())
+}
+
+///|
+test "write_sql: dictionary and constant backed columns bind like their dense twins" {
+  let dict = @frame.DataFrame::DataFrame([
+    sql_dictionary_column(
+      "id",
+      @types.DataType::Int,
+      [@types.Scalar::Int(10), @types.Scalar::Int(20)],
+      [(0, true), (1, false), (1, true)],
+    ),
+    sql_dictionary_column(
+      "ratio",
+      @types.DataType::Float,
+      [@types.Scalar::Float(1.5), @types.Scalar::Float(-0.25)],
+      [(1, true), (0, false), (0, true)],
+    ),
+    sql_dictionary_column(
+      "ok",
+      @types.DataType::Bool,
+      [@types.Scalar::Bool(true), @types.Scalar::Bool(false)],
+      [(0, true), (1, true), (1, false)],
+    ),
+    sql_dictionary_column(
+      "name",
+      @types.DataType::String,
+      [@types.Scalar::String("a"), @types.Scalar::String("c")],
+      [(0, true), (1, false), (1, true)],
+    ),
+    sql_dictionary_column(
+      "day",
+      @types.DataType::Date,
+      [@types.Scalar::Date(0), @types.Scalar::Date(19723)],
+      [(0, true), (1, true), (0, false)],
+    ),
+    sql_dictionary_column(
+      "at",
+      @types.DataType::Timestamp,
+      [@types.Scalar::Timestamp(0), @types.Scalar::Timestamp(-1)],
+      [(0, true), (1, false), (1, true)],
+    ),
+    sql_dictionary_column(
+      "amount",
+      @types.DataType::Decimal,
+      [sql_dec("1.50"), sql_dec("-2.25")],
+      [(0, true), (1, false), (1, true)],
+    ),
+    sql_dictionary_column(
+      "span",
+      @types.DataType::Duration,
+      [@types.Scalar::Duration(1500000), @types.Scalar::Duration(-1)],
+      [(0, true), (1, false), (1, true)],
+    ),
+  ])
+  let dense = @frame.DataFrame::DataFrame([
+    @series.Series::from_int_options("id", [Some(10L), None, Some(20L)]),
+    @series.Series::from_float_options("ratio", [Some(-0.25), None, Some(1.5)]),
+    @series.Series::from_bool_options("ok", [Some(true), Some(false), None]),
+    @series.Series::from_string_options("name", [Some("a"), None, Some("c")]),
+    @series.Series::from_date_options("day", [Some(0L), Some(19723L), None]),
+    @series.Series::from_timestamp_options("at", [Some(0L), None, Some(-1L)]),
+    @series.Series::from_scalars(
+      "amount",
+      [sql_dec("1.50"), @types.Scalar::Null, sql_dec("-2.25")],
+      dtype=@types.DataType::Decimal,
+    ),
+    @series.Series::from_duration_options("span", [
+      Some(1500000L),
+      None,
+      Some(-1L),
+    ]),
+  ])
+  let dict_db = ledger(Sqlite)
+  let dense_db = ledger(Sqlite)
+  @io.write_sql(dict, dict_db, "items")
+  @io.write_sql(dense, dense_db, "items")
+  assert_eq(ledger_statements(dict_db), ledger_statements(dense_db))
+  assert_eq(dict_db.statements[1].1, dense_db.statements[1].1)
+  let constant = @frame.DataFrame::DataFrame([
+    @series.Series::from_constant(
+      "id",
+      @types.DataType::Int,
+      @types.Scalar::Int(7),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "ratio",
+      @types.DataType::Float,
+      @types.Scalar::Float(2.5),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "ok",
+      @types.DataType::Bool,
+      @types.Scalar::Bool(true),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "name",
+      @types.DataType::String,
+      @types.Scalar::String("k"),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "day",
+      @types.DataType::Date,
+      @types.Scalar::Date(1),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "at",
+      @types.DataType::Timestamp,
+      @types.Scalar::Timestamp(1000000),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "amount",
+      @types.DataType::Decimal,
+      sql_dec("1.50"),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "span",
+      @types.DataType::Duration,
+      @types.Scalar::Duration(5),
+      2,
+    ).unwrap(),
+  ])
+  let twin = @frame.DataFrame::DataFrame([
+    @series.Series::from_ints("id", [7, 7]),
+    @series.Series::from_floats("ratio", [2.5, 2.5]),
+    @series.Series::from_bools("ok", [true, true]),
+    @series.Series::from_strings("name", ["k", "k"]),
+    @series.Series::from_date_options("day", [Some(1L), Some(1L)]),
+    @series.Series::from_timestamp_options("at", [
+      Some(1000000L),
+      Some(1000000L),
+    ]),
+    @series.Series::from_scalars(
+      "amount",
+      [sql_dec("1.50"), sql_dec("1.50")],
+      dtype=@types.DataType::Decimal,
+    ),
+    @series.Series::from_duration_options("span", [Some(5L), Some(5L)]),
+  ])
+  let const_db = ledger(Sqlite)
+  let twin_db = ledger(Sqlite)
+  @io.write_sql(constant, const_db, "items")
+  @io.write_sql(twin, twin_db, "items")
+  assert_eq(ledger_statements(const_db), ledger_statements(twin_db))
+  assert_eq(const_db.statements[1].1, twin_db.statements[1].1)
+}

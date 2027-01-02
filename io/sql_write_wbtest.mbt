@@ -47,22 +47,20 @@ test "a NaN decimal cell has no digit text to bind" {
 }
 
 ///|
-test "a nested cell reaching the binder is refused" {
+test "a refused column reaching the binder is refused" {
   // The columns are planned before a statement is sent, so a list or a
-  // struct column refuses before any cell is bound; a nested cell that
-  // reached the binder all the same refuses here.
-  let list = @types.Scalar::List(@types.ListValue::ListValue([]))
+  // struct column refuses before any cell is bound; a refused column
+  // reaching the binder all the same refuses here.
   assert_true(
     raised(fn() -> Unit raise @types.DataError {
-      ignore(sql_value(list, 0, false, "l"))
+      ignore(sql_bind(SqlCells::Refused, 0, 0, false, "l"))
     })
     is @types.DataError::Unsupported(m) &&
     m.contains("column \"l\" carries a nested cell"),
   )
-  let record = @types.Scalar::Struct(@types.StructValue::StructValue([]))
   assert_true(
     raised(fn() -> Unit raise @types.DataError {
-      ignore(sql_value(record, 0, false, "s"))
+      ignore(sql_bind(SqlCells::Refused, 0, 0, false, "s"))
     })
     is @types.DataError::Unsupported(m) &&
     m.contains("column \"s\" carries a nested cell"),

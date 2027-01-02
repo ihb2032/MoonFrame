@@ -183,13 +183,25 @@ fn sql_type(
 /// or infinite cell has no digits to count, and a column past
 /// `SQL_DECIMAL_DIGITS` no type to name, and each refuses.
 fn sql_decimal_window(
-  cells : Array[@types.Scalar],
+  cells : SqlCells,
   column : String,
 ) -> (Int32, Int32) raise @types.DataError {
+  let (data, valid) = match cells {
+    SqlCells::Decimals(data, valid) => (data, valid)
+    SqlCells::Ints(_, _)
+    | SqlCells::Floats(_, _)
+    | SqlCells::Bools(_, _)
+    | SqlCells::Strs(_, _)
+    | SqlCells::Durations(_, _)
+    | SqlCells::Dates(_, _)
+    | SqlCells::Instants(_, _)
+    | SqlCells::Refused => return (0, 0)
+  }
   let mut scale = 0
   let mut lifted = 0
-  for cell in cells {
-    if cell is @types.Scalar::Decimal(value) {
+  for r in 0..<data.length() {
+    if @buffer.Bitmap::is_valid_total(valid, r) {
+      let value = data[r]
       match (value.coefficient_digits(), value.exponent()) {
         (Some(digits), Some(exponent)) => {
           let fraction = -exponent
@@ -201,7 +213,7 @@ fn sql_decimal_window(
             lifted = reach
           }
         }
-        (_, _) =>
+        (Some(_), None) | (None, Some(_)) | (None, None) =>
           raise @types.DataError::InvalidOperation(
             "sql: column \"\{column}\" carries a NaN or infinite decimal cell, which has no digit text to bind",
           )
@@ -265,35 +277,117 @@ fn sql_decimal_text(
 }
 
 ///|
+/// One column as the binder reads it: a typed buffer with its validity
+/// bitmap for every dtype the driver binds directly, or the marker for
+/// the dtypes no SQL type of the contract holds — refused by the table
+/// planning before any statement is sent.
+priv enum SqlCells {
+  Ints(ArrayView[Int64], @buffer.Bitmap)
+  Floats(ArrayView[Double], @buffer.Bitmap)
+  Bools(ArrayView[Bool], @buffer.Bitmap)
+  Strs(@buffer.StringViewArray, @buffer.Bitmap)
+  Durations(ArrayView[Int64], @buffer.Bitmap)
+  Decimals(ArrayView[@types.Dec128], @buffer.Bitmap)
+  Dates(ArrayView[Int64], @buffer.Bitmap)
+  Instants(ArrayView[Int64], @buffer.Bitmap)
+  Refused
+}
+
+///|
+/// Decide how a column binds. `storage().data()` materialises a
+/// `Dictionary` / `Constant` column densely (null slots carrying the
+/// placeholder) and `storage().validity()` normalises every backend to one
+/// bitmap, so each arm reads the same dense typed layout.
+fn sql_cells(column : @series.Series) -> SqlCells {
+  let valid = column.storage().validity()
+  match column.dtype() {
+    @types.DataType::Int => SqlCells::Ints(typed_i64_data(column), valid)
+    @types.DataType::Float => SqlCells::Floats(typed_f64_data(column), valid)
+    @types.DataType::Bool => SqlCells::Bools(typed_bool_data(column), valid)
+    @types.DataType::String => SqlCells::Strs(typed_utf8_data(column), valid)
+    @types.DataType::Duration =>
+      SqlCells::Durations(typed_i64_data(column), valid)
+    @types.DataType::Decimal =>
+      SqlCells::Decimals(typed_dec_data(column), valid)
+    @types.DataType::Date => SqlCells::Dates(typed_i64_data(column), valid)
+    @types.DataType::Timestamp =>
+      SqlCells::Instants(typed_i64_data(column), valid)
+    @types.DataType::Null
+    | @types.DataType::List(_)
+    | @types.DataType::Struct(_) => SqlCells::Refused
+  }
+}
+
+///|
 /// One cell as the value the driver binds. A `Date` and a `Timestamp`
 /// are their ISO text, a `Duration` its microsecond count (no type of
 /// the contract names a span), and a decimal its digit text — on
 /// SQLite, where the column declares text, the same digits as `Text`.
-fn sql_value(
-  cell : @types.Scalar,
+fn sql_bind(
+  cells : SqlCells,
+  row : Int32,
   scale : Int32,
   text_decimals : Bool,
   column : String,
 ) -> @moondb.Value raise @types.DataError {
-  match cell {
-    Null => @moondb.Value::Null
-    Int(v) => Int64(v)
-    Duration(v) => Int64(v)
-    Float(v) => Double(v)
-    Bool(v) => @moondb.Value::Bool(v)
-    String(v) => Text(v)
-    Date(_) | Timestamp(_) => Time(cell.to_string())
-    Decimal(value) => {
-      let text = sql_decimal_text(value, scale, column)
-      if text_decimals {
-        Text(text)
+  match cells {
+    Ints(data, valid) =>
+      if @buffer.Bitmap::is_valid_total(valid, row) {
+        @moondb.Value::Int64(data[row])
       } else {
-        Numeric(text)
+        @moondb.Value::Null
       }
-    }
-    List(_) | Struct(_) =>
+    Floats(data, valid) =>
+      if @buffer.Bitmap::is_valid_total(valid, row) {
+        @moondb.Value::Double(data[row])
+      } else {
+        @moondb.Value::Null
+      }
+    Bools(data, valid) =>
+      if @buffer.Bitmap::is_valid_total(valid, row) {
+        @moondb.Value::Bool(data[row])
+      } else {
+        @moondb.Value::Null
+      }
+    Strs(views, valid) =>
+      if @buffer.Bitmap::is_valid_total(valid, row) {
+        @moondb.Value::Text(views.get(row))
+      } else {
+        @moondb.Value::Null
+      }
+    Durations(data, valid) =>
+      if @buffer.Bitmap::is_valid_total(valid, row) {
+        @moondb.Value::Int64(data[row])
+      } else {
+        @moondb.Value::Null
+      }
+    Decimals(data, valid) =>
+      if @buffer.Bitmap::is_valid_total(valid, row) {
+        let text = sql_decimal_text(data[row], scale, column)
+        if text_decimals {
+          @moondb.Value::Text(text)
+        } else {
+          @moondb.Value::Numeric(text)
+        }
+      } else {
+        @moondb.Value::Null
+      }
+    Dates(data, valid) =>
+      if @buffer.Bitmap::is_valid_total(valid, row) {
+        @moondb.Value::Time(@types.Scalar::Date(data[row]).to_string())
+      } else {
+        @moondb.Value::Null
+      }
+    Instants(data, valid) =>
+      if @buffer.Bitmap::is_valid_total(valid, row) {
+        @moondb.Value::Time(@types.Scalar::Timestamp(data[row]).to_string())
+      } else {
+        @moondb.Value::Null
+      }
+    Refused =>
       // The columns were planned before any statement was sent, so a
-      // list or a struct column has refused already.
+      // list or a struct column has refused already; a cell reaching
+      // the binder all the same is refused here.
       raise @types.DataError::Unsupported(
         "sql: column \"\{column}\" carries a nested cell, which no SQL type of the contract holds",
       )
@@ -378,7 +472,7 @@ fn sql_insert(
   dialect : @moondb.Dialect,
   target : String,
   columns : Array[SqlColumn],
-  cells : Array[Array[@types.Scalar]],
+  plans : Array[SqlCells],
   rows : Int32,
 ) -> Unit raise @types.DataError {
   let width = columns.length()
@@ -408,8 +502,9 @@ fn sql_insert(
         bound += 1
         out.write_string(dialect.placeholder(bound))
         params.push(
-          sql_value(
-            cells[c][start + r],
+          sql_bind(
+            plans[c],
+            start + r,
             columns[c].scale,
             text_decimals,
             columns[c].name,
@@ -483,12 +578,11 @@ pub fn write_sql(
   let target = sql_table_name(table, dialect)
   // The table is settled before a statement is sent: a column no SQL
   // type holds, or a decimal column past the window, refuses here.
-  let cells : Array[Array[@types.Scalar]] = []
+  let plans : Array[SqlCells] = []
   let columns : Array[SqlColumn] = []
   for column in series {
-    let values = column.to_scalars()
-    cells.push(values)
-    let (precision, scale) = sql_decimal_window(values, column.name())
+    let plan = sql_cells(column)
+    let (precision, scale) = sql_decimal_window(plan, column.name())
     columns.push({
       name: sql_quote(column.name(), dialect),
       sql_type: sql_type(
@@ -500,6 +594,7 @@ pub fn write_sql(
       ),
       scale,
     })
+    plans.push(plan)
   }
   sql_in_transaction(driver, fn() -> Unit raise @types.DataError {
     match if_exists {
@@ -511,7 +606,7 @@ pub fn write_sql(
       Fail | Replace =>
         sql_execute(driver, sql_create(target, columns, dialect), [])
     }
-    sql_insert(driver, dialect, target, columns, cells, df.nrows())
+    sql_insert(driver, dialect, target, columns, plans, df.nrows())
   })
 }
 

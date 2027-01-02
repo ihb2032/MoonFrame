@@ -74,3 +74,22 @@ fn typed_utf8_data(column : @series.Series) -> @buffer.StringViewArray {
     | @column.ColumnData::Struct(_) => @buffer.StringViewArray::empty()
   }
 }
+
+///|
+#coverage.skip
+/// The `Dec` buffer of a `Decimal` column; the dtype gate makes the empty
+/// fallback unreachable.
+fn typed_dec_data(column : @series.Series) -> ArrayView[@types.Dec128] {
+  match column.storage().data() {
+    @column.ColumnData::Dec(raw) => raw
+    @column.ColumnData::I64(_)
+    | @column.ColumnData::F64(_)
+    | @column.ColumnData::Bool(_)
+    | @column.ColumnData::Utf8(_)
+    | @column.ColumnData::List(_)
+    | @column.ColumnData::Struct(_) => {
+      let empty : Array[@types.Dec128] = []
+      empty.exact_view()
+    }
+  }
+}

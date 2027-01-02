@@ -229,3 +229,15 @@ test "write_excel @ 10000" (b : @bench.T) {
     }
   })
 }
+
+///|
+test "write_sql @ 10000" (b : @bench.T) {
+  let n = 10000
+  let df = json_frame(n)
+  let db = @moondb.MockDriver::new()
+  b.bench(name="write_sql/\{n}", () => {
+    @io.write_sql(df, db, "bench", if_exists=@io.SqlIfExists::Replace) catch {
+      _ => ()
+    }
+  })
+}

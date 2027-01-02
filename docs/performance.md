@@ -10,11 +10,11 @@ These are analytical notes on complexity and layout; for measured throughput a
 - **Column-oriented.** A `DataFrame` is an array of typed `Series` columns.
   Row-oriented work reads each column in bulk rather than cell-by-cell: the
   JSON / NDJSON record emitters take one whole-frame
-  `to_scalar_matrix()` read, the CSV and XML writers read each column's typed
-  buffers and validity bitmap directly (building `Scalar` cells only for the
-  rider and nested dtypes whose text `Scalar::to_string` spells), while table
-  rendering (`to_markdown` / `to_html`) scalarises only the visible row
-  window, per column.
+  `to_scalar_matrix()` read, the CSV / XML / Excel / SQL writers read each
+  column's typed buffers and validity bitmap directly (building `Scalar`
+  cells only for the dtypes whose text `Scalar::to_string` spells or that
+  write as their text form), while table rendering (`to_markdown` /
+  `to_html`) scalarises only the visible row window, per column.
 - **Validity bitmap.** Nulls live in a bit-packed bitmap (1 bit per row,
   `1 = valid`) kept separate from the data buffer — Arrow's representation.
   The backing words are 64-bit on `wasm` / `wasm-gc` / `native` and 32-bit on
@@ -609,7 +609,10 @@ frame of `r` rows and `c` columns is `⌈r / ⌊999 / c⌋⌉` statements, each 
 round trip, inside one transaction where the dialect has one. A frame of
 no row is the `CREATE TABLE` alone. The table's text and types are spelled
 once, before the first statement, so a dtype no SQL type holds refuses
-before anything is sent.
+before anything is sent. Each bound value is read straight off its
+column's typed buffer and validity bitmap — `Int` / `Duration` as `Int64`,
+`Float` as `Double`, `Bool`, `String`, `Decimal` as its digit text — while
+a `Date` / `Timestamp` cell takes its ISO text from the `Scalar` text form.
 
 ## Benchmarks
 

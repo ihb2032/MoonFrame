@@ -106,7 +106,6 @@ internal/kernel/predicate.mbt try_fast_is_in the Bool member group's cross-dtype
 series/reduce.mbt reduce_arg_extremum the arg-extremum folds' union over every buffer — the Dec arm joined with the reshape — arm 623
 series/reduce.mbt reduce_arg_extremum the arg-extremum folds' union over every buffer — the Dec arm joined with the reshape — arm 627
 chart/chart.mbt chart_data_values the column is Decimal-dtyped (checked above), so its cells are Decimal or Null; the wildcard is the remainder of the Scalar enum
-io/sql_write.mbt sql_decimal_window the scrutinee is the decimal's coefficient digits and its exponent, both Some for every finite value — the wildcard is the loud raise for a NaN or infinite cell
 internal/iceberg/avro_value.mbt scalar_of the scrutinee is the header's Avro type, not a dtype enum; the wildcard is the typed reading every type but EAny takes
 internal/iceberg/avro_value.mbt typed_scalar the wildcard is the loud malformed raise — a datum of another shape than its type and value give
 internal/iceberg/schema.mbt dtype_of the wildcard is the loud malformed raise — a type that is neither a name nor a definition

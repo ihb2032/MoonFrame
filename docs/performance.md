@@ -206,7 +206,10 @@ propagating and the same interpolation rules as the reducers), and the
 trailing `len` column. The numeric accumulators (`sum`, `mean`, `variance` /
 `std`, `median` / `quantile`) fold straight off the column's typed buffer
 and validity bitmap — `Int` widening to `Double` where the op asks —
-without reading a `Scalar` cell per row.
+without reading a `Scalar` cell per row, and the `min` / `max` / `arg_min` /
+`arg_max` extrema compare the flat typed buffers directly (lifting only a
+new best to its `Scalar`), while `String` and nested columns keep the
+scalar comparison.
 
 ## Slicing
 

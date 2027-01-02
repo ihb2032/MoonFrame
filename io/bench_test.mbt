@@ -207,3 +207,13 @@ test "parquet write @ 100k" (b : @bench.T) {
     }
   })
 }
+
+///|
+test "format_xml @ 100k" (b : @bench.T) {
+  let n = 100000
+  let df = json_frame(n)
+  let fallback = format_xml(df)
+  b.bench(name="format_xml/\{n}", () => {
+    b.keep(format_xml(df) catch { _ => fallback })
+  })
+}

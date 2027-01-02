@@ -644,7 +644,7 @@ pub fn format_xml(
       )
     }
   }
-  let cells = columns.map(column => column.to_scalars())
+  let plans = columns.map(column => xml_cells(column))
   let out = StringBuilder()
   out.write_string("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
   out.write_string("<\{root_name}>\n")
@@ -652,14 +652,113 @@ pub fn format_xml(
     out.write_string("  <\{row_name}>\n")
     for c, column in columns {
       let name = column.name()
-      match xml_cell_text(name, cells[c][row]) {
-        Some(text) =>
-          out.write_string("    <\{name}>\{@xml.escape(text)}</\{name}>\n")
-        None => out.write_string("    <\{name}/>\n")
+      match plans[c] {
+        Ints(data, valid) =>
+          if @buffer.Bitmap::is_valid_total(valid, row) {
+            write_xml_scalar_text(out, name, data[row].to_string())
+          } else {
+            write_xml_empty(out, name)
+          }
+        Floats(data, valid) =>
+          if @buffer.Bitmap::is_valid_total(valid, row) {
+            write_xml_scalar_text(out, name, data[row].to_string())
+          } else {
+            write_xml_empty(out, name)
+          }
+        Bools(data, valid) =>
+          if @buffer.Bitmap::is_valid_total(valid, row) {
+            write_xml_scalar_text(out, name, data[row].to_string())
+          } else {
+            write_xml_empty(out, name)
+          }
+        Strs(views, valid) =>
+          if @buffer.Bitmap::is_valid_total(valid, row) {
+            write_xml_text(out, name, views.get(row))
+          } else {
+            write_xml_empty(out, name)
+          }
+        Scalars(cells) =>
+          match xml_cell_text(name, cells[row]) {
+            Some(text) => write_xml_text(out, name, text)
+            None => write_xml_empty(out, name)
+          }
       }
     }
     out.write_string("  </\{row_name}>\n")
   }
   out.write_string("</\{root_name}>\n")
   out.to_string()
+}
+
+///|
+/// One column as the XML writer reads it: a typed buffer with its validity
+/// bitmap for the dtypes the writer spells itself, or the column's cells
+/// for the dtypes whose text is `Scalar::to_string`'s (and for the dtypes
+/// `xml_cell_text` refuses).
+priv enum XmlCells {
+  Ints(ArrayView[Int64], @buffer.Bitmap)
+  Floats(ArrayView[Double], @buffer.Bitmap)
+  Bools(ArrayView[Bool], @buffer.Bitmap)
+  Strs(@buffer.StringViewArray, @buffer.Bitmap)
+  Scalars(Array[@types.Scalar])
+}
+
+///|
+/// Decide how a column renders. `storage().data()` materialises a
+/// `Dictionary` / `Constant` column densely (null slots carrying the
+/// placeholder) and `storage().validity()` normalises every backend to one
+/// bitmap, so each arm reads the same dense typed layout.
+fn xml_cells(column : @series.Series) -> XmlCells {
+  let valid = column.storage().validity()
+  match column.dtype() {
+    @types.DataType::Int => XmlCells::Ints(typed_i64_data(column), valid)
+    @types.DataType::Float => XmlCells::Floats(typed_f64_data(column), valid)
+    @types.DataType::Bool => XmlCells::Bools(typed_bool_data(column), valid)
+    @types.DataType::String => XmlCells::Strs(typed_utf8_data(column), valid)
+    @types.DataType::Date
+    | @types.DataType::Timestamp
+    | @types.DataType::Decimal
+    | @types.DataType::Duration
+    | @types.DataType::Null
+    | @types.DataType::List(_)
+    | @types.DataType::Struct(_) => XmlCells::Scalars(column.to_scalars())
+  }
+}
+
+///|
+/// Append one row's element with escaped text: `    <name>text</name>\n`.
+fn write_xml_text(out : StringBuilder, name : String, text : String) -> Unit {
+  out.write_string("    <")
+  out.write_string(name)
+  out.write_string(">")
+  out.write_string(@xml.escape(text))
+  out.write_string("</")
+  out.write_string(name)
+  out.write_string(">\n")
+}
+
+///|
+/// Append one row's element for a spelling that carries no XML markup
+/// character — an `Int`, `Float`, or `Bool` `to_string()` — so no escaping
+/// scan is needed; the bytes are those `write_xml_text` would write.
+fn write_xml_scalar_text(
+  out : StringBuilder,
+  name : String,
+  text : String,
+) -> Unit {
+  out.write_string("    <")
+  out.write_string(name)
+  out.write_string(">")
+  out.write_string(text)
+  out.write_string("</")
+  out.write_string(name)
+  out.write_string(">\n")
+}
+
+///|
+/// Append one row's empty element for a missing cell: `    <name/>\n`.
+fn write_xml_empty(out : StringBuilder, name : String) -> Unit {
+  out.write_string("    <")
+  out.write_string(name)
+  out.write_string("/>\n")
 }

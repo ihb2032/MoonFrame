@@ -10,9 +10,9 @@ These are analytical notes on complexity and layout; for measured throughput a
 - **Column-oriented.** A `DataFrame` is an array of typed `Series` columns.
   Row-oriented work reads each column in bulk rather than cell-by-cell: the
   JSON / NDJSON record emitters take one whole-frame
-  `to_scalar_matrix()` read, the CSV writer reads each column's typed buffers
-  and validity bitmap directly (building `Scalar` cells only for the rider
-  and nested dtypes whose text `Scalar::to_string` spells), while table
+  `to_scalar_matrix()` read, the CSV and XML writers read each column's typed
+  buffers and validity bitmap directly (building `Scalar` cells only for the
+  rider and nested dtypes whose text `Scalar::to_string` spells), while table
   rendering (`to_markdown` / `to_html`) scalarises only the visible row
   window, per column.
 - **Validity bitmap.** Nulls live in a bit-packed bitmap (1 bit per row,
@@ -473,7 +473,9 @@ references are counted against one budget — but checks an element's
 attributes against each other pairwise, so one element with tens of
 thousands of attributes costs time quadratic in their number.
 `format_xml` writes every cell into one buffer, once: `O(r × c)`, in memory
-until the file's one write.
+until the file's one write; `Int` / `Float` / `Bool` / `String` columns are
+read straight off their typed buffers and validity bitmap, and only a rider
+or nested column materialises its `Scalar` cells.
 
 ## HTML tables
 

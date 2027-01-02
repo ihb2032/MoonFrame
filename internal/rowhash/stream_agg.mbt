@@ -279,7 +279,9 @@ priv enum StreamAggState {
   First(Array[@types.Scalar], Array[Bool])
   Last(Array[@types.Scalar])
   Extrema(Bool, Array[@types.Scalar], Array[Bool])
-  Sum(@types.Scalar, Array[@types.Scalar])
+  SumInts(Array[Int64])
+  SumFloats(Array[Double])
+  SumDecimals(Array[@types.Dec128])
   Mean(Array[Double], Array[Int64])
   Variance(Bool, Array[Double], Array[Double], Array[Int64], Array[Bool])
   // `arg_min` / `arg_max`: want-min flag, best cells, each best cell's
@@ -338,42 +340,6 @@ fn is_nan_scalar(cell : @types.Scalar) -> Bool {
 }
 
 ///|
-/// One addition over a sum accumulator's scalar representation: wrapping
-/// `Int64` addition, `Double` addition, or exact `Dec128` addition. A cell
-/// from an unexpected dtype leaves the accumulator untouched (the schema —
-/// and so the column dtype — is fixed by the first batch).
-fn add_scalar(acc : @types.Scalar, cell : @types.Scalar) -> @types.Scalar {
-  if acc is @types.Scalar::Int(a) {
-    if cell is @types.Scalar::Int(b) {
-      return @types.Scalar::Int(a + b)
-    }
-  } else if acc is @types.Scalar::Float(a) {
-    if cell is @types.Scalar::Float(b) {
-      return @types.Scalar::Float(a + b)
-    }
-  } else if acc is @types.Scalar::Decimal(a) {
-    if cell is @types.Scalar::Decimal(b) {
-      return @types.Scalar::Decimal(a.add(b))
-    }
-  }
-  acc
-}
-
-///|
-/// The widening numeric cell reader the mean and variance accumulators
-/// share: `Int` widens to `Double`, `Float` reads directly, and a null (or
-/// any other cell) contributes nothing.
-fn numeric_double(cell : @types.Scalar) -> Double? {
-  if cell is @types.Scalar::Int(v) {
-    Some(v.to_double())
-  } else if cell is @types.Scalar::Float(v) {
-    Some(v)
-  } else {
-    None
-  }
-}
-
-///|
 /// Whether the column's physical data reads as numeric doubles: an `I64`
 /// buffer whose logical dtype is numeric, or an `F64` buffer. The gate the
 /// numeric streaming accumulators (mean, variance / std, median, quantile)
@@ -405,13 +371,9 @@ pub fn StreamAgg::create(
     @series.ReduceOp::Sum =>
       match storage.data() {
         @column.ColumnData::I64(_) if storage.dtype().is_summable() =>
-          Some({ state: Sum(@types.Scalar::Int(0L), []), })
-        @column.ColumnData::F64(_) =>
-          Some({ state: Sum(@types.Scalar::Float(0.0), []), })
-        @column.ColumnData::Dec(_) =>
-          Some({
-            state: Sum(@types.Scalar::Decimal(@types.Dec128::zero()), []),
-          })
+          Some({ state: SumInts([]), })
+        @column.ColumnData::F64(_) => Some({ state: SumFloats([]), })
+        @column.ColumnData::Dec(_) => Some({ state: SumDecimals([]), })
         _ => None
       }
     @series.ReduceOp::Mean =>
@@ -517,26 +479,60 @@ pub fn StreamAgg::push(
         }
       }
     }
-    Sum(zero, sums) => {
-      ensure_groups(sums, ngroups, zero)
-      for i in 0..<n {
-        let cell = @column.storage_get_total(storage, i)
-        if cell is @types.Scalar::Null {
-          continue
+    SumInts(sums) => {
+      ensure_groups(sums, ngroups, 0L)
+      let data = stream_i64_data(storage)
+      let validity = storage.validity()
+      for i in 0..<data.length() {
+        if @buffer.Bitmap::is_valid_total(validity, i) {
+          let g = group_of[i]
+          sums[g] = sums[g] + data[i]
         }
-        let g = group_of[i]
-        sums[g] = add_scalar(sums[g], cell)
+      }
+    }
+    SumFloats(sums) => {
+      ensure_groups(sums, ngroups, 0.0)
+      let data = stream_f64_data(storage)
+      let validity = storage.validity()
+      for i in 0..<data.length() {
+        if @buffer.Bitmap::is_valid_total(validity, i) {
+          let g = group_of[i]
+          sums[g] = sums[g] + data[i]
+        }
+      }
+    }
+    SumDecimals(sums) => {
+      ensure_groups(sums, ngroups, @types.Dec128::zero())
+      let data = stream_dec_data(storage)
+      let validity = storage.validity()
+      for i in 0..<data.length() {
+        if @buffer.Bitmap::is_valid_total(validity, i) {
+          let g = group_of[i]
+          sums[g] = sums[g].add(data[i])
+        }
       }
     }
     Mean(sums, counts) => {
       ensure_groups(sums, ngroups, 0.0)
       ensure_groups(counts, ngroups, 0L)
-      for i in 0..<n {
-        if numeric_double(@column.storage_get_total(storage, i)) is Some(x) {
-          let g = group_of[i]
-          sums[g] = sums[g] + x
-          counts[g] = counts[g] + 1
-        }
+      let validity = storage.validity()
+      match stream_numeric_source(storage) {
+        Ints(data) =>
+          for i in 0..<data.length() {
+            if @buffer.Bitmap::is_valid_total(validity, i) {
+              let g = group_of[i]
+              sums[g] = sums[g] + data[i].to_double()
+              counts[g] = counts[g] + 1
+            }
+          }
+        Floats(data) =>
+          for i in 0..<data.length() {
+            if @buffer.Bitmap::is_valid_total(validity, i) {
+              let g = group_of[i]
+              sums[g] = sums[g] + data[i]
+              counts[g] = counts[g] + 1
+            }
+          }
       }
     }
     Variance(_, means, m2s, counts, saws) => {
@@ -544,17 +540,36 @@ pub fn StreamAgg::push(
       ensure_groups(m2s, ngroups, 0.0)
       ensure_groups(counts, ngroups, 0L)
       ensure_groups(saws, ngroups, false)
-      for i in 0..<n {
-        if numeric_double(@column.storage_get_total(storage, i)) is Some(x) {
-          let g = group_of[i]
-          let cnt = counts[g] + 1
-          counts[g] = cnt
-          saws[g] = saws[g] || x.is_nan() || x.is_inf()
-          let delta = x - means[g]
-          let mean = means[g] + delta / cnt.to_double()
-          means[g] = mean
-          m2s[g] = m2s[g] + delta * (x - mean)
-        }
+      let validity = storage.validity()
+      match stream_numeric_source(storage) {
+        Ints(data) =>
+          for i in 0..<data.length() {
+            if @buffer.Bitmap::is_valid_total(validity, i) {
+              let x = data[i].to_double()
+              let g = group_of[i]
+              let cnt = counts[g] + 1
+              counts[g] = cnt
+              saws[g] = saws[g] || x.is_nan() || x.is_inf()
+              let delta = x - means[g]
+              let mean = means[g] + delta / cnt.to_double()
+              means[g] = mean
+              m2s[g] = m2s[g] + delta * (x - mean)
+            }
+          }
+        Floats(data) =>
+          for i in 0..<data.length() {
+            if @buffer.Bitmap::is_valid_total(validity, i) {
+              let x = data[i]
+              let g = group_of[i]
+              let cnt = counts[g] + 1
+              counts[g] = cnt
+              saws[g] = saws[g] || x.is_nan() || x.is_inf()
+              let delta = x - means[g]
+              let mean = means[g] + delta / cnt.to_double()
+              means[g] = mean
+              m2s[g] = m2s[g] + delta * (x - mean)
+            }
+          }
       }
     }
     ArgExtrema(want_min, best, best_ks, row_counts) => {
@@ -632,15 +647,27 @@ pub fn StreamAgg::push(
       while values.length() < ngroups {
         values.push([])
       }
-      for i in 0..<n {
-        if numeric_double(@column.storage_get_total(storage, i)) is Some(x) {
-          let g = group_of[i]
-          if x.is_nan() {
-            saw_nans[g] = true
-          } else {
-            values[g].push(x)
+      let validity = storage.validity()
+      match stream_numeric_source(storage) {
+        Ints(data) =>
+          for i in 0..<data.length() {
+            if @buffer.Bitmap::is_valid_total(validity, i) {
+              // An `Int` widens to a finite `Double`, so it is never a NaN.
+              values[group_of[i]].push(data[i].to_double())
+            }
           }
-        }
+        Floats(data) =>
+          for i in 0..<data.length() {
+            if @buffer.Bitmap::is_valid_total(validity, i) {
+              let x = data[i]
+              let g = group_of[i]
+              if x.is_nan() {
+                saw_nans[g] = true
+              } else {
+                values[g].push(x)
+              }
+            }
+          }
       }
     }
   }
@@ -686,9 +713,17 @@ pub fn StreamAgg::finish(
           cells[g] = best[g]
         }
       }
-    Sum(_, sums) =>
+    SumInts(sums) =>
       for g in 0..<ngroups {
-        cells[g] = sums[g]
+        cells[g] = @types.Scalar::Int(sums[g])
+      }
+    SumFloats(sums) =>
+      for g in 0..<ngroups {
+        cells[g] = @types.Scalar::Float(sums[g])
+      }
+    SumDecimals(sums) =>
+      for g in 0..<ngroups {
+        cells[g] = @types.Scalar::Decimal(sums[g])
       }
     Mean(sums, counts) =>
       for g in 0..<ngroups {

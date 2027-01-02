@@ -419,7 +419,11 @@ empty cells included, so one value far down a sheet is a million rows of
 layout. Each column is then read in one pass for its dtype and one for
 its cells. `write_excel` writes its cells one by one into a workbook the
 library holds in memory and serialises whole at the end: `O(r × c)`
-cells, in memory until the file's one write.
+cells, in memory until the file's one write; the dtypes a sheet holds
+natively (`Int` / `Float` / `Bool` / `String` / `Date` / `Timestamp`)
+are read straight off their typed buffers and validity bitmap, and only
+a text-form dtype (a `Decimal`, a `Duration`, a nested value) materialises
+its `Scalar` cells.
 
 The other two layouts `read_excel` opens are taken into memory whole as
 well. An OpenDocument spreadsheet's `content.xml` is inflated and walked

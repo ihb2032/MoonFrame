@@ -35,67 +35,39 @@ priv struct ExcelStyles {
 }
 
 ///|
-/// One cell written to its place, by its dtype: nothing for a null, the
-/// number or the boolean for the three the sheet keeps, the serial under
-/// its format for a day or an instant, and text for the rest — a
-/// duration, a decimal, a list, and a struct as their text forms, and a
-/// float that is NaN or infinite as its text, no sheet cell holding one.
-fn excel_write_cell(
-  workbook : @xlsx.Workbook,
-  sheet : String,
-  row : Int32,
-  col : Int32,
-  cell : @types.Scalar,
-  styles : ExcelStyles,
-  column : String,
-) -> Unit raise @types.DataError {
-  let (serial, style) = match cell {
-    Null => return
-    Int(v) =>
-      if v > EXCEL_EXACT_INTEGER || v < -EXCEL_EXACT_INTEGER {
-        raise @types.DataError::Unsupported(
-          "excel: column \"\{column}\" holds the integer \{v}, past the \{EXCEL_EXACT_INTEGER} a sheet's number holds exactly; cast the column to Float or String",
-        )
-      } else {
-        ignore(
-          excel_write(
-            workbook,
-            sheet,
-            row,
-            col,
-            @xlsx.CellValue::Numeric(v.to_double()),
-          ),
-        )
-        return
-      }
-    Duration(_) | Decimal(_) | List(_) | Struct(_) => {
-      ignore(excel_write_text(workbook, sheet, row, col, cell.to_string()))
-      return
-    }
-    Float(v) =>
-      if v.is_nan() || v.is_inf() {
-        ignore(excel_write_text(workbook, sheet, row, col, cell.to_string()))
-        return
-      } else {
-        (v, -1)
-      }
-    Bool(b) => {
-      ignore(excel_write(workbook, sheet, row, col, @xlsx.CellValue::Bool(b)))
-      return
-    }
-    String(text) => {
-      ignore(excel_write_text(workbook, sheet, row, col, text))
-      return
-    }
-    Date(days) => (excel_day_serial(days, false, column), styles.day)
-    Timestamp(micros) =>
-      (excel_instant_serial(micros, false, column), styles.instant)
-  }
-  ignore(
-    excel_write(workbook, sheet, row, col, @xlsx.CellValue::Numeric(serial)),
-  )
-  if style >= 0 {
-    excel_style_cell(workbook, sheet, row, col, style)
+/// One column as the sheet writer reads it: a typed buffer with its
+/// validity bitmap for every dtype the sheet holds natively, or the
+/// column's cells for the dtypes written as their text forms.
+priv enum ExcelCells {
+  Ints(ArrayView[Int64], @buffer.Bitmap)
+  Floats(ArrayView[Double], @buffer.Bitmap)
+  Bools(ArrayView[Bool], @buffer.Bitmap)
+  Strs(@buffer.StringViewArray, @buffer.Bitmap)
+  Days(ArrayView[Int64], @buffer.Bitmap)
+  Instants(ArrayView[Int64], @buffer.Bitmap)
+  Scalars(Array[@types.Scalar])
+}
+
+///|
+/// Decide how a column writes. `storage().data()` materialises a
+/// `Dictionary` / `Constant` column densely (null slots carrying the
+/// placeholder) and `storage().validity()` normalises every backend to one
+/// bitmap, so each arm reads the same dense typed layout.
+fn excel_cells(column : @series.Series) -> ExcelCells {
+  let valid = column.storage().validity()
+  match column.dtype() {
+    @types.DataType::Int => ExcelCells::Ints(typed_i64_data(column), valid)
+    @types.DataType::Float => ExcelCells::Floats(typed_f64_data(column), valid)
+    @types.DataType::Bool => ExcelCells::Bools(typed_bool_data(column), valid)
+    @types.DataType::String => ExcelCells::Strs(typed_utf8_data(column), valid)
+    @types.DataType::Date => ExcelCells::Days(typed_i64_data(column), valid)
+    @types.DataType::Timestamp =>
+      ExcelCells::Instants(typed_i64_data(column), valid)
+    @types.DataType::Decimal
+    | @types.DataType::Duration
+    | @types.DataType::Null
+    | @types.DataType::List(_)
+    | @types.DataType::Struct(_) => ExcelCells::Scalars(column.to_scalars())
   }
 }
 
@@ -194,21 +166,124 @@ fn excel_workbook_bytes(
   // The first row of the frame's own rows: under the header, or the
   // sheet's first when there is none.
   let first = if options.has_header { 2 } else { 1 }
+  let nrows = df.nrows()
   for c, column in columns {
     if options.has_header {
       excel_write_text(workbook, sheet, 1, c + 1, column.name())
     }
-    let cells = column.to_scalars()
-    for r in 0..<cells.length() {
-      excel_write_cell(
-        workbook,
-        sheet,
-        first + r,
-        c + 1,
-        cells[r],
-        styles,
-        column.name(),
-      )
+    let col = c + 1
+    let name = column.name()
+    match excel_cells(column) {
+      Ints(data, valid) =>
+        for r in 0..<nrows {
+          if @buffer.Bitmap::is_valid_total(valid, r) {
+            let v = data[r]
+            if v > EXCEL_EXACT_INTEGER || v < -EXCEL_EXACT_INTEGER {
+              raise @types.DataError::Unsupported(
+                "excel: column \"\{name}\" holds the integer \{v}, past the \{EXCEL_EXACT_INTEGER} a sheet's number holds exactly; cast the column to Float or String",
+              )
+            }
+            ignore(
+              excel_write(
+                workbook,
+                sheet,
+                first + r,
+                col,
+                @xlsx.CellValue::Numeric(v.to_double()),
+              ),
+            )
+          }
+        }
+      Floats(data, valid) =>
+        for r in 0..<nrows {
+          if @buffer.Bitmap::is_valid_total(valid, r) {
+            let v = data[r]
+            if v.is_nan() || v.is_inf() {
+              ignore(
+                excel_write_text(workbook, sheet, first + r, col, v.to_string()),
+              )
+            } else {
+              ignore(
+                excel_write(
+                  workbook,
+                  sheet,
+                  first + r,
+                  col,
+                  @xlsx.CellValue::Numeric(v),
+                ),
+              )
+            }
+          }
+        }
+      Bools(data, valid) =>
+        for r in 0..<nrows {
+          if @buffer.Bitmap::is_valid_total(valid, r) {
+            ignore(
+              excel_write(
+                workbook,
+                sheet,
+                first + r,
+                col,
+                @xlsx.CellValue::Bool(data[r]),
+              ),
+            )
+          }
+        }
+      Strs(views, valid) =>
+        for r in 0..<nrows {
+          if @buffer.Bitmap::is_valid_total(valid, r) {
+            ignore(
+              excel_write_text(workbook, sheet, first + r, col, views.get(r)),
+            )
+          }
+        }
+      Days(data, valid) =>
+        for r in 0..<nrows {
+          if @buffer.Bitmap::is_valid_total(valid, r) {
+            let serial = excel_day_serial(data[r], false, name)
+            ignore(
+              excel_write(
+                workbook,
+                sheet,
+                first + r,
+                col,
+                @xlsx.CellValue::Numeric(serial),
+              ),
+            )
+            excel_style_cell(workbook, sheet, first + r, col, styles.day)
+          }
+        }
+      Instants(data, valid) =>
+        for r in 0..<nrows {
+          if @buffer.Bitmap::is_valid_total(valid, r) {
+            let serial = excel_instant_serial(data[r], false, name)
+            ignore(
+              excel_write(
+                workbook,
+                sheet,
+                first + r,
+                col,
+                @xlsx.CellValue::Numeric(serial),
+              ),
+            )
+            excel_style_cell(workbook, sheet, first + r, col, styles.instant)
+          }
+        }
+      Scalars(cells) =>
+        for r in 0..<nrows {
+          let cell = cells[r]
+          if !(cell is @types.Scalar::Null) {
+            ignore(
+              excel_write_text(
+                workbook,
+                sheet,
+                first + r,
+                col,
+                cell.to_string(),
+              ),
+            )
+          }
+        }
     }
   }
   excel_book_bytes(workbook)

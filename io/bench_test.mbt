@@ -217,3 +217,15 @@ test "format_xml @ 100k" (b : @bench.T) {
     b.keep(format_xml(df) catch { _ => fallback })
   })
 }
+
+///|
+test "write_excel @ 10000" (b : @bench.T) {
+  let n = 10000
+  let df = json_frame(n)
+  let path = "_build/bench_write.xlsx"
+  b.bench(name="write_excel/\{n}", () => {
+    @io.write_excel(df, path) catch {
+      _ => ()
+    }
+  })
+}

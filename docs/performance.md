@@ -203,7 +203,10 @@ group-local position of the first extremum, nulls and `NaN` skipped) and
 and reads the order statistic once at the drain, with a seen `NaN`
 propagating and the same interpolation rules as the reducers), and the
 `AggregateAll` row-count convenience (each group's row counter) as a
-trailing `len` column.
+trailing `len` column. The numeric accumulators (`sum`, `mean`, `variance` /
+`std`, `median` / `quantile`) fold straight off the column's typed buffer
+and validity bitmap — `Int` widening to `Double` where the op asks —
+without reading a `Scalar` cell per row.
 
 ## Slicing
 

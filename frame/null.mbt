@@ -103,12 +103,11 @@ pub fn DataFrame::drop_nulls(
   if gating.all(c => c.null_count() == 0) {
     return self
   }
-  // Materialise each gating column's validity mask (`validity_bools` skips the
-  // throwaway bitmap for any `Numeric` gating column in the mix).
-  let masks = gating.map(c => c.validity_bools())
-  // Keep row `i` when every gating mask is valid there. The kept indices come
-  // straight from `[0, nrows)`, so `gather` cannot fail.
-  let kept = Array::makei(self.nrows(), i => i).filter(i => masks.all(m => m[i]))
+  // Keep row `i` when every gating column is valid there: the kernel reads
+  // each column's validity bitmap straight through the bit probe, so no
+  // per-column mask array is materialised. The kept indices come straight
+  // from `[0, nrows)`, so `gather` cannot fail.
+  let kept = @kernel.all_valid_rows(gating, self.nrows())
   self.gather(kept)
 }
 

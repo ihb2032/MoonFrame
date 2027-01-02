@@ -463,3 +463,28 @@ test "frame multi-key sort @ 100k" (b : @bench.T) {
     b.keep(df.sort(three) catch { _ => df })
   })
 }
+
+///|
+test "drop_nulls @ 100k" (b : @bench.T) {
+  let n = 100000
+  let nullable = DataFrame::DataFrame([
+    Series::from_int_options(
+      "key",
+      Array::makei(n, i => {
+        if i % 7 == 0 {
+          None
+        } else {
+          Some((i % 1000).to_int64())
+        }
+      }),
+    ),
+    Series::from_float_options(
+      "fvalue",
+      Array::makei(n, i => if i % 11 == 0 { None } else { Some(i.to_double()) }),
+    ),
+  ])
+  let out = nullable.drop_nulls() catch { _ => nullable }
+  b.bench(name="drop_nulls/\{n}", () => {
+    b.keep(nullable.drop_nulls() catch { _ => out })
+  })
+}

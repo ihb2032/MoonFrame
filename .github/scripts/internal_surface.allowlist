@@ -16,3 +16,9 @@
 # values from outside this package, which a package-private builder cannot
 # construct across the package boundary.
 internal/rowhash/GroupIndex::build — builds member chains from group ids (used by the frame corrupted-handle whitebox test)
+
+# The dense-mask projection the backend whitebox pins compare against (the
+# column and series validity assertions); no production path calls it since
+# drop_nulls reads the bitmap through the bit probe, and the tests that rely
+# on it live in packages other than internal/buffer.
+internal/buffer/Bitmap::to_bools — the dense-mask projection the column and series validity whitebox assertions compare against

@@ -733,3 +733,124 @@ test "an unwritable path raises the io error" {
     is @types.DataError::IoError(_),
   )
 }
+
+///|
+fn excel_dictionary_column(
+  name : String,
+  dtype : @types.DataType,
+  values : Array[@types.Scalar],
+  slots : Array[(Int32, Bool)],
+) -> @series.Series raise @types.DataError {
+  let dict = @column.BuiltinColumn::from_scalars(dtype, values, name~)
+  let builder = @column.DictionaryBuilder::new(dict, slots.length())
+  for slot in slots {
+    let (code, valid) = slot
+    builder.push(code, valid)
+  }
+  @series.Series::from_dictionary(name, builder.finish())
+}
+
+///|
+test "write_excel: dictionary and constant backed columns round-trip like their dense twins" {
+  let dict = @frame.DataFrame::DataFrame([
+    excel_dictionary_column(
+      "i",
+      @types.DataType::Int,
+      [@types.Scalar::Int(10), @types.Scalar::Int(20)],
+      [(0, true), (1, false), (1, true)],
+    ),
+    excel_dictionary_column(
+      "f",
+      @types.DataType::Float,
+      [@types.Scalar::Float(1.5), @types.Scalar::Float(-0.25)],
+      [(1, true), (0, false), (0, true)],
+    ),
+    excel_dictionary_column(
+      "b",
+      @types.DataType::Bool,
+      [@types.Scalar::Bool(true), @types.Scalar::Bool(false)],
+      [(0, true), (1, true), (1, false)],
+    ),
+    excel_dictionary_column(
+      "s",
+      @types.DataType::String,
+      [@types.Scalar::String("x"), @types.Scalar::String("y")],
+      [(0, true), (1, false), (1, true)],
+    ),
+    excel_dictionary_column(
+      "d",
+      @types.DataType::Date,
+      [@types.Scalar::Date(1), @types.Scalar::Date(2)],
+      [(0, true), (1, false), (1, true)],
+    ),
+    excel_dictionary_column(
+      "t",
+      @types.DataType::Timestamp,
+      [@types.Scalar::Timestamp(1000000), @types.Scalar::Timestamp(2000000)],
+      [(1, true), (0, false), (0, true)],
+    ),
+  ])
+  let dense = @frame.DataFrame::DataFrame([
+    @series.Series::from_int_options("i", [Some(10L), None, Some(20L)]),
+    @series.Series::from_float_options("f", [Some(-0.25), None, Some(1.5)]),
+    @series.Series::from_bool_options("b", [Some(true), Some(false), None]),
+    @series.Series::from_string_options("s", [Some("x"), None, Some("y")]),
+    @series.Series::from_date_options("d", [Some(1L), None, Some(2L)]),
+    @series.Series::from_timestamp_options("t", [
+      Some(2000000L),
+      None,
+      Some(1000000L),
+    ]),
+  ])
+  @io.write_excel(dict, "_build/xlsx_dict.xlsx")
+  @io.write_excel(dense, "_build/xlsx_dict_dense.xlsx")
+  assert_eq(
+    @io.read_excel("_build/xlsx_dict.xlsx"),
+    @io.read_excel("_build/xlsx_dict_dense.xlsx"),
+  )
+  let constant = @frame.DataFrame::DataFrame([
+    @series.Series::from_constant(
+      "i",
+      @types.DataType::Int,
+      @types.Scalar::Int(7),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "f",
+      @types.DataType::Float,
+      @types.Scalar::Float(2.5),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "b",
+      @types.DataType::Bool,
+      @types.Scalar::Bool(true),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "s",
+      @types.DataType::String,
+      @types.Scalar::String("k"),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "n",
+      @types.DataType::Int,
+      @types.Scalar::Null,
+      2,
+    ).unwrap(),
+  ])
+  let twin = @frame.DataFrame::DataFrame([
+    @series.Series::from_ints("i", [7, 7]),
+    @series.Series::from_floats("f", [2.5, 2.5]),
+    @series.Series::from_bools("b", [true, true]),
+    @series.Series::from_strings("s", ["k", "k"]),
+    @series.Series::from_int_options("n", [None, None]),
+  ])
+  @io.write_excel(constant, "_build/xlsx_const.xlsx")
+  @io.write_excel(twin, "_build/xlsx_const_twin.xlsx")
+  assert_eq(
+    @io.read_excel("_build/xlsx_const.xlsx"),
+    @io.read_excel("_build/xlsx_const_twin.xlsx"),
+  )
+}

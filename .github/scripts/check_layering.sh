@@ -13,8 +13,8 @@
 #   frame and above   what a verb means: row sets, scheduling, schema, errors
 #
 # `series`, `internal/kernel`, `internal/rowhash`, `internal/parquet`,
-# `internal/xport`, `internal/stata` and `io` (CSV read and write)
-# import `internal/column`; nothing else does.
+# `internal/xport`, `internal/stata`, `internal/avro` and `io` (CSV read and
+# write) import `internal/column`; nothing else does.
 # Note the two relations that the four-line stack above blurs together:
 # `internal/kernel` *depends on* `series` — it takes and returns columns — but
 # is its *peer in storage access*, because a vectorized pass needs the
@@ -76,7 +76,7 @@ cd "$root"
 
 snapshot=".github/scripts/layering.snapshot"
 module="ihb2032/MoonFrame"
-column_importers="series internal/kernel internal/rowhash internal/parquet internal/xport internal/stata io"
+column_importers="series internal/kernel internal/rowhash internal/parquet internal/xport internal/stata internal/avro io"
 kernel_importers="frame"
 public_packages="chart expr frame io series types"
 
@@ -104,7 +104,7 @@ allowed_internal_rowhash="types series internal/column internal/buffer internal/
 allowed_internal_scan="types series expr internal/order"
 allowed_internal_parquet="types series internal/column internal/buffer internal/text internal/wire"
 allowed_internal_ipc="types series internal/text"
-allowed_internal_avro="types series internal/text internal/wire"
+allowed_internal_avro="types series internal/column internal/buffer internal/text internal/wire"
 allowed_internal_orc="types series internal/wire"
 allowed_internal_fwf="types"
 allowed_internal_stata="types series internal/column internal/buffer"

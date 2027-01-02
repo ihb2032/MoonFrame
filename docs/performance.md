@@ -10,8 +10,8 @@ These are analytical notes on complexity and layout; for measured throughput a
 - **Column-oriented.** A `DataFrame` is an array of typed `Series` columns.
   Row-oriented work reads each column in bulk rather than cell-by-cell: the
   JSON / NDJSON record emitters take one whole-frame
-  `to_scalar_matrix()` read, the CSV / XML / Excel / SQL writers read each
-  column's typed buffers and validity bitmap directly (building `Scalar`
+  `to_scalar_matrix()` read, the CSV / XML / Excel / SQL / Avro writers read
+  each column's typed buffers and validity bitmap directly (building `Scalar`
   cells only for the dtypes whose text `Scalar::to_string` spells or that
   write as their text form), while table rendering (`to_markdown` /
   `to_html`) scalarises only the visible row window, per column.
@@ -452,7 +452,10 @@ The items of every collection in a file count against one budget, so a
 file cannot ask for a walk out of proportion to its size. `write_avro`
 encodes every cell into one buffer and writes it once: `O(r × c)`
 encodings, in memory until the file's one write, in blocks of ten
-thousand rows.
+thousand rows; the flat dtypes (`Int` / `Float` / `Bool` / `String` /
+`Date` / `Timestamp`) are encoded straight off their typed buffers and
+validity bitmap, and only a `Decimal` or nested column walks `Scalar`
+cells.
 
 ## Stata datasets
 

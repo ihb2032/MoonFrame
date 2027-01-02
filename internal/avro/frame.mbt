@@ -455,6 +455,44 @@ fn same_bytes(a : Bytes, b : Bytes) -> Bool {
 }
 
 ///|
+/// One column as the container writer reads it: a typed buffer with its
+/// validity bitmap for the dtypes the writer encodes directly, or the
+/// column's cells for the dtypes whose schema and encoding walk cells (a
+/// `Decimal`'s precision window, a nested list or struct).
+priv enum AvroCells {
+  Ints(ArrayView[Int64], @buffer.Bitmap)
+  Floats(ArrayView[Double], @buffer.Bitmap)
+  Bools(ArrayView[Bool], @buffer.Bitmap)
+  Strs(@buffer.StringViewArray, @buffer.Bitmap)
+  Dates(ArrayView[Int64], @buffer.Bitmap)
+  Instants(ArrayView[Int64], @buffer.Bitmap)
+  Scalars(Array[@types.Scalar])
+}
+
+///|
+/// Decide how a column encodes. `storage().data()` materialises a
+/// `Dictionary` / `Constant` column densely (null slots carrying the
+/// placeholder) and `storage().validity()` normalises every backend to one
+/// bitmap, so each arm reads the same dense typed layout.
+fn avro_cells(column : @series.Series) -> AvroCells {
+  let valid = column.storage().validity()
+  match column.dtype() {
+    @types.DataType::Int => AvroCells::Ints(avro_i64_data(column), valid)
+    @types.DataType::Float => AvroCells::Floats(avro_f64_data(column), valid)
+    @types.DataType::Bool => AvroCells::Bools(avro_bool_data(column), valid)
+    @types.DataType::String => AvroCells::Strs(avro_utf8_data(column), valid)
+    @types.DataType::Date => AvroCells::Dates(avro_i64_data(column), valid)
+    @types.DataType::Timestamp =>
+      AvroCells::Instants(avro_i64_data(column), valid)
+    @types.DataType::Decimal
+    | @types.DataType::Duration
+    | @types.DataType::Null
+    | @types.DataType::List(_)
+    | @types.DataType::Struct(_) => AvroCells::Scalars(column.to_scalars())
+  }
+}
+
+///|
 /// One Avro container holding `columns` under `names`, its blocks
 /// compressed by `codec`. Every field is written as a nullable union, so a
 /// null lands wherever a column holds one. Raises `InvalidOperation` when
@@ -487,7 +525,7 @@ pub fn write_avro_bytes(
     Some(h) => h
     None => if columns.is_empty() { 0 } else { columns[0].len() }
   }
-  let cells : Array[Array[@types.Scalar]] = []
+  let plans : Array[AvroCells] = []
   let field_types : Array[CellType] = []
   let field_jsons : Array[Json] = []
   for i, column in columns {
@@ -495,9 +533,18 @@ pub fn write_avro_bytes(
       raise @types.DataError::LengthMismatch(nrows, column.len())
     }
     check_name(names[i], names[i])
-    let scalars = column.to_scalars()
+    let plan = avro_cells(column)
+    let scalars = match plan {
+      AvroCells::Scalars(cells) => cells
+      AvroCells::Ints(_, _)
+      | AvroCells::Floats(_, _)
+      | AvroCells::Bools(_, _)
+      | AvroCells::Strs(_, _)
+      | AvroCells::Dates(_, _)
+      | AvroCells::Instants(_, _) => []
+    }
     let (ty, json) = write_type(column.dtype(), scalars, names[i])
-    cells.push(scalars)
+    plans.push(plan)
     field_types.push(COptional(0, ty))
     field_jsons.push(nullable_field(names[i], json))
   }
@@ -524,8 +571,60 @@ pub fn write_avro_bytes(
     }
     let body : Array[Byte] = []
     for r in start..<end {
-      for c in 0..<cells.length() {
-        encode_value(body, cells[c][r], field_types[c], names[c])
+      for c in 0..<plans.length() {
+        let path = names[c]
+        match plans[c] {
+          AvroCells::Ints(data, valid) =>
+            if @buffer.Bitmap::is_valid_total(valid, r) {
+              push_long(body, 1L)
+              push_long(body, data[r])
+            } else {
+              push_long(body, 0L)
+            }
+          AvroCells::Floats(data, valid) =>
+            if @buffer.Bitmap::is_valid_total(valid, r) {
+              push_long(body, 1L)
+              push_double(body, data[r])
+            } else {
+              push_long(body, 0L)
+            }
+          AvroCells::Bools(data, valid) =>
+            if @buffer.Bitmap::is_valid_total(valid, r) {
+              push_long(body, 1L)
+              body.push(if data[r] { b'\x01' } else { b'\x00' })
+            } else {
+              push_long(body, 0L)
+            }
+          AvroCells::Strs(views, valid) =>
+            if @buffer.Bitmap::is_valid_total(valid, r) {
+              push_long(body, 1L)
+              push_string(body, guarded_text(views.get(r)))
+            } else {
+              push_long(body, 0L)
+            }
+          AvroCells::Dates(data, valid) =>
+            if @buffer.Bitmap::is_valid_total(valid, r) {
+              let days = data[r]
+              if days < -2147483648L || days > 2147483647L {
+                raise @types.DataError::InvalidOperation(
+                  "column \"\{path}\" holds a day count \{days}, outside the int a date rides",
+                )
+              }
+              push_long(body, 1L)
+              push_long(body, days)
+            } else {
+              push_long(body, 0L)
+            }
+          AvroCells::Instants(data, valid) =>
+            if @buffer.Bitmap::is_valid_total(valid, r) {
+              push_long(body, 1L)
+              push_long(body, data[r])
+            } else {
+              push_long(body, 0L)
+            }
+          AvroCells::Scalars(cells) =>
+            encode_value(body, cells[r], field_types[c], path)
+        }
       }
     }
     let payload = compress(codec, Bytes::from_array(body))

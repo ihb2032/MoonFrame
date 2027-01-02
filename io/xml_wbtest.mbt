@@ -211,3 +211,10 @@ test "a written name is ASCII, and opens with a letter or an underscore" {
   assert_false(xml_name_ok("a:b"))
   assert_false(xml_name_ok("é"))
 }
+
+///|
+test "xml_cell_text: a present string is itself, a missing cell is none" {
+  assert_eq(xml_cell_text("s", @types.Scalar::String("a & b")), Some("a & b"))
+  assert_eq(xml_cell_text("s", @types.Scalar::Null), None)
+  assert_eq(xml_cell_text("n", @types.Scalar::Int(7)), Some("7"))
+}

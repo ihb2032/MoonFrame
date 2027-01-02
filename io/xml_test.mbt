@@ -472,3 +472,103 @@ test "a root and row element sharing a name refuse to write" {
     m.contains("share the name"),
   )
 }
+
+///|
+fn xml_dictionary_column(
+  name : String,
+  dtype : @types.DataType,
+  values : Array[@types.Scalar],
+  slots : Array[(Int32, Bool)],
+) -> @series.Series raise @types.DataError {
+  let dict = @column.BuiltinColumn::from_scalars(dtype, values, name~)
+  let builder = @column.DictionaryBuilder::new(dict, slots.length())
+  for slot in slots {
+    let (code, valid) = slot
+    builder.push(code, valid)
+  }
+  @series.Series::from_dictionary(name, builder.finish())
+}
+
+///|
+test "format_xml: dictionary and constant backed columns render like their dense twins" {
+  let dict = @frame.DataFrame::DataFrame([
+    xml_dictionary_column(
+      "i",
+      @types.DataType::Int,
+      [@types.Scalar::Int(10), @types.Scalar::Int(20)],
+      [(0, true), (1, false), (1, true)],
+    ),
+    xml_dictionary_column(
+      "f",
+      @types.DataType::Float,
+      [@types.Scalar::Float(1.5), @types.Scalar::Float(-0.25)],
+      [(1, true), (0, false), (0, true)],
+    ),
+    xml_dictionary_column(
+      "b",
+      @types.DataType::Bool,
+      [@types.Scalar::Bool(true), @types.Scalar::Bool(false)],
+      [(0, true), (1, true), (1, false)],
+    ),
+    xml_dictionary_column(
+      "s",
+      @types.DataType::String,
+      [@types.Scalar::String("a & b"), @types.Scalar::String("c<d")],
+      [(0, true), (1, false), (1, true)],
+    ),
+  ])
+  let dense = @frame.DataFrame::DataFrame([
+    @series.Series::from_int_options("i", [Some(10L), None, Some(20L)]),
+    @series.Series::from_float_options("f", [Some(-0.25), None, Some(1.5)]),
+    @series.Series::from_bool_options("b", [Some(true), Some(false), None]),
+    @series.Series::from_string_options("s", [Some("a & b"), None, Some("c<d")]),
+  ])
+  assert_eq(@io.format_xml(dict), @io.format_xml(dense))
+  let constant = @frame.DataFrame::DataFrame([
+    @series.Series::from_constant(
+      "i",
+      @types.DataType::Int,
+      @types.Scalar::Int(7),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "f",
+      @types.DataType::Float,
+      @types.Scalar::Float(2.5),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "b",
+      @types.DataType::Bool,
+      @types.Scalar::Bool(true),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "s",
+      @types.DataType::String,
+      @types.Scalar::String("k"),
+      2,
+    ).unwrap(),
+    @series.Series::from_constant(
+      "n",
+      @types.DataType::Int,
+      @types.Scalar::Null,
+      2,
+    ).unwrap(),
+  ])
+  assert_eq(
+    @io.format_xml(constant),
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<data>\n  <row>\n    <i>7</i>\n    <f>2.5</f>\n    <b>true</b>\n    <s>k</s>\n    <n/>\n  </row>\n  <row>\n    <i>7</i>\n    <f>2.5</f>\n    <b>true</b>\n    <s>k</s>\n    <n/>\n  </row>\n</data>\n",
+  )
+}
+
+///|
+test "format_xml: an all-null duration column writes empty elements rather than refusing" {
+  let df = @frame.DataFrame::DataFrame([
+    @series.Series::from_duration_options("span", [None, None]),
+  ])
+  assert_eq(
+    @io.format_xml(df),
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<data>\n  <row>\n    <span/>\n  </row>\n  <row>\n    <span/>\n  </row>\n</data>\n",
+  )
+}

@@ -55,14 +55,14 @@ test "from_constant and the backend seams" {
     c.preserve_backend(Series::from_ints("r", [1, 2])).storage_kind(),
     @column.StorageKind::Numeric,
   )
-  assert_eq(c.validity_bools(), [true, true, true, true])
+  assert_eq(c.storage.validity().to_bools(), [true, true, true, true])
 
   let n = const_series("k", @types.DataType::Int, @types.Scalar::Null, 3)
   assert_eq(n.storage_kind(), @column.StorageKind::Constant)
   assert_eq(n.null_count(), 3)
   assert_eq(n.get(1), @types.Scalar::Null)
   assert_true(n.is_canonical())
-  assert_eq(n.validity_bools(), [false, false, false])
+  assert_eq(n.storage.validity().to_bools(), [false, false, false])
 
   // Zero or negative lengths clamp to an empty constant.
   let empty = const_series("e", @types.DataType::Int, @types.Scalar::Int(1), -2)

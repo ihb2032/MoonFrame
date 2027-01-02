@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub fn all_valid_rows(Array[@series.Series], Int32) -> Array[Int32]
+
 pub fn broadcast_series(@series.Series, Int32) -> @series.Series raise @types.DataError
 
 pub fn compile_regex(String) -> @string.Regex raise @types.DataError

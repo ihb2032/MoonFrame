@@ -1,13 +1,10 @@
 // The storage-backend machine: everything that reads or changes which
-// backend a column sits on, in four faces —
+// backend a column sits on, in three faces —
 //
 //   - converge  `try_column_to_numeric`   the total content → `Numeric` move
 //     that every canonicalising path lands through
 //   - preserve  `preserve_backend`        re-converge a freshly rebuilt
 //     column to its source's backend instead of deriving one from content
-//   - read      `validity_bools`          a column's validity as a dense
-//     `Array[Bool]`, skipping the synthetic bitmap a `Numeric` column has
-//     none of
 //   - assert    `Series::storage_kind` /
 //     `Series::is_canonical`              the invariant readers `frame`'s
 //     tests assert through (declared exceptions: no production caller
@@ -102,36 +99,6 @@ pub fn Series::preserve_backend(self : Series, rebuilt : Series) -> Series {
     @column.StorageKind::Builtin
     | @column.StorageKind::Constant
     | @column.StorageKind::Dictionary => rebuilt
-  }
-}
-
-///|
-/// Materialise a column's validity as a dense `Array[Bool]` (`true = valid`)
-/// for a bounded scan. The `Numeric` arm builds the all-`true` array
-/// directly and the `Constant` arm fills one repeated bit, skipping the
-/// synthetic all-valid / all-null `Bitmap` that `ColumnStorage::validity()`
-/// would allocate — a `Numeric` column is present in every slot by
-/// construction, and a `Constant` is present in every slot or none.
-/// Equivalent to `storage.validity().to_bools()` but without the intermediate
-/// bitmap on the fast path. The row-level scanners (`sort` and `drop_nulls`),
-/// the expression kernels (the frame evaluator and the kernel layer, whose
-/// operands are frequently `Numeric`) and the row-table grouping keys read
-/// the mask by plain index, so they share this instead of each repacking a
-/// throwaway bitmap for a `Numeric` or `Constant` column. Takes the
-/// `Series`, not its storage, so a caller reads a column's validity without
-/// naming the storage layer.
-#doc(hidden)
-#internal(engine, "MoonFrame execution engine API")
-pub fn Series::validity_bools(self : Series) -> Array[Bool] {
-  let storage = self.storage
-  match storage {
-    @column.ColumnStorage::Numeric(_) => Array::make(storage.len(), true)
-    @column.ColumnStorage::Builtin(_) => storage.validity().to_bools()
-    @column.ColumnStorage::Constant(c) => {
-      let valid = !c.value().is_null()
-      Array::make(storage.len(), valid)
-    }
-    @column.ColumnStorage::Dictionary(_) => storage.validity().to_bools()
   }
 }
 

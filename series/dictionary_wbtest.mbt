@@ -53,7 +53,7 @@ test "from_dictionary and the backend seams" {
     s.preserve_backend(Series::from_ints("r", [1, 2])).storage_kind(),
     @column.StorageKind::Numeric,
   )
-  assert_eq(s.validity_bools(), [true, false, true])
+  assert_eq(s.storage.validity().to_bools(), [true, false, true])
 }
 
 ///|

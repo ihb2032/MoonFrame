@@ -293,28 +293,36 @@ fn iceberg_position_deletes(
     )
   }
   let read = iceberg_read(bytes, [path_column, position_column])
-  let paths = read.get_column(path_column).to_scalars()
-  let positions = read.get_column(position_column).to_scalars()
+  // Both columns are read straight off their typed buffers: the path as
+  // its encoded string views, the position as its `I64` cells, each
+  // guarded by the column's dtype and validity bit so a null or an
+  // off-dtype cell refuses with the same message as before.
+  let path_series = read.get_column(path_column)
+  let position_series = read.get_column(position_column)
+  let path_is_string = path_series.dtype() is @types.DataType::String
+  let position_is_int = position_series.dtype() is @types.DataType::Int
+  let path_valid = path_series.storage().validity()
+  let position_valid = position_series.storage().validity()
+  let paths = typed_utf8_data(path_series)
+  let positions = typed_i64_data(position_series)
   let struck : Map[String, Array[Int64]] = Map([])
-  for i, spelled in paths {
-    let path = match spelled {
-      @types.Scalar::String(path) => path
-      _ =>
-        raise @types.DataError::ParseError(
-          @types.ParseErrorDetail::Message(
-            "iceberg: the position-delete file \{file.path()} holds a data file's path that is not a string",
-          ),
-        )
+  for i in 0..<read.nrows() {
+    if !(path_is_string && @buffer.Bitmap::is_valid_total(path_valid, i)) {
+      raise @types.DataError::ParseError(
+        @types.ParseErrorDetail::Message(
+          "iceberg: the position-delete file \{file.path()} holds a data file's path that is not a string",
+        ),
+      )
     }
-    let position = match positions[i] {
-      @types.Scalar::Int(position) => position
-      _ =>
-        raise @types.DataError::ParseError(
-          @types.ParseErrorDetail::Message(
-            "iceberg: the position-delete file \{file.path()} holds a position that is not a whole number",
-          ),
-        )
+    if !(position_is_int && @buffer.Bitmap::is_valid_total(position_valid, i)) {
+      raise @types.DataError::ParseError(
+        @types.ParseErrorDetail::Message(
+          "iceberg: the position-delete file \{file.path()} holds a position that is not a whole number",
+        ),
+      )
     }
+    let path = paths.get(i)
+    let position = positions[i]
     let at = match struck.get(path) {
       Some(at) => at
       None => []

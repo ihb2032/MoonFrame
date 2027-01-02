@@ -10,10 +10,11 @@ These are analytical notes on complexity and layout; for measured throughput a
 - **Column-oriented.** A `DataFrame` is an array of typed `Series` columns.
   Row-oriented work reads each column in bulk rather than cell-by-cell: the
   JSON / NDJSON record emitters take one whole-frame
-  `to_scalar_matrix()` read, the CSV / XML / Excel / SQL / Avro writers read
-  each column's typed buffers and validity bitmap directly (building `Scalar`
-  cells only for the dtypes whose text `Scalar::to_string` spells or that
-  write as their text form), while table rendering (`to_markdown` /
+  `to_scalar_matrix()` read, the CSV / XML / Excel / SQL / Avro / Arrow IPC
+  writers read each column's typed buffers and validity bitmap directly
+  (building `Scalar` cells only for the dtypes whose text
+  `Scalar::to_string` spells or that write as their text form), while table
+  rendering (`to_markdown` /
   `to_html`) scalarises only the visible row window, per column.
 - **Validity bitmap.** Nulls live in a bit-packed bitmap (1 bit per row,
   `1 = valid`) kept separate from the data buffer — Arrow's representation.

@@ -1,12 +1,15 @@
 // The codec's dependencies: the value types its columns map to, the
-// series constructors it builds columns through, the shared UTF-16 guard
-// its string cells pass, and the LZ4 / Zstandard codecs a compressed
-// batch's buffers inflate and deflate through. The two codec packages
-// are reached from one place — the compression seam — so the codec behind
-// them can be swapped without touching a reader or a writer.
+// series constructors it builds columns through, the typed buffers the
+// writer reads its flat columns off, the shared UTF-16 guard its string
+// cells pass, and the LZ4 / Zstandard codecs a compressed batch's buffers
+// inflate and deflate through. The two codec packages are reached from
+// one place — the compression seam — so the codec behind them can be
+// swapped without touching a reader or a writer.
 import {
   "ihb2032/MoonFrame/types",
   "ihb2032/MoonFrame/series",
+  "ihb2032/MoonFrame/internal/column",
+  "ihb2032/MoonFrame/internal/buffer",
   "ihb2032/MoonFrame/internal/text",
   "moonbitlang/core/encoding/utf8",
   "gaato/lz4",
